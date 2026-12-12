@@ -1,7 +1,7 @@
 name: Deploy APEX RUSH
 on:
   push:
-    branches: [Dev, Beta, Master]
+    branches: [Beta, Master]
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,6 +22,11 @@ jobs:
       - run: node --check src/engine.js && node --check public/sw.js
       - run: npm run build
       - run: test -s dist/index.html && test -s dist/manifest.webmanifest
+      - if: github.ref_name == 'Beta'
+        uses: actions/upload-artifact@v4
+        with:
+          name: apex-rush-beta-preview
+          path: dist
       - if: github.ref_name == 'Master'
         uses: actions/configure-pages@v5
       - if: github.ref_name == 'Master'
