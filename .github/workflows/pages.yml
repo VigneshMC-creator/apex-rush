@@ -31,4 +31,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Verify playable page exists
-        run: test -s index.html
+        run: |
+          test -s index.html
+          node --check sw.js
+          node --input-type=module -e "import fs from 'node:fs'; const html=fs.readFileSync('index.html','utf8'); const script=html.match(/<script type=\"module\">([\\s\\S]*?)<\\/script>/); if(!script) throw Error('Missing game script'); fs.writeFileSync('/tmp/apex-game.mjs',script[1]); const manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8')); for(const icon of manifest.icons) if(!fs.existsSync(icon.src)) throw Error('Missing icon');"
+          node --check /tmp/apex-game.mjs
