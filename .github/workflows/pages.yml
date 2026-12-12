@@ -11,28 +11,30 @@ concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: node --check src/engine.js && node --check public/sw.js
+      - run: npm run build
+      - run: test -s dist/index.html && test -s dist/manifest.webmanifest
+      - if: github.ref_name == 'Master'
+        uses: actions/configure-pages@v5
+      - if: github.ref_name == 'Master'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
   deploy:
     if: github.ref_name == 'Master'
+    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: .
       - id: deployment
         uses: actions/deploy-pages@v4
-  verify:
-    if: github.ref_name != 'Master'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify playable page exists
-        run: |
-          test -s index.html
-          node --check sw.js
-          node --input-type=module -e "import fs from 'node:fs'; const html=fs.readFileSync('index.html','utf8'); const script=html.match(/<script type=\"module\">([\\s\\S]*?)<\\/script>/); if(!script) throw Error('Missing game script'); fs.writeFileSync('/tmp/apex-game.mjs',script[1]); const manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8')); for(const icon of manifest.icons) if(!fs.existsSync(icon.src)) throw Error('Missing icon');"
-          node --check /tmp/apex-game.mjs
