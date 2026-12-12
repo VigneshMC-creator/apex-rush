@@ -1,0 +1,10 @@
+import * as T from 'three';
+export function createCity(scene,asphalt){
+ const group=new T.Group();scene.add(group);const spacing=60,extent=360;const grass=new T.MeshStandardMaterial({color:0x64764e});const curb=new T.MeshStandardMaterial({color:0x999a95});const stripe=new T.MeshStandardMaterial({color:0xe1ddc6});const wall=new T.MeshStandardMaterial({color:0xb5a99b});const roof=new T.MeshStandardMaterial({color:0x51423b});const glass=new T.MeshStandardMaterial({color:0x40596a,roughness:.25});const leaf=new T.MeshStandardMaterial({color:0x3c6332});const bark=new T.MeshStandardMaterial({color:0x66513b});
+ const box=(x,y,z,w,h,d,m)=>{const o=new T.Mesh(new T.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.receiveShadow=true;group.add(o);return o};
+ box(0,-.2,0,extent+80,.2,extent+80,grass);
+ for(let i=-3;i<=3;i++){let p=i*spacing;box(p,-.06,0,12,.1,extent+12,asphalt);box(0,-.05,p,extent+12,.1,12,asphalt);for(let j=-30;j<=30;j++){let q=j*6;if(Math.abs(q/spacing-Math.round(q/spacing))<.13)continue;box(p,.012,q,.13,.02,3,stripe);box(q,.012,p,3,.02,.13,stripe)}}
+ for(let i=-3;i<3;i++)for(let j=-3;j<3;j++){const x=i*spacing+30,z=j*spacing+30;box(x,.03,z,47,.16,47,curb);for(const a of [-1,1])for(const b of [-1,1]){const hx=x+a*12,hz=z+b*12;box(hx,3,hz,12,6,12,wall);const r=new T.Mesh(new T.ConeGeometry(8.6,3,4),roof);r.rotation.y=Math.PI/4;r.position.set(hx,7.5,hz);group.add(r);for(const k of [-3,3]){box(hx+k,3,hz+6.02,2,2,.05,glass);box(hx+6.02,3,hz+k,.05,2,2,glass)}const t=new T.Mesh(new T.CylinderGeometry(.18,.25,3,8),bark);t.position.set(hx+a*8,1.5,hz);group.add(t);const l=new T.Mesh(new T.IcosahedronGeometry(2.3,2),leaf);l.position.set(hx+a*8,4,hz);group.add(l)}}
+ group.visible=false;return group
+}
+export function advanceCity(p,speed,steering,reverse,dt){const v=speed/3.6*(reverse?-1:1);p.heading-=steering*v/2.6*.48*dt;const x=p.x-Math.sin(p.heading)*v*dt,z=p.z-Math.cos(p.heading)*v*dt;const road=n=>Math.abs(n-Math.round(n/60)*60)<5.5;if(Math.abs(x)<179&&Math.abs(z)<179&&(road(x)||road(z))){p.x=x;p.z=z;return true}return false}
