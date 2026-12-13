@@ -7,6 +7,8 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
   const { gl, setDpr } = useThree();
   const state = useMemo(
     () => ({
+      pending: 0,
+      stable: 0,
       start: 0,
       elapsed: 0,
       cpu: 0,
@@ -32,6 +34,12 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     };
   }, [gl]);
   useFrame(() => {
+    // Resizing clears the drawing buffer. Apply changes before any passes,
+    // so the compositor always receives a complete frame.
+    if (state.pending) {
+      setDpr(state.pending);
+      state.pending = 0;
+    }
     state.start = performance.now();
     gl.info.reset();
     if (
@@ -85,11 +93,15 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
         ...gl.info.memory,
       },
     });
+    state.stable = fps > 58 ? state.stable + 1 : 0;
     const next = Math.min(
       max,
-      Math.max(0.65, dpr + (fps < 56 ? -0.1 : fps > 58 ? 0.05 : 0)),
+      Math.max(0.65, dpr + (fps < 56 ? -0.1 : state.stable >= 3 ? 0.05 : 0)),
     );
-    if (Math.abs(next - dpr) > 0.01) setDpr(next);
+    if (Math.abs(next - dpr) > 0.01) {
+      state.pending = next;
+      state.stable = 0;
+    }
     state.frames = state.elapsed = state.cpu = state.samples.length = 0;
   }, 1);
   return null;

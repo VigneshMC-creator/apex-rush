@@ -1,3 +1,5 @@
+import { Navigation } from "./Navigation";
+import { cameras, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
 function horn() {
   try {
@@ -48,7 +50,7 @@ export function App() {
     }),
     hud = useRef<HTMLDivElement>(null);
   const [car, setCar] = useState<Controls["car"]>(initial.car);
-  const [mode, setMode] = useState<"cockpit" | "fpv">("cockpit"),
+  const [mode, setMode] = useState<View>("cockpit"),
     [quality, setQuality] = useState(initial.quality);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
@@ -69,7 +71,21 @@ export function App() {
   );
   useEffect(() => {
     const c = controls.current;
+    c.openAudio = () => {
+      setMenu(true);
+      const panel = document.querySelector("details");
+      if (panel) {
+        panel.open = true;
+        requestAnimationFrame(() => panel.scrollIntoView({ block: "nearest" }));
+      }
+    };
     c.appleAction = (action) => void apple.action(action, music.current);
+    c.travel = (v) => {
+      c.destination = undefined;
+      c.map = v;
+      c.reset++;
+      setMap(v);
+    };
     c.setTemp = (v) => {
       c.temp = v;
       setTemp(v);
@@ -77,8 +93,7 @@ export function App() {
     c.toggleMusic = () => {
       const player = music.current;
       if (!player?.src) {
-        setMenu(true);
-        document.querySelector("details")?.setAttribute("open", "");
+        c.openAudio?.();
         return;
       }
       if (player.paused)
@@ -110,14 +125,30 @@ export function App() {
     if (key === "KeyL") c.lights = !c.lights;
     if (key === "KeyJ") c.wipers = !c.wipers;
     if (key === "KeyO" && c.car === "porsche" && !c.engine) c.door = !c.door;
-    if (key === "KeyM") c.media = !c.media;
+    if (key === "KeyM" && c.car === "porsche") {
+      const next = !c.media;
+      cameraView("cockpit");
+      c.media = next;
+    }
     if (key === "KeyI") c.interior = !c.interior;
     if (key === "KeyH") horn();
   };
+  const cameraView = (v: View) => {
+    const c = controls.current;
+    c.mode = v;
+    c.media = false;
+    c.door = false;
+    setMode(v);
+  };
   const toggle = () => {
-    const next = controls.current.mode === "cockpit" ? "fpv" : "cockpit";
-    controls.current.mode = next;
-    setMode(next);
+    const c = controls.current;
+    cameraView(
+      c.car === "amg"
+        ? c.mode === "cockpit"
+          ? "fpv"
+          : "cockpit"
+        : cameras[(cameras.indexOf(c.mode) + 1) % cameras.length],
+    );
   };
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -134,12 +165,22 @@ export function App() {
       )
         e.preventDefault();
       controls.current.keys.add(e.code);
+      if (e.code === "Escape") {
+        setMenu(false);
+        controls.current.media = false;
+        controls.current.center?.();
+      }
       if (!e.repeat) accessory(e.code);
       if (!e.repeat && e.code === "KeyC") toggle();
       if (!e.repeat && e.code === "KeyR") controls.current.reset++;
     };
     const up = (e: KeyboardEvent) => controls.current.keys.delete(e.code);
-    const blur = () => controls.current.keys.clear();
+    const blur = () => {
+      controls.current.keys.clear();
+      document
+        .querySelectorAll("[data-held]")
+        .forEach((el) => el.removeAttribute("data-held"));
+    };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
     window.addEventListener("blur", blur);
@@ -154,8 +195,8 @@ export function App() {
     <main className="game">
       <Canvas
         shadows={quality === "high"}
-        dpr={[1, quality === "high" ? 1.5 : quality === "medium" ? 1.25 : 1]}
-        camera={{ near: 0.035, far: 350, fov: 60 }}
+        dpr={Math.min(devicePixelRatio, initial.quality === "low" ? 1 : 1.25)}
+        camera={{ near: 0.035, far: 540, fov: 60 }}
         gl={{
           antialias: true,
           powerPreference: "high-performance",
@@ -171,6 +212,40 @@ export function App() {
           onReady={onReady}
         />
       </Canvas>
+      {car === "porsche" && (
+        <button
+          className="music-switch"
+          aria-label="Apple Music"
+          onClick={() => accessory("KeyM")}
+        >
+          ♫
+        </button>
+      )}
+      <button
+        className="recenter"
+        aria-label="Center camera"
+        onClick={() => controls.current.center?.()}
+      >
+        ◎
+      </button>
+      <button
+        className="camera-cycle"
+        aria-label="Change camera"
+        onClick={toggle}
+      >
+        <svg
+          viewBox="0 0 24 24"
+          width="21"
+          height="21"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.8"
+        >
+          <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
+          <circle cx="12" cy="13" r="4" />
+        </svg>
+        <span>{mode}</span>
+      </button>
       <header className="game-title">
         <strong>
           APEX <em>RUSH</em>
@@ -181,7 +256,10 @@ export function App() {
         className="mobile-menu"
         aria-label="Scene settings"
         aria-expanded={menu}
-        onClick={() => setMenu((v) => !v)}
+        onClick={() => {
+          controls.current.keys.clear();
+          setMenu((v) => !v);
+        }}
       >
         {menu ? "×" : "⚙"}
       </button>
@@ -198,7 +276,8 @@ export function App() {
         <small>ENGINE</small>
         {running ? "STOP" : "START"}
       </button>
-      <aside hidden={!menu}>
+      <aside hidden={!menu} aria-label="Drive settings">
+        <strong>Drive settings</strong>
         <nav
           hidden={!menu}
           className={"game-controls" + (menu ? " expanded" : "")}
@@ -207,6 +286,7 @@ export function App() {
             value={car}
             aria-label="Vehicle"
             onChange={(e) => {
+              cameraView("cockpit");
               setCar(e.target.value as Controls["car"]);
               controls.current.car = e.target.value as Controls["car"];
               controls.current.reset++;
@@ -220,9 +300,7 @@ export function App() {
             value={map}
             onChange={(e) => {
               const v = e.target.value as Controls["map"];
-              setMap(v);
-              controls.current.map = v;
-              controls.current.reset++;
+              controls.current.travel?.(v);
             }}
           >
             <option value="city">V City</option>
@@ -239,7 +317,7 @@ export function App() {
             }}
           >
             <option value="day">Day</option>
-            <option value="evening">Evening</option>
+            <option value="evening">Sunset</option>
             <option value="night">Night</option>
           </select>
           <select
@@ -254,9 +332,32 @@ export function App() {
             <option value="medium">Medium</option>
             <option value="high">High</option>
           </select>
-          <button onClick={toggle}>
-            {mode === "cockpit" ? "Cabin" : "FPV"} (C)
-          </button>
+          <select
+            value={mode}
+            aria-label="Camera"
+            onChange={(e) => cameraView(e.target.value as View)}
+          >
+            {cameras
+              .filter(
+                (v) => car === "porsche" || v === "cockpit" || v === "fpv",
+              )
+              .map((v) => (
+                <option key={v} value={v}>
+                  {v === "fpv" ? "Road" : v[0].toUpperCase() + v.slice(1)}
+                </option>
+              ))}
+          </select>
+          {car === "porsche" && (
+            <select
+              aria-label="Body paint"
+              defaultValue="#1263ea"
+              onChange={(e) => (controls.current.paint = e.target.value)}
+            >
+              <option value="#1263ea">Cobalt blue</option>
+              <option value="#b4bec9">Silver</option>
+              <option value="#a41228">Ruby red</option>
+            </select>
+          )}
           <button onClick={() => controls.current.reset++}>Reset (R)</button>
           <select
             aria-label="Cabin temperature"
@@ -273,6 +374,19 @@ export function App() {
             ))}
           </select>
         </nav>
+        {menu && (
+          <Navigation
+            c={controls.current}
+            close={() => {
+              if (car !== "porsche") {
+                controls.current.car = "porsche";
+                setCar("porsche");
+              }
+              cameraView("cockpit");
+              setMenu(false);
+            }}
+          />
+        )}
 
         <div
           hidden={!menu}
@@ -332,6 +446,7 @@ export function App() {
                 if (!f || !music.current) return;
                 if (fileUrl.current) URL.revokeObjectURL(fileUrl.current);
                 fileUrl.current = URL.createObjectURL(f);
+                controls.current.localTitle = f.name;
                 music.current.src = fileUrl.current;
                 setMediaError("");
                 void music.current
@@ -350,6 +465,7 @@ export function App() {
               defaultValue=""
               onChange={(e) => {
                 if (!music.current || !e.target.value) return;
+                controls.current.localTitle = e.target.selectedOptions[0].text;
                 music.current.src = e.target.value;
                 setMediaError("");
                 void music.current
@@ -403,7 +519,7 @@ export function App() {
         </div>
       )}
       <div className="help">
-        B ignition · WASD / Arrows · Space drift · Shift boost · Drag to look
+        B ignition · WASD drive · C camera · Drag to look · M music
       </div>
       <div className="touch-drive">
         {[
@@ -417,12 +533,18 @@ export function App() {
           <button
             key={key}
             onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.dataset.held = "1";
               e.currentTarget.setPointerCapture(e.pointerId);
               controls.current.keys.add(key);
             }}
             onPointerUp={() => controls.current.keys.delete(key)}
             onPointerCancel={() => controls.current.keys.delete(key)}
-            onLostPointerCapture={() => controls.current.keys.delete(key)}
+            onContextMenu={(e) => e.preventDefault()}
+            onLostPointerCapture={(e) => {
+              delete e.currentTarget.dataset.held;
+              controls.current.keys.delete(key);
+            }}
           >
             {label}
           </button>

@@ -1,3 +1,4 @@
+import { drawMap, pin } from "../citydrive/Navigation";
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
@@ -5,6 +6,7 @@ import * as T from "three";
 
 import type { Controls } from "../citydrive/DriveScene";
 import type { Drive } from "../citydrive/physics";
+import { badgeTexture } from "./Badge";
 import ranges from "./wheel.json";
 
 // Model space is metres, +X forward, +Z passenger side. The export batches
@@ -17,7 +19,31 @@ function prepare(file: { scene: T.Group }) {
   const body = new T.Group(),
     wheel = new T.Group(),
     owned = new Set<{ dispose(): void }>();
-  body.add(wheel, fill);
+  const badgeMap = badgeTexture(),
+    badge = new T.Mesh(
+      new T.PlaneGeometry(0.064, 0.064),
+      new T.MeshBasicMaterial({
+        map: badgeMap,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+  badge.position.set(-2.072, 0.631, -0.34).sub(hub);
+  badge.quaternion.setFromRotationMatrix(
+    new T.Matrix4().makeBasis(
+      new T.Vector3(0, 0, 1),
+      new T.Vector3(0.29, 1, 0).normalize(),
+      axis,
+    ),
+  );
+  wheel.add(badge);
+  owned.add(badge.geometry);
+  owned.add(badge.material);
+  owned.add(badgeMap);
+  const accent = new T.PointLight(0x477aff, 0.04, 0.77, 1.5);
+  accent.position.set(-2.12, 0.52, -0.08);
+  body.add(wheel, fill, accent);
   wheel.position.copy(hub);
   let displayMesh: T.Mesh | undefined;
   const mirrors: {
@@ -62,6 +88,11 @@ function prepare(file: { scene: T.Group }) {
     const id = o.userData.sourceMesh;
 
     const mat = o.material as T.MeshStandardMaterial;
+    for (const t of [mat.map, mat.normalMap, mat.roughnessMap])
+      if (t && t.anisotropy < 4) {
+        t.anisotropy = 4;
+        t.needsUpdate = true;
+      }
     if (
       [
         "tires",
@@ -107,6 +138,7 @@ function prepare(file: { scene: T.Group }) {
         (k % 2 ? moving : fixed).push(ix[j]);
       }
       if (fixed.length) part(fixed);
+      if (id === 31) return; // omit the original hub crest
       const m = part(moving);
       wheel.add(m);
       m.position.sub(hub);
@@ -195,6 +227,7 @@ function prepare(file: { scene: T.Group }) {
     part();
   });
   return {
+    accent,
     hinge,
     displayMesh,
     fill,
@@ -229,14 +262,51 @@ export function Porsche({
       dt,
     );
     if (Math.abs(car.hinge.rotation.y) < 0.0001) car.hinge.rotation.y = 0;
-    if (c.mode !== "cockpit" || c.car !== "porsche") return;
-    car.fill.intensity = c.interior ? 2 : c.time === "night" ? 0.13 : 0.72;
+    if ((c.mode !== "cockpit" && c.mode !== "wide") || c.car !== "porsche")
+      return;
+    car.fill.intensity = c.interior
+      ? 1.85
+      : c.time === "night"
+        ? 0.29
+        : c.time === "evening"
+          ? 0.73
+          : 0.94;
+    car.fill.color.setHex(c.time === "evening" ? 0xffce9e : 0xfff4e7);
+    car.accent.intensity = c.engine || c.interior ? 0.17 : 0.042;
     car.wheel.quaternion.setFromAxisAngle(axis, s.steer * 5);
     if (clock.elapsedTime >= car.next) {
       car.next = clock.elapsedTime + 0.1;
       const x = car.ctx;
       x.fillStyle = "#080d14";
       x.fillRect(0, 336, 1024, 176);
+      x.save();
+      for (const cx of [285, 739]) {
+        x.lineWidth = 6;
+        x.strokeStyle = c.engine ? "#88939f" : "#394353";
+        x.beginPath();
+        x.arc(cx, 429, 81, 0.8 * Math.PI, 2.2 * Math.PI);
+        x.stroke();
+        if (c.engine) {
+          x.strokeStyle = "#ef394a";
+          x.lineWidth = 11;
+          x.beginPath();
+          x.arc(
+            cx,
+            429,
+            81,
+            0.8 * Math.PI,
+            (0.8 +
+              1.4 *
+                Math.min(
+                  1,
+                  cx === 285 ? s.speed / 300 : Math.max(0, s.gear) / 7,
+                )) *
+              Math.PI,
+          );
+          x.stroke();
+        }
+      }
+      x.restore();
       x.fillStyle = c.engine ? "#edf8ff" : "#576571";
       x.font = "bold 65px Arial";
       x.textAlign = "center";
@@ -248,44 +318,7 @@ export function Porsche({
       x.textAlign = "start";
       x.fillStyle = "#091420";
       x.fillRect(0, 0, 1024, 336);
-      x.strokeStyle = "#365069";
-      x.lineWidth = 6;
-      for (let i = -4; i <= 4; i++) {
-        if (c.map !== "city" && i !== 0) continue;
-        const a = 234 + (48 * i - s.x) * 1.15,
-          b = 165 + (48 * i - s.z) * 1.15;
-        x.beginPath();
-        x.moveTo(a, 0);
-        x.lineTo(a, 336);
-        if (c.map === "city") {
-          x.moveTo(0, b);
-          x.lineTo(490, b);
-        }
-        x.stroke();
-      }
-      if (c.destination) {
-        const dx = c.destination.x - s.x,
-          dz = c.destination.z - s.z;
-        x.strokeStyle = "#ffba59";
-        x.lineWidth = 10;
-        x.beginPath();
-        x.moveTo(234, 165);
-        x.lineTo(234 + dx * 1.15, 165);
-        x.lineTo(234 + dx * 1.15, 165 + dz * 1.15);
-        x.stroke();
-        if (Math.hypot(dx, dz) < 6) c.destination = undefined;
-      }
-      x.save();
-      x.translate(234, 165);
-      x.rotate(-s.yaw);
-      x.fillStyle = "#50dfff";
-      x.beginPath();
-      x.moveTo(0, -34);
-      x.lineTo(24, 24);
-      x.lineTo(0, 14);
-      x.lineTo(-24, 24);
-      x.fill();
-      x.restore();
+      drawMap(x, c, s);
       x.fillStyle = "#10151b";
       x.fillRect(490, 0, 534, 336);
       x.fillStyle = "white";
@@ -302,16 +335,6 @@ export function Porsche({
         530,
         201,
       );
-      x.fillStyle = "#ddd";
-      x.fillText(
-        c.destination
-          ? Math.round(
-              Math.abs(s.x - c.destination.x) + Math.abs(s.z - c.destination.z),
-            ) + " m"
-          : c.map.toUpperCase() + "  /  " + (c.engine ? "ON" : "OFF"),
-        115,
-        315,
-      );
       if ((c.left || c.right) && Math.floor(clock.elapsedTime * 2) % 2) {
         x.fillStyle = "#6bff90";
         x.fillText(c.left ? "◀" : "▶", 440, 315);
@@ -322,7 +345,10 @@ export function Porsche({
       x.font = "bold 57px Arial";
       x.fillText("♫ Apple Music", 526, 302);
       if (c.media) {
-        x.fillStyle = "#13121d";
+        const grad = x.createLinearGradient(0, 0, 990, 330);
+        grad.addColorStop(0, "#451c35");
+        grad.addColorStop(1, "#100f1b");
+        x.fillStyle = grad;
         x.fillRect(0, 0, 1024, 336);
         x.fillStyle = "#fb3f65";
         x.fillRect(0, 0, 18, 336);
@@ -330,20 +356,40 @@ export function Porsche({
         x.fillText("♫ Apple Music", 54, 66);
         x.fillStyle = "#cad0db";
         x.font = "40px Arial";
-        x.fillText("Library ↗", 500, 71);
+        x.fillText("Audio", 526, 71);
         x.fillText("Back", 729, 71);
         x.fillStyle = "#fff";
         x.font = "bold 54px Arial";
-        x.fillText(c.apple.title, 68, 149, 800);
+        x.fillText(
+          c.apple.configured ? c.apple.title : c.localTitle || "Your songs",
+          78,
+          144,
+          760,
+        );
         x.fillStyle = "#bbc2cd";
         x.font = "35px Arial";
-        x.fillText(c.apple.subtitle, 78, 193, 780);
+        x.fillText(
+          c.apple.configured
+            ? c.apple.subtitle
+            : "Apple Music opens in a new tab",
+          78,
+          189,
+          760,
+        );
         x.fillStyle = "#df2851";
-        x.fillRect(247, 210, 530, 116);
+        x.fillRect(234, 205, 540, 109);
         x.fillStyle = "#fff";
         x.textAlign = "center";
         x.font = "bold 55px Arial";
-        x.fillText(c.apple.label, 512, 288);
+        x.fillText(c.apple.label, 512, 280);
+        if (!c.apple.configured) {
+          x.font = "bold 36px Arial";
+          x.fillText(
+            c.localTitle ? (c.music ? "Pause" : "Play") : "Files",
+            147,
+            272,
+          );
+        }
         if (c.apple.label === "Play" || c.apple.label === "Pause") {
           x.fillText("◀◀", 123, 288);
           x.fillText("▶▶", 900, 288);
@@ -390,7 +436,8 @@ export function Porsche({
     <primitive
       onClick={(e: import("@react-three/fiber").ThreeEvent<MouseEvent>) => {
         if (
-          controls.current.mode !== "cockpit" ||
+          (controls.current.mode !== "cockpit" &&
+            controls.current.mode !== "wide") ||
           e.delta > 5 ||
           e.object !== car.displayMesh ||
           !e.uv
@@ -402,7 +449,8 @@ export function Porsche({
           v = (1 - e.uv.y) * 512;
         if (c.media) {
           if (v < 110 && u > 700) c.media = false;
-          else if (v < 110 && u > 460) c.apple.openLibrary();
+          else if (v < 110 && u > 460) c.openAudio?.();
+          else if (v > 200 && u < 235 && !c.apple.configured) c.toggleMusic?.();
           else if (v > 200)
             c.appleAction?.(u < 247 ? "previous" : u > 777 ? "next" : "toggle");
           return;
@@ -412,12 +460,17 @@ export function Porsche({
           return;
         }
         if (u < 490) {
-          const snap = (a: number) =>
-            T.MathUtils.clamp(Math.round(a / 48) * 48, -144, 144);
-          c.destination = {
-            x: c.map === "city" ? snap(s.x + (u - 234) / 1.15) : 0,
-            z: snap(s.z + (v - 165) / 1.15),
-          };
+          const scale = c.destination
+            ? Math.min(
+                2.25,
+                193 / (Math.abs(s.x - c.destination.x) + 4),
+                98 / (Math.abs(s.z - c.destination.z) + 4),
+              )
+            : 1.43;
+          c.destination =
+            c.map === "city"
+              ? pin(s.x + (u - 240) / scale, s.z + (v - 147) / scale)
+              : { x: 0, z: -183, name: "V City" };
         } else if (u > 855) c.toggleMusic?.();
         else
           c.setTemp?.(T.MathUtils.clamp(c.temp + (v < 170 ? 1 : -1), 16, 28));

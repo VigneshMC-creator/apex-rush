@@ -9,9 +9,9 @@ Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Star
 ## Drive
 
 - Press the red ENGINE START button or B. Allow the starter to catch, then pull straight out of the marked V City parking bay. R returns to the bay. The engine sound is synthesized. Use WASD or the arrow keys, Space to drift and Shift for boost.
-- Drag to look and double-click to center. C changes view, R resets, L switches headlights, Q/E signal and I toggles the cabin light.
+- Drag to look and double-click to center. C cycles through chase, front three-quarter, side, orbit, first person, wide cabin and driver views on the Porsche, R resets, L switches headlights, Q/E signal and I toggles the cabin light.
 - With the engine off and car stationary, O opens or closes the driver's door. Starting the engine closes it.
-- Tap the map to choose a nearby intersection. The orange line is a grid guide. Tap above or below the temperature for the simulated climate setting.
+- Use Settings to select a destination and Show in cockpit to follow the route. Tap the map to choose a nearby intersection. The orange line is a grid guide. Tap above or below the temperature for the simulated climate setting.
 - Tap Apple Music or press M to switch the display. The camera zooms toward it while stationary. Use Back or M to return. The settings menu offers local audio and internet radio.
 
 ## Apple Music
@@ -20,6 +20,8 @@ By default Open Songs launches [your library](https://music.apple.com/in/library
 
 ## Assets and performance
 
-See [model attribution](public/credits.txt). The shipped derivative strips unused exterior meshes and textures while retaining interior materials and the original author metadata. The driver door opens around a hinge recovered from the original transform. Wheel triangle ranges in src/game/wheel.json refer to the sourceMesh extras on twelve nodes. Regenerate those ranges before changing topology or index order.
+See [model attribution](public/credits.txt). The cockpit derivative strips unused exterior meshes and textures while retaining interior materials and the original author metadata. The driver door opens around a hinge recovered from the original transform. Wheel triangle ranges in src/game/wheel.json refer to the sourceMesh extras on twelve nodes. Regenerate those ranges before changing topology or index order.
+
+The exterior uses a separate model and traffic uses two simplified versions of the same body. Body paint can be changed in Settings. Run `node tests/flash.mjs` after building to test resolution changes in Chrome.
 
 Graphics adapts resolution and mirror cadence. Inspect window.stats for the latest two-second frame sample, CPU submission time, GPU timer query when available and renderer counts. Session storage only contains validated per-tab preferences. No audio, geometry or authentication data is saved by the game there.

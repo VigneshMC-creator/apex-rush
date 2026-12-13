@@ -1,9 +1,17 @@
 import { useLayoutEffect, useRef } from "react";
 import * as T from "three";
-import { parking, buildings } from "./physics";
+import { isPark, elevation, parking, buildings } from "./physics";
 
 // Batch the static street geometry by material while retaining per-instance colors.
-export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
+export function District({
+  wall,
+  lights,
+  night,
+}: {
+  wall: T.Texture;
+  lights: T.Texture;
+  night: boolean;
+}) {
   const solid = useRef<T.InstancedMesh>(null),
     tower = useRef<T.InstancedMesh>(null),
     glass = useRef<T.InstancedMesh>(null);
@@ -12,6 +20,7 @@ export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
       color = new T.Color();
     const list = [solid.current!, tower.current!, glass.current!];
     for (const m of list) m.count = 0;
+    let base = 0;
     function box(
       x: number,
       y: number,
@@ -24,7 +33,7 @@ export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
       yaw = 0,
     ) {
       const m = list[kind];
-      o.position.set(x, y, z);
+      o.position.set(x, y + base, z);
       o.rotation.y = yaw;
       o.scale.set(w, h, d);
       o.updateMatrix();
@@ -32,6 +41,7 @@ export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
       m.setColorAt(m.count++, color.set(tint));
     }
     buildings.forEach(({ x, z, w, h }, i) => {
+      base = elevation(z);
       if (buildings[i] === parking) {
         box(x, 0.006, z, 34, 0.012, 34, "#43474c");
         for (const row of [14, 29]) {
@@ -71,7 +81,39 @@ export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
         return;
       }
       const villa = i % 3 === 0;
-      box(x, 0.08, z, 34, 0.16, 34, "#a6a49c");
+      // Sloped pavement meets flat crossings. Shear each strip between sampled heights.
+      for (let k = 0; k < 10; k++) {
+        const a = z - 17 + 3.4 * k,
+          b = a + 3.4,
+          lo = elevation(a),
+          hi = elevation(b);
+        box(
+          x,
+          (lo + hi) / 2 - base - 0.03,
+          a + 1.7,
+          34,
+          0.38,
+          3.4,
+          isPark(buildings[i]) ? "#66864c" : "#aaa7a0",
+        );
+        o.matrix.elements[9] = hi - lo;
+        list[0].setMatrixAt(list[0].count - 1, o.matrix);
+        if (isPark(buildings[i])) {
+          box(
+            x,
+            (lo + hi) / 2 - base + 0.16,
+            a + 1.7,
+            3,
+            0.025,
+            3.4,
+            "#cab898",
+          );
+          o.matrix.elements[9] = hi - lo;
+          list[0].setMatrixAt(list[0].count - 1, o.matrix);
+        }
+      }
+      if (isPark(buildings[i])) return;
+      box(x, -1.35, z, w, 3, w, "#665e54");
       box(
         x,
         0.16 + h / 2,
@@ -159,7 +201,7 @@ export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
     <>
       <instancedMesh
         ref={solid}
-        args={[undefined, undefined, 2200]}
+        args={[undefined, undefined, 5500]}
         castShadow
         receiveShadow
       >
@@ -168,20 +210,25 @@ export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
       </instancedMesh>
       <instancedMesh
         ref={tower}
-        args={[undefined, undefined, 64]}
+        args={[undefined, undefined, 125]}
         castShadow
         receiveShadow
       >
         <boxGeometry />
-        <meshStandardMaterial map={wall} />
+        <meshStandardMaterial
+          map={wall}
+          emissiveMap={lights}
+          emissive="white"
+          emissiveIntensity={night ? 0.89 : 0}
+        />
       </instancedMesh>
-      <instancedMesh ref={glass} args={[undefined, undefined, 500]}>
+      <instancedMesh ref={glass} args={[undefined, undefined, 980]}>
         <boxGeometry />
         <meshStandardMaterial
           roughness={0.22}
           metalness={0.28}
           emissive="#ffcd91"
-          emissiveIntensity={night ? 0.55 : 0}
+          emissiveIntensity={night ? 0.24 : 0}
         />
       </instancedMesh>
     </>
