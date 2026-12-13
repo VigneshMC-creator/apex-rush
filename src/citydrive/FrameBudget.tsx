@@ -1,0 +1,96 @@
+import { useFrame, useThree } from "@react-three/fiber";
+import { useLayoutEffect, useMemo } from "react";
+import type { Controls } from "./DriveScene";
+
+// Include the mirror passes in both the timer and renderer counters.
+export function FrameBudget({ controls }: { controls: { current: Controls } }) {
+  const { gl, setDpr } = useThree();
+  const state = useMemo(
+    () => ({
+      start: 0,
+      elapsed: 0,
+      cpu: 0,
+      frames: 0,
+      gpu: 0,
+      samples: [] as number[],
+      query: null as WebGLQuery | null,
+      active: false,
+    }),
+    [],
+  );
+  const ctx = gl.getContext() as WebGL2RenderingContext;
+  const ext = useMemo(
+    () => ctx.getExtension("EXT_disjoint_timer_query_webgl2"),
+    [ctx],
+  );
+  useLayoutEffect(() => {
+    const prev = gl.info.autoReset;
+    gl.info.autoReset = false;
+    return () => {
+      if (state.query) ctx.deleteQuery(state.query);
+      gl.info.autoReset = prev;
+    };
+  }, [gl]);
+  useFrame(() => {
+    state.start = performance.now();
+    gl.info.reset();
+    if (
+      ext &&
+      state.query &&
+      ctx.getQueryParameter(state.query, ctx.QUERY_RESULT_AVAILABLE)
+    ) {
+      if (!ctx.getParameter(ext.GPU_DISJOINT_EXT))
+        state.gpu = ctx.getQueryParameter(state.query, ctx.QUERY_RESULT) / 1e6;
+      ctx.deleteQuery(state.query);
+      state.query = null;
+    }
+    if (ext && !state.query && state.frames % 12 === 0) {
+      state.query = ctx.createQuery();
+      if (state.query) {
+        ctx.beginQuery(ext.TIME_ELAPSED_EXT, state.query);
+        state.active = true;
+      }
+    }
+  }, -10);
+  useFrame(({ scene, camera }, dt) => {
+    gl.render(scene, camera);
+    if (state.active) {
+      ctx.endQuery(ext.TIME_ELAPSED_EXT);
+      state.active = false;
+    }
+    if (dt > 0 && dt < 1) {
+      state.cpu += performance.now() - state.start;
+      state.elapsed += dt;
+      state.frames++;
+      state.samples.push(dt * 1000);
+    }
+    if (state.elapsed < 2) return;
+    const fps = state.frames / state.elapsed,
+      dpr = gl.getPixelRatio(),
+      quality = controls.current.quality;
+    const max = Math.min(
+      devicePixelRatio,
+      quality === "high" ? 1.5 : quality === "medium" ? 1.25 : 1,
+    );
+    state.samples.sort((a, b) => a - b);
+    Object.assign(window, {
+      stats: {
+        fps,
+        ms: 1000 / fps,
+        p95: state.samples[Math.floor(0.95 * state.frames)],
+        cpu: state.cpu / state.frames,
+        gpu: state.gpu || null,
+        dpr,
+        ...gl.info.render,
+        ...gl.info.memory,
+      },
+    });
+    const next = Math.min(
+      max,
+      Math.max(0.65, dpr + (fps < 56 ? -0.1 : fps > 58 ? 0.05 : 0)),
+    );
+    if (Math.abs(next - dpr) > 0.01) setDpr(next);
+    state.frames = state.elapsed = state.cpu = state.samples.length = 0;
+  }, 1);
+  return null;
+}
