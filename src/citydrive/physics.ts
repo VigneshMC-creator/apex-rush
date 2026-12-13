@@ -12,6 +12,40 @@ export const buildings = Array.from({ length: 64 }, (_, i) => ({
   h: i % 3 === 0 ? 5 + (i % 2) * 2.5 : 8 + ((i * 7) % 19),
   w: 15 + (i % 3) * 2,
 }));
+// Keep the original 64 block IDs stable, then add the west, east and south districts.
+for (let row = -4; row < 6; row++)
+  for (let col = -6; col < 6; col++) {
+    if (row < 4 && col >= -4 && col < 4) continue;
+    const i = buildings.length;
+    buildings.push({
+      x: col * 48 + 24,
+      z: row * 48 + 24,
+      h: i % 3 === 0 ? 6 : 10 + ((i * 7) % 19),
+      w: 15 + (i % 3) * 2,
+    });
+  }
+const levels = [1, 5, 8, 4, 0, 0, 4, 8, 5, 1, 4];
+export function elevation(z: number) {
+  const cell = Math.max(0, Math.min(9, Math.floor(z / 48) + 4));
+  const t = Math.min(1, Math.max(0, (z - (cell - 4) * 48 - 9) / 30));
+  return levels[cell] + (levels[cell + 1] - levels[cell]) * t * t * (3 - 2 * t);
+}
+export function slope(z: number) {
+  return (elevation(z + 1) - elevation(z - 1)) * 0.5;
+}
+export function exitAt(
+  map: RoadMap,
+  x: number,
+  z: number,
+): RoadMap | undefined {
+  if (map !== "city") return z < -182 ? "city" : undefined;
+  if (Math.abs(z) < 6 && Math.abs(x) > 284)
+    return x > 0 ? "highway" : "country";
+}
+export const isPark = (b: { x: number; z: number }) =>
+  (b.x === -24 && b.z === -24) ||
+  (b.x === 72 && b.z === 72) ||
+  (b.x === -168 && b.z === 120);
 export const parking = buildings[35];
 export const parked = [
   [-33, 29],
@@ -102,6 +136,8 @@ export class Drive {
         0.0045 * f * Math.abs(f) -
         0.12 * f) *
       dt;
+    if (this.map === "city" && Math.abs(f) > 0.2)
+      f += 9.81 * slope(this.z) * cos * dt;
     f = Math.max(-12, Math.min(83, f));
     const slip = k.drift
       ? 0.9
@@ -122,7 +158,7 @@ export class Drive {
     this.z += this.vz * dt;
     if (this.map === "city")
       for (const b of buildings) {
-        if (b === parking) continue;
+        if (b === parking || isPark(b)) continue;
         const r = b.w / 2 + 1.2,
           dx = this.x - b.x,
           dz = this.z - b.z;
@@ -136,13 +172,14 @@ export class Drive {
           }
         }
       }
-    const edge = this.map === "city" ? 191 : this.map === "highway" ? 8 : 4;
+    const edge = this.map === "city" ? 293 : this.map === "highway" ? 8 : 4;
     if (Math.abs(this.x) > edge) {
       this.x = Math.sign(this.x) * edge;
       if (this.x * this.vx > 0) this.vx *= -0.2;
     }
-    if (Math.abs(this.z) > 191) {
-      this.z = Math.sign(this.z) * 191;
+    const end = this.map === "city" ? (this.z > 0 ? 293 : 197) : 191;
+    if (Math.abs(this.z) > end) {
+      this.z = Math.sign(this.z) * end;
       if (this.z * this.vz > 0) this.vz *= -0.2;
     }
     this.impact *= Math.exp(-5 * dt);
@@ -230,11 +267,14 @@ export function trafficPose(
     const u = Math.min(1, t / 7);
     speed = (48 * 6 * u * (1 - u)) / 7;
     v =
-      ((Math.floor(local / 16) + i * 3 + u * u * (3 - 2 * u) + 0.75) % 8) * 48 -
-      192;
+      ((Math.floor(local / 16) + i * 3 + u * u * (3 - 2 * u) + 0.75) %
+        (horizontal ? 12 : 10)) *
+        48 -
+      (horizontal ? 288 : 192);
     lane += ((Math.floor(i / 2) % 5) - 2) * 48;
   }
   v *= sign;
+  if (map === "city" && !horizontal && sign < 0) v += 96;
   speed *= sign;
   out.x = horizontal ? v : lane;
   out.z = horizontal ? lane : v;

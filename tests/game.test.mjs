@@ -103,3 +103,23 @@ test("starter has a distinct crank, ignition flare and smooth fade without clipp
   assert.ok(rms(0.1, 0.6) > 0.02 && rms(0.75, 0.95) > rms(0.1, 0.6));
   assert.ok(rms(2.15, 2.2) < 0.005);
 });
+import {
+  buildings,
+  elevation,
+  slope,
+  exitAt,
+} from "../src/citydrive/physics.ts";
+test("expanded city grades meet intersections and parking at level surfaces", () => {
+  assert.equal(new Set(buildings.map((b) => [b.x, b.z].join())).size, 120);
+  for (let i = -4; i <= 6; i++) assert.equal(slope(i * 48), 0);
+  assert.equal(elevation(29), 0);
+  assert.ok(elevation(-96) > elevation(-192) && elevation(-96) > elevation(0));
+  for (let z = -195; z <= 295; z++) assert.ok(Math.abs(slope(z)) <= 0.201);
+});
+test("city gateways require the correct approach", () => {
+  assert.equal(exitAt("city", 286, 1), "highway");
+  assert.equal(exitAt("city", -286, -1), "country");
+  assert.equal(exitAt("city", 286, -46), undefined);
+  assert.equal(exitAt("highway", 0, -183), "city");
+  assert.equal(exitAt("country", 0, -183), "city");
+});

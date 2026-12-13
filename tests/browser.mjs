@@ -126,9 +126,40 @@ try {
   await cycle("medium");
   await key.up("w");
   await key.press("r");
-  await key.press("c");
-  await page.waitForTimeout(500);
-  await key.press("c");
+  for (const view of [
+    "chase",
+    "front",
+    "side",
+    "orbit",
+    "fpv",
+    "wide",
+    "cockpit",
+  ]) {
+    await key.press("c");
+    await page.waitForTimeout(780);
+    assert.equal(
+      await page.getByLabel("Camera", { exact: true }).inputValue(),
+      view,
+    );
+    await shot(view === "cockpit" ? "parked" : view);
+  }
+  await menu();
+  await select("Body paint", "#b4bec9");
+  await select("Destination", "Tollywood lookout");
+  await shot("navigation");
+  await page.getByText("Show in cockpit", { exact: true }).click();
+  await page.waitForTimeout(700);
+  await shot("route");
+  await menu();
+  await select("Time", "evening");
+  await menu();
+  await page.waitForTimeout(1400);
+  await shot("sunset");
+  await menu();
+  await select("Time", "day");
+  await menu();
+  await page.waitForTimeout(800);
+
   await page.mouse.move(250, 300);
   await page.mouse.down();
   await page.mouse.move(630, 300, { steps: 10 });
@@ -194,6 +225,22 @@ try {
   });
   await mobile.screenshot({ path: dir + "/mobile.jpg", quality: 92 });
   assert.ok(parseInt(await mobile.locator(".speed-display").innerText()) > 0);
+  const right = await mobile.getByText("→", { exact: true }).boundingBox();
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [
+      { id: 1, x: right.x + 16, y: right.y + 18 },
+      { id: 2, x: gas.x + 18, y: gas.y + 18 },
+    ],
+  });
+  await mobile.waitForTimeout(350);
+  assert.equal(await mobile.locator("[data-held]").count(), 2);
+  await session.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await mobile.waitForTimeout(150);
+  assert.equal(await mobile.locator("[data-held]").count(), 0);
   await mobile.locator(".mobile-menu").tap();
   await mobile.waitForTimeout(400);
   await mobile.screenshot({ path: dir + "/settings.jpg", quality: 92 });
