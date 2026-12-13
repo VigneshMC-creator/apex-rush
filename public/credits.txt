@@ -5,3 +5,4 @@ https://creativecommons.org/licenses/by/4.0/
 Runtime changes include mesh selection, wheel articulation, mirror feeds and instrument graphics.
 Trademarks belong to their respective owners. No endorsement is implied.
 The packaged GLB omits unused exterior components and their textures. Original interior texture resolutions are preserved.
+Exterior and instanced traffic derivatives use the same credited model, with the door closed, repainted trim, opaque glass and simplified geometry for distant cars.

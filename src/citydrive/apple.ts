@@ -26,6 +26,9 @@ export class ApplePlayer {
   private queued = false;
   private busy = false;
   private problem = "";
+  get configured() {
+    return !!token;
+  }
   get title() {
     return (
       this.problem || this.player?.nowPlayingItem?.title || "Library • Songs"
