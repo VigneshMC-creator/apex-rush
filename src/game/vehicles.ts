@@ -1,1 +1,0 @@
-export const cars={porsche:{name:'911-inspired Track Coupe',mass:1450,drive:7600,brake:3800,track:1.61,wheelbase:2.45,radius:.35,grip:10.5,paint:'#d92336'},amg:{name:'AMG-inspired Grand Tourer',mass:1600,drive:8500,brake:4200,track:1.67,wheelbase:2.63,radius:.36,grip:10,paint:'#478968'}} as const;
