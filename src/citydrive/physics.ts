@@ -243,6 +243,8 @@ export class Drive {
   x = 0;
   z = 0;
   yaw = 0;
+  yawRate = 0;
+  private handbrake = 0;
   vx = 0;
   vz = 0;
   steer = 0;
@@ -321,38 +323,45 @@ export class Drive {
     );
     const braking = k.gas * f < -0.5;
     this.braking = braking;
-    f +=
-      (k.gas *
-        (braking
-          ? 13
-          : (p ? 8.4 : 7.6) *
-            (k.boost ? 1.45 : 1) *
-            Math.max(0.12, 1 - Math.abs(f) / 85)) *
-        grip -
-        0.0045 * f * Math.abs(f) -
-        rollingResistance * f) *
-      dt;
+    const traction = (p ? 11.7 : 11.2) * grip;
+    const engine =
+      (p ? 8.4 : 7.6) *
+      (k.boost ? 1.45 : 1) *
+      Math.max(0.12, 1 - Math.abs(f) / 85) *
+      grip;
+    const driveForce = Math.min(traction, braking ? 13 * grip : engine) * k.gas;
+    f += (driveForce - 0.0045 * f * Math.abs(f) - rollingResistance * f) * dt;
     if (this.map === "city" && Math.abs(f) > 0.2)
       f += 9.81 * slope(this.z) * cos * dt;
     f = Math.max(-12, Math.min(83, f));
-    const slip = k.drift
-      ? 0.9
-      : Math.min(0.55, Math.abs(f * this.steer) * 0.045);
-    const rate =
-      (f * Math.tan(this.steer) * Math.sqrt(grip)) / (p ? 2.46 : 2.63);
-    this.yaw += rate * dt * (1 + slip * 0.3);
+
+    // Braking and cornering draw on the same available tire force. The
+    // geometric steering angle still governs parking and other low speeds.
+    const requestedYaw = (f * Math.tan(this.steer)) / (p ? 2.46 : 2.63);
+    this.handbrake +=
+      (Number(k.drift) - this.handbrake) *
+      (1 - Math.exp(-(k.drift ? 12 : 5) * dt));
+    const forceShare = driveForce / traction;
+    const lateralLimit =
+      traction * Math.sqrt(Math.max(0.16, 1 - forceShare ** 2));
+    const yawLimit = lateralLimit / Math.max(Math.abs(f), 1);
+    const desiredYaw = Math.max(-yawLimit, Math.min(yawLimit, requestedYaw));
+    const drift =
+      this.handbrake * Math.min(1, Math.max(0, (Math.abs(f) - 3) / 5));
+    const targetYaw = desiredYaw * (1 + 0.22 * drift);
+    this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-11 * dt));
+    const rate = Math.abs(f) < 0.12 ? 0 : this.yawRate;
+    this.yaw += rate * dt;
     l += rate * f * dt;
-    l *= Math.exp(-(p ? 9 : 7) * (1 - slip) * grip * dt);
-    this.tireSlip =
-      k.drift && Math.abs(f) > 3
-        ? Math.min(1, Math.abs(f) / 30 + Math.abs(l) / 4)
-        : braking && Math.abs(f) > 17
-          ? Math.min(0.55, Math.abs(f) / 95)
-          : 0;
-    if (k.drift) {
-      f *= Math.exp(-0.6 * dt);
-      if (Math.abs(f) > 8) this.score += Math.abs(l) * dt * 10;
-    }
+    l *= Math.exp(-(p ? 9 : 7) * (1 - 0.8 * drift) * grip * dt);
+    const overload = Math.max(0, Math.abs(requestedYaw * f) - lateralLimit);
+    this.tireSlip = Math.max(
+      drift * Math.min(1, Math.abs(f) / 30 + Math.abs(l) / 4),
+      Math.min(0.65, overload / (traction * 1.7)),
+      braking && Math.abs(f) > 17 ? Math.min(0.38, Math.abs(f) / 120) : 0,
+    );
+    f *= Math.exp(-0.56 * drift * dt);
+    if (Math.abs(f) > 8) this.score += drift * Math.abs(l) * dt * 10;
     const s = Math.sin(this.yaw),
       c = Math.cos(this.yaw);
     this.vx = -s * f + c * l;

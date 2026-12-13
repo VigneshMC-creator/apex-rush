@@ -34,9 +34,10 @@ const avenues = [
 const snap = (n: number) => Math.round(n / 48) * 48;
 const clamp = (v: number, lo: number, hi: number) =>
   Math.max(lo, Math.min(hi, v));
+export const tollywoodLookout = { name: "Tollywood lookout", x: 0, z: -192 };
 export const places: Point[] = [
   { name: "Central parking", x: -24, z: 29 },
-  { name: "Tollywood lookout", x: 0, z: -192 },
+  tollywoodLookout,
   { name: "Garden Park", x: 48, z: 48 },
   { name: "Lake Park", x: -192, z: 96 },
   { name: "Sunset Park", x: -48, z: 0 },
@@ -178,7 +179,15 @@ export function drawMap(
   ctx.fill();
   ctx.restore();
 }
-export function Navigation({ c, close }: { c: Controls; close: () => void }) {
+export function Navigation({
+  c,
+  close,
+  startLookout,
+}: {
+  c: Controls;
+  close: () => void;
+  startLookout: () => void;
+}) {
   const [, refresh] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => refresh((t) => t + 1), 400);
@@ -274,6 +283,9 @@ export function Navigation({ c, close }: { c: Controls; close: () => void }) {
       </select>
       <button onClick={close}>Show in cockpit</button>
       <button onClick={() => set()}>Clear route</button>
+      {city && (
+        <button onClick={startLookout}>Sunset drive to Tollywood</button>
+      )}
     </section>
   );
 }
