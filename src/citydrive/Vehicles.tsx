@@ -6,11 +6,14 @@ import {
   vehicles,
   trafficPose,
   elevation,
+  porscheBodyOffset,
+  tireContactHeight,
   slope,
   type Drive,
   type RoadMap,
 } from "./physics";
 import type { Controls } from "./DriveScene";
+import { radiatorTexture } from "./Scenery";
 import {
   partitionFaces,
   splitWheelGeometry,
@@ -258,11 +261,30 @@ export function Exterior({
   sim: { current: Drive };
 }) {
   const file = useGLTF("./exterior.glb"),
+    intake = useGLTF("./porsche-front-grille.glb"),
     shade = useRef<T.Mesh>(null),
     shadow = useShadow();
   const car = useMemo(() => {
     const body = file.scene.clone();
     body.name = "Porsche exterior";
+    const grille = intake.scene.clone();
+    const grilleMap = radiatorTexture();
+    const grilleMaterial = new T.MeshStandardMaterial({
+      map: grilleMap,
+      roughness: 0.72,
+      metalness: 0.15,
+      side: T.DoubleSide,
+    });
+    grille.traverse((part) => {
+      if (part instanceof T.Mesh) {
+        if (!part.geometry.hasAttribute("normal"))
+          part.geometry.computeVertexNormals();
+        part.name = "Porsche front grille backing";
+        part.material = grilleMaterial;
+        part.receiveShadow = true;
+      }
+    });
+    body.add(grille);
     body.updateMatrixWorld(true);
     const wheelParts: T.Mesh<T.BufferGeometry, T.Material>[] = [];
     const indices: T.BufferGeometry[] = [];
@@ -279,6 +301,7 @@ export function Exterior({
     const reflective: T.MeshStandardMaterial[] = [];
     const paints = new Set<T.MeshStandardMaterial>(),
       owned = new Set<T.MeshStandardMaterial>();
+    owned.add(grilleMaterial);
     const target = new T.WebGLCubeRenderTarget(128, {
       generateMipmaps: true,
       minFilter: T.LinearMipmapLinearFilter,
@@ -401,6 +424,7 @@ export function Exterior({
       probe,
       owned,
       target,
+      grilleMap,
       lamps,
       tail,
       signals,
@@ -410,11 +434,14 @@ export function Exterior({
       sceneKey: "",
       nextProbe: 0,
       captureFace: 6,
+      contactPoint: new T.Vector3(),
+      bodyUp: new T.Vector3(),
     };
-  }, [file]);
+  }, [file, intake]);
   useEffect(
     () => () => {
       car.target.dispose();
+      car.grilleMap.dispose();
       car.owned.forEach((m) => m.dispose());
       car.indices.forEach((geometry) => geometry.dispose());
     },
@@ -432,9 +459,25 @@ export function Exterior({
       s.wheelDistance,
       s.alpha,
     );
+    car.body.updateWorldMatrix(true, false);
+    car.bodyUp.setFromMatrixColumn(car.body.matrixWorld, 1).normalize();
     for (const wheel of car.wheels) {
       wheel.roll.rotation.z = (-distance / wheel.radius) % (Math.PI * 2);
       wheel.steer.rotation.y = wheel.steering ? s.steer : 0;
+      const center = car.contactPoint
+        .copy(wheel.pivot)
+        .applyMatrix4(car.body.matrixWorld);
+      const pavement = tireContactHeight(
+        s.map,
+        center.x,
+        center.z,
+        s.yaw + wheel.steer.rotation.y,
+      );
+      // Articulate the wheel in suspension travel while the chassis follows
+      // the average road plane. Compare the tire's loaded radius in world space.
+      const travel =
+        (pavement + wheel.radius - center.y) / Math.max(0.8, car.bodyUp.y);
+      wheel.steer.position.y = wheel.pivot.y + Math.max(-0.19, travel);
     }
     const sceneKey = c.time + c.map;
     const now = clock.elapsedTime;
@@ -492,12 +535,12 @@ export function Exterior({
     for (const m of car.paints) m.color.set(c.paint || "#1263ea");
     for (const material of car.lamps) {
       material.emissive.set("#d6ecff");
-      material.emissiveIntensity = c.lights ? 5 : 0;
+      material.emissiveIntensity = c.lights ? 8.5 : 0;
       material.opacity = c.lights ? 0.95 : 0.2;
     }
     for (const material of car.tail) {
       material.emissive.set("#ff2517");
-      material.emissiveIntensity = s.braking ? 4 : c.lights ? 1.35 : 0;
+      material.emissiveIntensity = s.braking ? 9 : c.lights ? 3 : 0;
     }
     for (let side = 0; side < 2; side++) {
       const on = c.signalOn && (side === 0 ? c.left : c.right);
@@ -513,7 +556,7 @@ export function Exterior({
       </mesh>
       <primitive
         object={car.body}
-        position={[0, -0.56, -2.29]}
+        position={[0, porscheBodyOffset.height, porscheBodyOffset.length]}
         rotation-y={Math.PI / 2}
       />
     </>

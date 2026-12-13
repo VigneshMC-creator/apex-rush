@@ -47,6 +47,131 @@ export const isPark = (b: { x: number; z: number }) =>
   (b.x === 72 && b.z === 72) ||
   (b.x === -168 && b.z === 120);
 export const parking = buildings[35];
+export const blockHalfWidth = 17;
+export const sidewalkHeight = 0.16;
+export const sidewalkStrips = 10;
+export const sidewalkStripLength = (2 * blockHalfWidth) / sidewalkStrips;
+export const porscheBodyOffset = { height: -0.56, length: -2.29 };
+export const porscheAxles = [
+  { x: -1.0382, y: 0.1889, width: 0.7784, radius: 0.3362, steering: true },
+  { x: -3.4894, y: 0.1936, width: 0.7848, radius: 0.3535, steering: false },
+];
+
+export function sidewalkStrip(z: number, strip: number) {
+  const start = z - blockHalfWidth + strip * sidewalkStripLength;
+  return [elevation(start), elevation(start + sidewalkStripLength)] as const;
+}
+
+function cityBlock(x: number, z: number) {
+  const col = Math.floor(x / 48);
+  const row = Math.floor(z / 48);
+  if (col < -6 || col >= 6 || row < -4 || row >= 6) return;
+  const centerX = col * 48 + 24;
+  const centerZ = row * 48 + 24;
+  if (
+    Math.abs(x - centerX) > blockHalfWidth ||
+    Math.abs(z - centerZ) > blockHalfWidth
+  )
+    return;
+  return { x: centerX, z: centerZ };
+}
+
+export function roadSurface(map: RoadMap, x: number, z: number) {
+  if (map !== "city")
+    return Math.abs(x) <= (map === "highway" ? 9 : 4.5) ? "asphalt" : "grass";
+  const block = cityBlock(x, z);
+  if (!block || (block.x === parking.x && block.z === parking.z))
+    return "asphalt";
+  return isPark(block) && Math.abs(x - block.x) > 1.5 ? "grass" : "concrete";
+}
+
+export function groundHeight(map: RoadMap, x: number, z: number) {
+  if (map !== "city")
+    return roadSurface(map, x, z) === "asphalt" ? 0.021 : 0.015;
+  const block = cityBlock(x, z);
+  if (!block) return elevation(z);
+  if (block.x === parking.x && block.z === parking.z) {
+    // The line and arrow paint are flat. The yellow rails and outer curbs
+    // sit above the asphalt and carry the wheel if driven over.
+    const dx = Math.abs(x - parking.x);
+    const rail = Math.abs(z - 7.1) <= 0.15 && Math.abs(dx - 9.5) <= 7.5;
+    return (
+      elevation(z) + (rail || dx >= blockHalfWidth - 0.15 ? sidewalkHeight : 0)
+    );
+  }
+  const fraction = (z - block.z + blockHalfWidth) / sidewalkStripLength;
+  const strip = Math.min(sidewalkStrips - 1, Math.floor(fraction));
+  const [low, high] = sidewalkStrip(block.z, strip);
+  const extra = isPark(block) && Math.abs(x - block.x) <= 1.5 ? 0.0125 : 0;
+  return low + (high - low) * (fraction - strip) + sidewalkHeight + extra;
+}
+
+export function tireContactHeight(
+  map: RoadMap,
+  x: number,
+  z: number,
+  yaw: number,
+) {
+  // Sample across the loaded tread so the edge of a curb can support a tire.
+  const dx = Math.cos(yaw) * 0.105;
+  const dz = -Math.sin(yaw) * 0.105;
+  return Math.max(
+    groundHeight(map, x, z),
+    groundHeight(map, x + dx, z + dz),
+    groundHeight(map, x - dx, z - dz),
+  );
+}
+
+export function chassisContact(
+  map: RoadMap,
+  x: number,
+  z: number,
+  yaw: number,
+  car: Car,
+  result: { height: number; pitch: number; roll: number },
+) {
+  const [front, rear] = porscheAxles;
+  const frontZ = car === "porsche" ? porscheBodyOffset.length - front.x : -1.31;
+  const rearZ = car === "porsche" ? porscheBodyOffset.length - rear.x : 1.31;
+  const frontWidth = car === "porsche" ? front.width : 0.83;
+  const rearWidth = car === "porsche" ? rear.width : 0.85;
+  const cos = Math.cos(yaw);
+  const sin = Math.sin(yaw);
+  const fl = tireContactHeight(
+    map,
+    x + frontZ * sin - frontWidth * cos,
+    z + frontZ * cos + frontWidth * sin,
+    yaw,
+  );
+  const fr = tireContactHeight(
+    map,
+    x + frontZ * sin + frontWidth * cos,
+    z + frontZ * cos - frontWidth * sin,
+    yaw,
+  );
+  const rl = tireContactHeight(
+    map,
+    x + rearZ * sin - rearWidth * cos,
+    z + rearZ * cos + rearWidth * sin,
+    yaw,
+  );
+  const rr = tireContactHeight(
+    map,
+    x + rearZ * sin + rearWidth * cos,
+    z + rearZ * cos - rearWidth * sin,
+    yaw,
+  );
+  const frontHeight = (fl + fr) / 2;
+  const rearHeight = (rl + rr) / 2;
+  const forwardSlope = (frontHeight - rearHeight) / (rearZ - frontZ);
+  result.pitch = Math.atan(forwardSlope);
+  result.roll = Math.atan((fr + rr - fl - rl) / (2 * (frontWidth + rearWidth)));
+  result.height = Math.max(
+    groundHeight(map, x, z) - 0.045,
+    frontHeight + frontZ * forwardSlope,
+  );
+}
+
 export const parked = [
   [-33, 29],
   [-30, 29],
@@ -125,6 +250,10 @@ export class Drive {
     let f = -sin * this.vx - cos * this.vz,
       l = cos * this.vx - sin * this.vz;
     const old = f;
+    const surface = roadSurface(this.map, this.x, this.z);
+    const grip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.42 : 1;
+    const rollingResistance =
+      surface === "concrete" ? 0.18 : surface === "grass" ? 0.62 : 0.12;
     const target =
       ((k.turn - (k.drift ? Math.max(-0.22, Math.min(0.22, l * 0.035)) : 0)) *
         (p ? 0.59 : 0.52)) /
@@ -138,9 +267,10 @@ export class Drive {
           ? 13
           : (p ? 8.4 : 7.6) *
             (k.boost ? 1.45 : 1) *
-            Math.max(0.12, 1 - Math.abs(f) / 85)) -
+            Math.max(0.12, 1 - Math.abs(f) / 85)) *
+        grip -
         0.0045 * f * Math.abs(f) -
-        0.12 * f) *
+        rollingResistance * f) *
       dt;
     if (this.map === "city" && Math.abs(f) > 0.2)
       f += 9.81 * slope(this.z) * cos * dt;
@@ -148,10 +278,11 @@ export class Drive {
     const slip = k.drift
       ? 0.9
       : Math.min(0.55, Math.abs(f * this.steer) * 0.045);
-    const rate = (f * Math.tan(this.steer)) / (p ? 2.46 : 2.63);
+    const rate =
+      (f * Math.tan(this.steer) * Math.sqrt(grip)) / (p ? 2.46 : 2.63);
     this.yaw += rate * dt * (1 + slip * 0.3);
     l += rate * f * dt;
-    l *= Math.exp(-(p ? 9 : 7) * (1 - slip) * dt);
+    l *= Math.exp(-(p ? 9 : 7) * (1 - slip) * grip * dt);
     this.tireSlip =
       k.drift && Math.abs(f) > 3
         ? Math.min(1, Math.abs(f) / 30 + Math.abs(l) / 4)

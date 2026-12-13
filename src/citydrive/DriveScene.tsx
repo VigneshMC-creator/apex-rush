@@ -8,8 +8,8 @@ import * as T from "three";
 import { engineAudio, clickAudio } from "./audio";
 import {
   exitAt,
-  elevation,
-  slope,
+  chassisContact,
+  groundHeight,
   Drive,
   type Car,
   type RoadMap,
@@ -100,6 +100,7 @@ function DriveSceneImpl({
       q: new T.Quaternion(),
       e: new T.Euler(),
       v: new T.Vector3(),
+      contact: { height: 0, pitch: 0, roll: 0 },
     });
   const view = useRef<Controls["mode"]>("cockpit");
   const { camera, gl, scene } = useThree();
@@ -145,12 +146,6 @@ function DriveSceneImpl({
     c.addEventListener("dblclick", reset);
     const light = sun.current;
     if (light) scene.add(light.target);
-    const spots = [beam.current, beam2.current];
-    for (const spot of spots)
-      if (spot && rig.current) {
-        spot.target.position.set(spot.position.x, -0.65, -24);
-        rig.current.add(spot.target);
-      }
     return () => {
       c.removeEventListener("pointerdown", down);
       c.removeEventListener("pointerup", up);
@@ -159,7 +154,6 @@ function DriveSceneImpl({
       c.removeEventListener("pointermove", move);
       c.removeEventListener("dblclick", reset);
       if (light) scene.remove(light.target);
-      for (const spot of spots) if (spot) spot.target.removeFromParent();
     };
   }, [gl, scene]);
   useFrame((_, dt) => {
@@ -231,29 +225,26 @@ function DriveSceneImpl({
     for (const lamp of [beam.current, beam2.current]) {
       if (!lamp || !beamTarget.current) continue;
       lamp.target = beamTarget.current;
-      lamp.intensity = c.lights ? 1750 : 0;
+      lamp.intensity = c.lights ? 4100 : 0;
     }
     if (cabin.current)
       cabin.current.visible = c.mode === "cockpit" || c.mode === "wide";
     const g = rig.current;
     if (g) {
       const a0 = s.alpha;
-      g.position.set(
-        T.MathUtils.lerp(s.previousX, s.x, a0),
-        0.72,
-        T.MathUtils.lerp(s.previousZ, s.z, a0),
-      );
-      const grade = map === "city" ? slope(g.position.z) : 0;
-      if (map === "city") g.position.y += elevation(g.position.z);
+      const a = scratch.current;
+      const x = T.MathUtils.lerp(s.previousX, s.x, a0);
+      const z = T.MathUtils.lerp(s.previousZ, s.z, a0);
+      const yaw = T.MathUtils.lerp(s.previousYaw, s.yaw, a0);
+      chassisContact(map, x, z, yaw, car, a.contact);
+      const street = a.contact;
+      g.position.set(x, 0.72 + street.height, z);
       g.rotation.set(
-        T.MathUtils.lerp(s.previousPitch, s.pitch, a0) -
-          Math.atan(grade * Math.cos(s.yaw)),
-        T.MathUtils.lerp(s.previousYaw, s.yaw, a0),
-        T.MathUtils.lerp(s.previousRoll, s.roll, a0) -
-          Math.atan(grade * Math.sin(s.yaw)),
+        street.pitch + T.MathUtils.lerp(s.previousPitch, s.pitch, a0) * 0.65,
+        yaw,
+        street.roll + T.MathUtils.lerp(s.previousRoll, s.roll, a0) * 0.65,
         "YXZ",
       );
-      const a = scratch.current;
       look.current.x = T.MathUtils.damp(look.current.x, head.current.x, 16, dt);
       look.current.y = T.MathUtils.damp(look.current.y, head.current.y, 16, dt);
       focus.current = T.MathUtils.damp(
@@ -326,7 +317,7 @@ function DriveSceneImpl({
         );
         camera.position.y = Math.max(
           camera.position.y,
-          (map === "city" ? elevation(camera.position.z) : 0) + 0.62,
+          groundHeight(map, camera.position.x, camera.position.z) + 0.62,
         );
         camera.lookAt(g.position.x, g.position.y + 0.02, g.position.z);
       }
@@ -353,7 +344,7 @@ function DriveSceneImpl({
         time === "evening" ? 10 : 55,
         s.z - (time === "evening" ? 55 : 25),
       );
-      sun.current.target.position.set(s.x, 0, s.z);
+      sun.current.target.position.set(s.x, groundHeight(map, s.x, s.z), s.z);
       sun.current.target.updateMatrixWorld();
     }
     timer.current += dt;
@@ -437,7 +428,7 @@ function DriveSceneImpl({
           position={[-0.65, -0.1, -2.1]}
           angle={0.28}
           penumbra={0.65}
-          distance={85}
+          distance={105}
           intensity={0}
           color="#e6f3ff"
         />
@@ -446,7 +437,7 @@ function DriveSceneImpl({
           position={[0.65, -0.1, -2.1]}
           angle={0.28}
           penumbra={0.65}
-          distance={85}
+          distance={105}
           intensity={0}
           color="#e6f3ff"
         />

@@ -1,7 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Drive, trafficPose, green } from "../src/citydrive/physics.ts";
+import {
+  Drive,
+  buildings,
+  slope,
+  exitAt,
+  trafficPose,
+  green,
+  elevation,
+  groundHeight,
+  tireContactHeight,
+  chassisContact,
+  roadSurface,
+  sidewalkHeight,
+} from "../src/citydrive/physics.ts";
 import { restore, save } from "../src/citydrive/settings.ts";
 const input = { gas: 1, turn: 0, boost: false, drift: false };
 test("fixed step agrees across refresh rates", () => {
@@ -103,12 +116,6 @@ test("starter has a distinct crank, ignition flare and smooth fade without clipp
   assert.ok(rms(0.1, 0.6) > 0.02 && rms(0.75, 0.95) > rms(0.1, 0.6));
   assert.ok(rms(2.15, 2.2) < 0.005);
 });
-import {
-  buildings,
-  elevation,
-  slope,
-  exitAt,
-} from "../src/citydrive/physics.ts";
 test("expanded city grades meet intersections and parking at level surfaces", () => {
   assert.equal(new Set(buildings.map((b) => [b.x, b.z].join())).size, 120);
   for (let i = -4; i <= 6; i++) assert.equal(slope(i * 48), 0);
@@ -122,4 +129,29 @@ test("city gateways require the correct approach", () => {
   assert.equal(exitAt("city", 286, -46), undefined);
   assert.equal(exitAt("highway", 0, -183), "city");
   assert.equal(exitAt("country", 0, -183), "city");
+});
+
+test("concrete curbs support all four tires and affect available traction", () => {
+  assert.equal(roadSurface("city", 7.2, 24), "concrete");
+  assert.equal(roadSurface("city", 6.8, 24), "asphalt");
+  assert.equal(groundHeight("city", 8, 24), elevation(24) + sidewalkHeight);
+  assert.equal(groundHeight("city", 6, 24), elevation(24));
+  assert.equal(
+    tireContactHeight("city", 6.96, 24, 0),
+    groundHeight("city", 7.1, 24),
+  );
+  const pose = { height: 0, pitch: 0, roll: 0 };
+  chassisContact("city", 7, 24, 0, "porsche", pose);
+  assert.ok(pose.roll > 0.08, "the right tires climb before the left tires");
+  assert.ok(pose.height > 0 && pose.height < sidewalkHeight);
+
+  const onRoad = new Drive("city"),
+    onConcrete = new Drive("city");
+  Object.assign(onRoad, { x: 0, z: 24 });
+  Object.assign(onConcrete, { x: 8, z: 24 });
+  for (let i = 0; i < 60; i++) {
+    onRoad.step(input, "porsche", 1 / 120);
+    onConcrete.step(input, "porsche", 1 / 120);
+  }
+  assert.ok(onRoad.speed > onConcrete.speed);
 });

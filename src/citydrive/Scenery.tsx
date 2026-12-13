@@ -56,6 +56,50 @@ export function asphaltTexture() {
   map.repeat.set(44, 36);
   return map;
 }
+export function concreteTexture() {
+  const size = 256;
+  const ctx = surface(size);
+  const random = rng(214);
+  const pixels = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const soot =
+        Math.cos((x * Math.PI) / 64) * Math.sin((y * Math.PI) / 64) * 6;
+      const grain = (random() + random() - 1) * 18;
+      const joint = Math.min(x, y, size - 1 - x, size - 1 - y);
+      const base = 173 + soot + grain + (joint < 2 ? -52 : joint < 4 ? 11 : 0);
+      const i = (y * size + x) * 4;
+      pixels.data[i] = base + 3;
+      pixels.data[i + 1] = base + 1;
+      pixels.data[i + 2] = base - 2;
+      pixels.data[i + 3] = 255;
+    }
+  ctx.putImageData(pixels, 0, 0);
+  const texture = finish(ctx);
+  texture.repeat.set(20, 2);
+  return texture;
+}
+
+export function radiatorTexture() {
+  const size = 128;
+  const ctx = surface(size);
+  ctx.fillStyle = "#282a2b";
+  ctx.fillRect(0, 0, size, size);
+  for (let x = 0; x < size; x += 4) {
+    ctx.fillStyle = "#121416";
+    ctx.fillRect(x, 0, 1, size);
+  }
+  for (let y = 0; y < size; y += 8) {
+    ctx.fillStyle = "#45474a";
+    ctx.fillRect(0, y, size, 1);
+    ctx.fillStyle = "#18191c";
+    ctx.fillRect(0, y + 1, size, 2);
+  }
+  const texture = finish(ctx);
+  texture.repeat.set(4, 1);
+  return texture;
+}
+
 export function facade(emission = false) {
   const x = surface(512),
     r = rng(73);

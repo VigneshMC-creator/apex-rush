@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join, resolve, sep } from "node:path";
+import { tireContactHeight, porscheAxles } from "../src/citydrive/physics.ts";
 
 const gameUrl = "https://vigneshmc-creator.github.io/apex-rush/";
 const appleUrl = "https://music.apple.com/in/library/songs";
@@ -161,13 +162,20 @@ try {
       () => window.findDrivingObject("Porsche wheel 0").rotation.z,
     );
     assert.ok(Math.abs(initialWheel) < 0.001);
+    assert.ok(
+      await game.evaluate(
+        () =>
+          window.findDrivingObject("Porsche front grille backing")?.geometry
+            .attributes.position.count > 100,
+      ),
+    );
     await key.press("l");
     await game.waitForFunction(
       () =>
         window
           .findDrivingObject("Porsche exterior")
           .getObjectByName("headlights_flash_lights_0").material
-          .emissiveIntensity >= 1,
+          .emissiveIntensity >= 8,
     );
     await key.press("q");
     await game.waitForFunction(
@@ -233,12 +241,50 @@ try {
         window
           .findDrivingObject("Porsche exterior")
           .getObjectByName("red_light_back_red_light_main_0").material
-          .emissiveIntensity === 4,
+          .emissiveIntensity === 9,
     );
     await key.up("s");
     await key.press("r");
     await game.waitForFunction(
       () => !window.findDrivingObject("Tire marks")?.visible,
+    );
+    await key.down("w");
+    await game.waitForFunction(
+      () => window.findDrivingObject("Porsche exterior").parent.position.z < -9,
+      null,
+      { timeout: 22000 },
+    );
+    await key.up("w");
+    await key.down("s");
+    await game.waitForFunction(
+      () => parseInt(document.querySelector(".speed-display").textContent) < 4,
+    );
+    await key.up("s");
+    const curb = await game.evaluate(() => {
+      const body = window.findDrivingObject("Porsche exterior");
+      const yaw = body.parent.rotation.y;
+      return {
+        yaw,
+        wheels: [0, 1, 2, 3].map((i) => {
+          const wheel = window.findDrivingObject("Porsche wheel " + i);
+          const { x, y, z } = wheel.getWorldPosition(wheel.position.clone());
+          return { x, y, z };
+        }),
+      };
+    });
+    for (const [i, wheel] of curb.wheels.entries()) {
+      const ground = tireContactHeight("city", wheel.x, wheel.z, curb.yaw);
+      const gap = wheel.y - porscheAxles[i >> 1].radius - ground;
+      assert.ok(Math.abs(gap) < 0.018, `wheel ${i} clearance ${gap} m`);
+    }
+    if (process.env.QA_DIR) {
+      await game.screenshot({
+        path: join(process.env.QA_DIR, "curb-clearance.jpg"),
+        quality: 94,
+      });
+    }
+    console.log(
+      "PASS: all four tires stay on the raised pavement and the original intake backing is present.",
     );
     console.log(
       "PASS: wheel roll across camera changes, lamp switch, individual blinkers, brake lamps, smoke, and resettable tire marks.",

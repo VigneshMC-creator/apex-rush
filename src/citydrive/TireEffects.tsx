@@ -1,7 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as T from "three";
-import { elevation, parking, type Drive } from "./physics";
+import { groundHeight, roadSurface, type Drive } from "./physics";
 import type { Controls } from "./DriveScene";
 
 const segmentLimit = 420;
@@ -42,23 +42,11 @@ const markFragment = `
   varying float opacity;
   varying float edge;
   void main() {
-    float fade = 1.0 - smoothstep(0.65, 1.0, abs(edge));
-    gl_FragColor = vec4(0.04, 0.043, 0.046, opacity * fade);
+    float fade = 1.0 - smoothstep(0.76, 1.0, abs(edge));
+    float tread = 0.93 + 0.07 * smoothstep(0.0, 0.35, abs(edge));
+    gl_FragColor = vec4(0.0013, 0.0015, 0.0017, opacity * fade * tread);
     #include <colorspace_fragment>
   }`;
-
-function ground(map: Drive["map"], z: number) {
-  return map === "city" ? elevation(z) + 0.009 : 0.029;
-}
-function onAsphalt(map: Drive["map"], x: number, z: number) {
-  if (map !== "city") return Math.abs(x) < (map === "highway" ? 9 : 4.5);
-  const nearStreet = (n: number) => Math.abs(n - 48 * Math.round(n / 48)) < 7.2;
-  return (
-    nearStreet(x) ||
-    nearStreet(z) ||
-    (Math.abs(x - parking.x) < 17 && Math.abs(z - parking.z) < 17)
-  );
-}
 
 export function TireEffects({
   sim,
@@ -183,13 +171,13 @@ export function TireEffects({
         const dx = tireX - last.x,
           dz = tireZ - last.z;
         const distance = Math.hypot(dx, dz);
-        const asphalt = onAsphalt(s.map, tireX, tireZ);
-        if (last.valid && asphalt && distance >= 0.22 && distance < 3.5) {
+        const paved = roadSurface(s.map, tireX, tireZ) !== "grass";
+        if (last.valid && paved && distance >= 0.22 && distance < 3.5) {
           const slot = e.nextMark++ % segmentLimit;
           const edgeX = (dz / distance) * 0.118,
             edgeZ = (-dx / distance) * 0.118;
-          const y0 = ground(s.map, last.z),
-            y1 = ground(s.map, tireZ);
+          const y0 = groundHeight(s.map, last.x, last.z) + 0.008,
+            y1 = groundHeight(s.map, tireX, tireZ) + 0.008;
           const i = slot * 6;
           e.markPosition.setXYZ(i, last.x - edgeX, y0, last.z - edgeZ);
           e.markPosition.setXYZ(i + 1, last.x + edgeX, y0, last.z + edgeZ);
@@ -199,17 +187,17 @@ export function TireEffects({
           e.markPosition.setXYZ(i + 5, tireX - edgeX, y1, tireZ - edgeZ);
           e.markPosition.needsUpdate = true;
           e.born[slot] = now;
-          e.darkness[slot] = 0.25 + slip * 0.5;
+          e.darkness[slot] = Math.min(0.99, 0.73 + slip * 0.35);
         }
-        if (!last.valid || !asphalt || distance >= 0.22)
-          Object.assign(last, { x: tireX, z: tireZ, valid: asphalt });
-        if (emit && slip > 0.22 && asphalt) {
+        if (!last.valid || !paved || distance >= 0.22)
+          Object.assign(last, { x: tireX, z: tireZ, valid: paved });
+        if (emit && slip > 0.22 && paved) {
           const slot = e.nextPuff++ % puffLimit;
           const puff = e.puffs[slot];
           e.puffPosition.setXYZ(
             slot,
             tireX,
-            ground(s.map, tireZ) + 0.16,
+            groundHeight(s.map, tireX, tireZ) + 0.008 + 0.16,
             tireZ,
           );
           puff.life = 1.9;
