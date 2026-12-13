@@ -29,6 +29,7 @@ export type Controls = {
   wipers: boolean;
   lights: boolean;
   interior: boolean;
+  startUntil?: number;
   engine: boolean;
   map: RoadMap;
   time: "day" | "evening" | "night";
@@ -48,7 +49,7 @@ function DriveSceneImpl({
   controls: { current: Controls };
   hud: { current: HTMLDivElement | null };
 }) {
-  const sim = useRef(new Drive()),
+  const sim = useRef(new Drive(map)),
     cabin = useRef<T.Group>(null),
     rig = useRef<T.Group>(null),
     sun = useRef<T.DirectionalLight>(null),
@@ -124,7 +125,7 @@ function DriveSceneImpl({
       head.current.x = head.current.y = 0;
       c.door = false;
       c.media = false;
-      s.reset();
+      s.reset(c.map);
       c.destination = undefined;
       last.current = c.reset;
     }
@@ -137,7 +138,7 @@ function DriveSceneImpl({
         Number(k.has("KeyD") || k.has("ArrowRight"));
     s.step(
       {
-        gas: c.engine ? gas : 0,
+        gas: c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
         turn,
         drift: k.has("Space"),
         boost: k.has("ShiftLeft") || k.has("ShiftRight"),
@@ -244,7 +245,7 @@ function DriveSceneImpl({
         hud.current.textContent =
           Math.round(s.speed) +
           " km/h  ·  " +
-          (s.gear < 0 ? "R" : s.gear) +
+          (!c.engine ? "P" : s.gear < 0 ? "R" : s.gear) +
           "  ·  Drift " +
           Math.floor(s.score) +
           (s.impact > 0.15 ? " · IMPACT" : "");

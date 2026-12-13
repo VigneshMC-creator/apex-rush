@@ -294,7 +294,7 @@ export function Porsche({
       x.font = "44px Arial";
       x.fillStyle = "#73dcff";
       x.fillText(
-        (s.gear < 0 ? "R" : "D" + s.gear) +
+        (!c.engine ? "P" : s.gear < 0 ? "R" : "D" + s.gear) +
           "    " +
           c.temp +
           "°C    " +
@@ -309,7 +309,7 @@ export function Porsche({
               Math.abs(s.x - c.destination.x) + Math.abs(s.z - c.destination.z),
             ) + " m"
           : c.map.toUpperCase() + "  /  " + (c.engine ? "ON" : "OFF"),
-        32,
+        115,
         315,
       );
       if ((c.left || c.right) && Math.floor(clock.elapsedTime * 2) % 2) {

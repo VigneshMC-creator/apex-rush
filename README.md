@@ -8,7 +8,7 @@ Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Star
 
 ## Drive
 
-- Start or stop the engine with B. Use WASD or the arrow keys, Space to drift and Shift for boost.
+- Press the red ENGINE START button or B. Allow the starter to catch, then pull straight out of the marked V City parking bay. R returns to the bay. The engine sound is synthesized. Use WASD or the arrow keys, Space to drift and Shift for boost.
 - Drag to look and double-click to center. C changes view, R resets, L switches headlights, Q/E signal and I toggles the cabin light.
 - With the engine off and car stationary, O opens or closes the driver's door. Starting the engine closes it.
 - Tap the map to choose a nearby intersection. The orange line is a grid guide. Tap above or below the temperature for the simulated climate setting.

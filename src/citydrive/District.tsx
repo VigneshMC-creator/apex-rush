@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import * as T from "three";
-import { buildings } from "./physics";
+import { parking, buildings } from "./physics";
 
 // Batch the static street geometry by material while retaining per-instance colors.
 export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
@@ -32,6 +32,44 @@ export function District({ wall, night }: { wall: T.Texture; night: boolean }) {
       m.setColorAt(m.count++, color.set(tint));
     }
     buildings.forEach(({ x, z, w, h }, i) => {
+      if (buildings[i] === parking) {
+        box(x, 0.006, z, 34, 0.012, 34, "#43474c");
+        for (const row of [14, 29]) {
+          for (let col = 0; col <= 9; col++)
+            box(x - 13.5 + 3 * col, 0.029, row, 0.105, 0.01, 5.9, "#fcf5dc");
+          box(
+            x,
+            0.029,
+            row + (row === 14 ? -2.95 : 2.95),
+            27,
+            0.01,
+            0.1,
+            "#fcf5dc",
+          );
+        }
+        for (const s of [-1, 1]) {
+          box(x + s * 9.5, 0.08, 7.1, 15, 0.16, 0.3, "#e9b449");
+          box(x + s * 2.05, 0.029, 12, 0.11, 0.01, 10, "#e9b449");
+          box(x + s * 17, 0.08, z, 0.3, 0.16, 34, "#d2d2c8");
+          box(x + s * 15, 1.7, 34, 0.12, 3.4, 0.12, "#3a4650");
+        }
+        box(-19, 1.4, 8.8, 0.09, 2.8, 0.09, "#424854");
+        box(-19, 2.7, 8.88, 4, 0.94, 0.12, "#134169");
+        box(x, 0.029, 15, 0.25, 0.01, 2, "#f0f0df");
+        for (const side of [-1, 1])
+          box(
+            x + side * 0.36,
+            0.029,
+            14.4,
+            0.24,
+            0.01,
+            1.25,
+            "#f0f0df",
+            0,
+            side * 0.7,
+          );
+        return;
+      }
       const villa = i % 3 === 0;
       box(x, 0.08, z, 34, 0.16, 34, "#a6a49c");
       box(

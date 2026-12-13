@@ -19,7 +19,7 @@ function horn() {
     }
   } catch {}
 }
-import { unlockAudio, clickAudio } from "./audio";
+import { unlockAudio, ignition } from "./audio";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Canvas } from "@react-three/fiber";
 import * as T from "three";
@@ -92,7 +92,12 @@ export function App() {
     if (key === "KeyB") {
       c.engine = !c.engine;
       setRunning(c.engine);
-      clickAudio(c.engine);
+      ignition(c.engine);
+      c.startUntil = c.engine ? performance.now() + 720 : 0;
+      if (c.engine) {
+        c.door = false;
+        c.media = false;
+      }
     }
     if (key === "KeyQ") {
       c.left = !c.left;
@@ -183,8 +188,15 @@ export function App() {
       <div className="speed-display" ref={hud}>
         0 km/h
       </div>
-      <button className="mobile-ignition" onClick={() => accessory("KeyB")}>
-        {running ? "Stop" : "Start"}
+      <button
+        className="mobile-ignition"
+        aria-label={running ? "Stop engine" : "Start engine"}
+        aria-pressed={running}
+        onClick={() => accessory("KeyB")}
+      >
+        <i />
+        <small>ENGINE</small>
+        {running ? "STOP" : "START"}
       </button>
       <aside hidden={!menu}>
         <nav

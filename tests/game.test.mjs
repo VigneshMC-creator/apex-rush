@@ -81,3 +81,25 @@ test("licensed cockpit contains all wheel ranges and three mirrors", () => {
     );
   }
 });
+test("parked spawn, unobstructed exit and map-aware reset", () => {
+  const d = new Drive();
+  assert.deepEqual([d.x, d.z], [-24, 29]);
+  for (let i = 0; i < 180; i++) d.step(input, "porsche", 1 / 60);
+  assert.ok(d.z < 7 && d.speed > 45 && d.impact === 0);
+  d.reset("country");
+  assert.deepEqual([d.x, d.z], [0, 0]);
+  d.reset("city");
+  assert.deepEqual([d.x, d.z, d.previousX, d.previousZ], [-24, 29, -24, 29]);
+});
+import { starterSamples } from "../src/citydrive/starter.ts";
+test("starter has a distinct crank, ignition flare and smooth fade without clipping", () => {
+  const data = starterSamples(48000);
+  const rms = (start, end) =>
+    Math.sqrt(
+      data.slice(48000 * start, 48000 * end).reduce((s, x) => s + x * x, 0) /
+        (48000 * (end - start)),
+    );
+  assert.ok(data.every((v) => Number.isFinite(v) && Math.abs(v) < 1));
+  assert.ok(rms(0.1, 0.6) > 0.02 && rms(0.75, 0.95) > rms(0.1, 0.6));
+  assert.ok(rms(2.15, 2.2) < 0.005);
+});

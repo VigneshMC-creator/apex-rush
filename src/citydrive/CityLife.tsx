@@ -3,7 +3,13 @@ import { Crowd, Junctions } from "./Population";
 import { useFrame } from "@react-three/fiber";
 import { Text } from "@react-three/drei";
 import * as T from "three";
-import { buildings, trafficPose, type Drive, type RoadMap } from "./physics";
+import {
+  vehicles,
+  buildings,
+  trafficPose,
+  type Drive,
+  type RoadMap,
+} from "./physics";
 export function CityLife({
   map,
   night,
@@ -101,7 +107,7 @@ export function CityLife({
           </mesh>
         </group>
       ))}
-      {Array.from({ length: map === "city" ? 16 : 6 }, (_, i) => (
+      {Array.from({ length: map === "city" ? vehicles : 6 }, (_, i) => (
         <group
           key={i}
           ref={(g) => {
@@ -145,6 +151,17 @@ export function CityLife({
       ))}
       {map === "city" && (
         <>
+          <Text position={[-19, 2.7, 9]} fontSize={0.53} color="white">
+            P / EXIT
+          </Text>
+          <Text
+            position={[-24, 0.041, 19]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            fontSize={1.15}
+            color="white"
+          >
+            EXIT
+          </Text>
           <Crowd sim={sim} />
           <Junctions sim={sim} />
         </>

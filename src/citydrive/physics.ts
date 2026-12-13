@@ -12,6 +12,16 @@ export const buildings = Array.from({ length: 64 }, (_, i) => ({
   h: i % 3 === 0 ? 5 + (i % 2) * 2.5 : 8 + ((i * 7) % 19),
   w: 15 + (i % 3) * 2,
 }));
+export const parking = buildings[35];
+export const parked = [
+  [-33, 29],
+  [-30, 29],
+  [-18, 29],
+  [-15, 29],
+  [-33, 14],
+  [-15, 14],
+];
+export const vehicles = 16 + parked.length;
 export class Drive {
   previousX = 0;
   previousZ = 0;
@@ -20,7 +30,7 @@ export class Drive {
   previousRoll = 0;
   trafficTime = 0;
   impact = 0;
-  traffic = Array.from({ length: 16 }, () => ({
+  traffic = Array.from({ length: vehicles }, () => ({
     x: 0,
     z: 0,
     yaw: 0,
@@ -40,8 +50,15 @@ export class Drive {
   acc = 0;
   gear = 1;
   map: RoadMap = "city";
-  reset() {
-    Object.assign(this, new Drive());
+  constructor(map: RoadMap = "city") {
+    this.map = map;
+    if (map === "city") {
+      this.previousX = this.x = parking.x;
+      this.previousZ = this.z = parking.z + 5;
+    }
+  }
+  reset(map = this.map) {
+    Object.assign(this, new Drive(map));
   }
   step(input: Input, car: Car, delta: number) {
     this.acc += Math.min(delta, 0.05);
@@ -105,6 +122,7 @@ export class Drive {
     this.z += this.vz * dt;
     if (this.map === "city")
       for (const b of buildings) {
+        if (b === parking) continue;
         const r = b.w / 2 + 1.2,
           dx = this.x - b.x,
           dz = this.z - b.z;
@@ -128,7 +146,7 @@ export class Drive {
       if (this.z * this.vz > 0) this.vz *= -0.2;
     }
     this.impact *= Math.exp(-5 * dt);
-    for (let i = 0; i < (this.map === "city" ? 16 : 6); i++) {
+    for (let i = 0; i < (this.map === "city" ? vehicles : 6); i++) {
       const t = this.traffic[i];
       trafficPose(this.map, i, this.trafficTime, t);
       const dx = this.x - t.x,
@@ -192,6 +210,14 @@ export function trafficPose(
   time: number,
   out: { x: number; z: number; yaw: number; vx: number; vz: number },
 ) {
+  if (map === "city" && i >= 16) {
+    const [x, z] = parked[i - 16];
+    out.x = x;
+    out.z = z;
+    out.yaw = z === 29 ? Math.PI : 0;
+    out.vx = out.vz = 0;
+    return;
+  }
   const horizontal = map === "city" && i % 2 === 0;
   const sign = i % 4 < 2 ? 1 : -1;
   let speed = 7 + (i % 3),

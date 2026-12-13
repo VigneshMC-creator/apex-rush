@@ -65,6 +65,18 @@ try {
         };
       }),
     );
+  await page.addInitScript(() => {
+    const start = AudioBufferSourceNode.prototype.start;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.buffer)
+        window.startAudio = {
+          duration: this.buffer.duration,
+          state: this.context.state,
+          signal: this.buffer.getChannelData(0).some((v) => Math.abs(v) > 0.08),
+        };
+      return start.apply(this, args);
+    };
+  });
   await page.goto(url);
   await ready();
   assert.ok(loaded);
@@ -85,9 +97,13 @@ try {
 
   await key.press("m");
   await page.waitForTimeout(1000);
-  await key.press("b");
+  await page.locator(".mobile-ignition").click();
+  const audio = await page.evaluate(() => window.startAudio);
+  assert.ok(audio.signal && audio.duration > 2);
   await key.down("w");
-  await page.waitForTimeout(1750);
+  await page.waitForTimeout(300);
+  assert.equal(parseInt(await page.locator(".speed-display").innerText()), 0);
+  await page.waitForTimeout(2160);
   await key.down("a");
   await page.waitForTimeout(265);
   await shot("drive");
@@ -99,7 +115,15 @@ try {
   await key.press("r");
   await page.waitForTimeout(500);
   await key.down("w");
-  await sample("medium");
+  const cycle = async (quality) => {
+    const timer = setInterval(() => void key.press("r"), 2900);
+    try {
+      await sample(quality);
+    } finally {
+      clearInterval(timer);
+    }
+  };
+  await cycle("medium");
   await key.up("w");
   await key.press("r");
   await key.press("c");
@@ -128,7 +152,7 @@ try {
   );
   await key.press("b");
   await key.down("w");
-  await sample("high");
+  await cycle("high");
   await key.up("w");
   await menu();
   await select("Map", "highway");
