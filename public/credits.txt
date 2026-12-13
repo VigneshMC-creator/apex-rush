@@ -1,0 +1,7 @@
+Porsche 911 with interior by n.brizitskaya
+https://sketchfab.com/3d-models/porsche-911-with-interior-877b1bc1739f4a2bb65d62fd7ffd9f75
+Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Runtime changes include mesh selection, wheel articulation, mirror feeds and instrument graphics.
+Trademarks belong to their respective owners. No endorsement is implied.
+The packaged GLB omits unused exterior components and their textures. Original interior texture resolutions are preserved.
