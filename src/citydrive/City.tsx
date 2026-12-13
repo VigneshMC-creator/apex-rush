@@ -1,10 +1,10 @@
 import { Landscape } from "./Landscape";
 import { useMemo, useLayoutEffect, useRef } from "react";
 import { District } from "./District";
-import { Text } from "@react-three/drei";
+
 import * as T from "three";
 import { elevation, slope, buildings } from "./physics";
-import { asphaltTexture, facade } from "./Scenery";
+import { asphaltTexture, facade, SignLabel } from "./Scenery";
 export function City({
   map = "city",
   night = false,
@@ -96,7 +96,7 @@ export function City({
             map={asphalt}
             roughness={0.84}
             bumpMap={asphalt}
-            bumpScale={0.018}
+            bumpScale={0.005}
           />
         </mesh>
       )}
@@ -105,17 +105,17 @@ export function City({
         buildings.map((b, i) => (
           <group key={i}>
             {i % 8 === 0 && (
-              <Text
+              <SignLabel
                 position={[
                   b.x,
                   elevation(b.z) + b.h * 0.7,
                   b.z + b.w / 2 + 0.08,
                 ]}
-                fontSize={0.65}
+                height={0.65}
                 color="#e8d9bb"
               >
-                VIGNESH {i % 3 === 0 ? "VILLAS" : "RESIDENCY"}
-              </Text>
+                {`VIGNESH ${i % 3 === 0 ? "VILLAS" : "RESIDENCY"}`}
+              </SignLabel>
             )}
           </group>
         ))}
@@ -141,7 +141,7 @@ export function City({
               map={asphalt}
               roughness={0.84}
               bumpMap={asphalt}
-              bumpScale={0.018}
+              bumpScale={0.005}
             />
           </mesh>
           {[-1, 1].map((side) => (

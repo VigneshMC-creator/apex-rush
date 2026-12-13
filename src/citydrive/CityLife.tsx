@@ -1,10 +1,10 @@
 import { Traffic } from "./Vehicles";
 import { StreetSigns } from "./Navigation";
-import { Ridge } from "./Scenery";
+import { Ridge, SignLabel } from "./Scenery";
 import { useRef, useMemo } from "react";
 import { Crowd, Junctions } from "./Population";
 import { useFrame } from "@react-three/fiber";
-import { Text } from "@react-three/drei";
+
 import * as T from "three";
 import { type Drive, type RoadMap } from "./physics";
 export function CityLife({
@@ -81,24 +81,24 @@ export function CityLife({
           ))}
         </>
       ) : (
-        <Text position={[0, 4, -183]} fontSize={1}>
+        <SignLabel position={[0, 4, -183]} height={1}>
           V CITY / RETURN
-        </Text>
+        </SignLabel>
       )}
       <Traffic map={map} sim={sim} night={night} />
       {map === "city" && (
         <>
-          <Text position={[-19, 2.7, 9]} fontSize={0.53} color="white">
+          <SignLabel position={[-19, 2.7, 9]} height={0.53} color="white">
             P / EXIT
-          </Text>
-          <Text
+          </SignLabel>
+          <SignLabel
             position={[-24, 0.041, 19]}
             rotation={[-Math.PI / 2, 0, 0]}
-            fontSize={1.15}
+            height={1.15}
             color="white"
           >
             EXIT
-          </Text>
+          </SignLabel>
           <Crowd sim={sim} />
           <Junctions sim={sim} />
           <StreetSigns />

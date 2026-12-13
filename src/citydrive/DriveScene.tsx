@@ -1,9 +1,9 @@
 import { Suspense } from "react";
 import { Exterior, outside, type View } from "./Vehicles";
-import { Sunset } from "./Scenery";
+import { DrivingSky } from "./Scenery";
 import { useEffect, useRef, memo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Sky, Environment, Lightformer } from "@react-three/drei";
+import { Environment, Lightformer } from "@react-three/drei";
 import * as T from "three";
 import { engineAudio, clickAudio } from "./audio";
 import {
@@ -17,6 +17,7 @@ import {
 import { CityLife } from "./CityLife";
 import { City } from "./City";
 import { Cabin, type CabinMotion } from "../game/Cabin";
+import { TireEffects } from "./TireEffects";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
 export type Controls = {
@@ -42,6 +43,8 @@ export type Controls = {
   reset: number;
   left: boolean;
   right: boolean;
+  signalStarted?: number;
+  signalOn?: boolean;
   wipers: boolean;
   lights: boolean;
   interior: boolean;
@@ -85,6 +88,8 @@ function DriveSceneImpl({
     beam = useRef<T.SpotLight>(null),
     beam2 = useRef<T.SpotLight>(null),
     blink = useRef(-1),
+    previousSignalStart = useRef(0),
+    beamTarget = useRef<T.Object3D>(null),
     ready = useRef(false),
     last = useRef(0),
     timer = useRef(0),
@@ -210,8 +215,24 @@ function DriveSceneImpl({
     m.wipers = c.wipers;
     m.lights = c.lights;
     m.interior = c.interior;
-    if (beam.current) beam.current.intensity = c.lights ? 1800 : 0;
-    if (beam2.current) beam2.current.intensity = c.lights ? 1800 : 0;
+    const signalPhase =
+      c.left || c.right
+        ? Math.floor((performance.now() - (c.signalStarted ?? 0)) / 440)
+        : -1;
+    c.signalOn = signalPhase >= 0 && signalPhase % 2 === 0;
+    if (
+      signalPhase !== blink.current ||
+      (c.signalStarted ?? 0) !== previousSignalStart.current
+    ) {
+      blink.current = signalPhase;
+      previousSignalStart.current = c.signalStarted ?? 0;
+      if (signalPhase >= 0) clickAudio();
+    }
+    for (const lamp of [beam.current, beam2.current]) {
+      if (!lamp || !beamTarget.current) continue;
+      lamp.target = beamTarget.current;
+      lamp.intensity = c.lights ? 1750 : 0;
+    }
     if (cabin.current)
       cabin.current.visible = c.mode === "cockpit" || c.mode === "wide";
     const g = rig.current;
@@ -298,7 +319,8 @@ function DriveSceneImpl({
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
-            radius * (c.mode === "chase" ? 0.36 : 0.21) +
+            radius *
+              (c.mode === "chase" ? 0.31 : c.mode === "side" ? 0.12 : 0.19) +
             look.current.y * 3,
           g.position.z + radius * Math.cos(theta),
         );
@@ -338,11 +360,6 @@ function DriveSceneImpl({
     if (timer.current >= 0.1) {
       timer.current = 0;
       engineAudio(c.engine, s.speed / 3.6, gas);
-      const phase = Math.floor(performance.now() / 500);
-      if ((c.left || c.right) && phase !== blink.current) {
-        blink.current = phase;
-        clickAudio();
-      }
       if (hud.current)
         hud.current.textContent =
           Math.round(s.speed) +
@@ -357,10 +374,8 @@ function DriveSceneImpl({
     <>
       {time === "night" ? (
         <color attach="background" args={["#101b30"]} />
-      ) : time === "evening" ? (
-        <Sunset />
       ) : (
-        <Sky sunPosition={[40, 35, -25]} turbidity={2} rayleigh={1} />
+        <DrivingSky sunset={time === "evening"} />
       )}
       <fog
         attach="fog"
@@ -404,9 +419,10 @@ function DriveSceneImpl({
       <City map={map} night={time !== "day"} />
       <CityLife key={map + time} sim={sim} map={map} night={time !== "day"} />
       <FrameBudget controls={controls} />
+      <TireEffects sim={sim} controls={controls} />
       <group ref={rig}>
         <Suspense fallback={null}>
-          <Exterior controls={controls} />
+          <Exterior controls={controls} sim={sim} />
         </Suspense>
         <group ref={cabin}>
           {car === "porsche" ? (
@@ -415,10 +431,11 @@ function DriveSceneImpl({
             <Cabin motion={motion} />
           )}
         </group>
+        <object3D ref={beamTarget} position={[0, -1.9, -25]} />
         <spotLight
           ref={beam}
           position={[-0.65, -0.1, -2.1]}
-          angle={0.48}
+          angle={0.28}
           penumbra={0.65}
           distance={85}
           intensity={0}
@@ -427,7 +444,7 @@ function DriveSceneImpl({
         <spotLight
           ref={beam2}
           position={[0.65, -0.1, -2.1]}
-          angle={0.48}
+          angle={0.28}
           penumbra={0.65}
           distance={85}
           intensity={0}
