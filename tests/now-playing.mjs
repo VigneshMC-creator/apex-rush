@@ -320,6 +320,22 @@ try {
     console.log(
       "PASS: all four tires stay on the raised pavement and the original intake backing is present.",
     );
+    await game.getByRole("button", { name: "Scene settings" }).click();
+    await game
+      .getByRole("button", { name: "Sunset drive to Tollywood" })
+      .click();
+    await game
+      .getByLabel("Camera", { exact: true })
+      .inputValue()
+      .then((view) => assert.equal(view, "cockpit"));
+    assert.equal(
+      await game.getByLabel("Time", { exact: true }).inputValue(),
+      "evening",
+    );
+    await screen(54, 53, "Tollywood lookout");
+    console.log(
+      "PASS: lookout shortcut sets sunset and loads the route onto the cockpit map.",
+    );
     console.log(
       "PASS: wheel roll across camera changes, lamp switch, individual blinkers, brake lamps, smoke, and resettable tire marks.",
     );

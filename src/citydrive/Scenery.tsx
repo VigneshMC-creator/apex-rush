@@ -182,7 +182,10 @@ export function Ridge({ dusk }: { dusk: boolean }) {
     g.rotateX(-Math.PI / 2);
     const p = g.attributes.position,
       colors = [],
-      color = new T.Color();
+      color = new T.Color(),
+      stone = new T.Color(dusk ? "#ad6e58" : "#a99e87"),
+      forest = new T.Color(dusk ? "#463841" : "#4a6148"),
+      scrub = new T.Color(dusk ? "#685063" : "#687653");
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i),
         z = p.getZ(i);
@@ -193,14 +196,24 @@ export function Ridge({ dusk }: { dusk: boolean }) {
         2 * Math.sin(x * 0.25);
       const erosion =
         3 * Math.sin(x * 0.35 + z * 0.2) + 1.2 * Math.cos(x * 1.72 - z * 0.17);
-      const h = crest * (1 - Math.abs(z) / 67) + erosion - 5;
+      const gullies =
+        Math.sin(x * 0.18 + z * 0.21) * Math.cos(x * 0.31 - z * 0.11);
+      const h = crest * (1 - Math.abs(z) / 67) + erosion + gullies * 2 - 5;
       p.setY(i, h);
+      const cover = T.MathUtils.smoothstep(
+        Math.sin(x * 0.075) + gullies,
+        -0.7,
+        1,
+      );
+      const exposed = T.MathUtils.smoothstep(
+        erosion - gullies * 2 + h * 0.037,
+        1.4,
+        5.4,
+      );
       color
-        .set(dusk ? "#524056" : "#60735a")
-        .lerp(
-          new T.Color(dusk ? "#ad6e58" : "#afa182"),
-          Math.max(0, erosion / 6),
-        );
+        .copy(forest)
+        .lerp(scrub, cover)
+        .lerp(stone, exposed * 0.74);
       colors.push(color.r, color.g, color.b);
     }
     g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
@@ -212,7 +225,11 @@ export function Ridge({ dusk }: { dusk: boolean }) {
   return (
     <group position={[-18, 0, -266]}>
       <mesh geometry={terrain}>
-        <meshStandardMaterial vertexColors flatShading side={T.DoubleSide} />
+        <meshStandardMaterial
+          vertexColors
+          roughness={0.96}
+          side={T.DoubleSide}
+        />
       </mesh>
       {Array.from({ length: 9 }, (_, i) => (
         <mesh key={i} position={[(i - 4) * 10, 44, 20]}>
