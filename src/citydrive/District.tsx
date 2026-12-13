@@ -10,6 +10,7 @@ import {
   sidewalkStrip,
   sidewalkStripLength,
   sidewalkStrips,
+  benchParts,
 } from "./physics";
 import { concreteTexture } from "./Scenery";
 
@@ -203,12 +204,18 @@ export function District({
         }
       }
       if (i % 2 === 0) {
-        const bx = x + 12,
-          bz = z - 14;
-        box(bx, 0.64, bz, 1.7, 0.09, 0.48, "#805638");
-        box(bx, 0.95, bz + 0.21, 1.7, 0.35, 0.08, "#805638");
-        for (const side of [-1, 1])
-          box(bx + side * 0.65, 0.4, bz, 0.09, 0.48, 0.4, "#33383c");
+        const { seat, back, feet } = benchParts(x + 12, z - 14);
+        for (const part of [seat, back, ...feet]) {
+          box(
+            part.x,
+            part.y - base,
+            part.z,
+            part.width,
+            part.height,
+            part.depth,
+            part === seat || part === back ? "#805638" : "#33383c",
+          );
+        }
       }
     });
     for (const m of list) {

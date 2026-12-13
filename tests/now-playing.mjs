@@ -154,6 +154,40 @@ try {
   assert.equal(signature, "PK");
   if (process.env.APEX_WHEELS === "1") {
     const key = game.keyboard;
+    await game.evaluate(() => {
+      const wheel = window.findDrivingObject("Porsche cockpit steering wheel");
+      if (!wheel) throw Error("Cockpit wheel not found");
+      let last = 0;
+      window.cockpitSteeringTurns = 0;
+      const record = () => {
+        const q = wheel.quaternion;
+        const angle =
+          2 * Math.atan2((-q.x + 0.29 * q.y) / Math.hypot(1, 0.29), q.w);
+        const delta = angle - last;
+        const unwrappedDelta = Math.atan2(Math.sin(delta), Math.cos(delta));
+        window.cockpitSteeringTurns += unwrappedDelta / (2 * Math.PI);
+        last = angle;
+        requestAnimationFrame(record);
+      };
+      requestAnimationFrame(record);
+    });
+    for (const [direction, turns] of [
+      ["a", 2.5],
+      ["d", -2.5],
+    ]) {
+      await key.down(direction);
+      await game.waitForFunction(
+        (expected) => Math.abs(window.cockpitSteeringTurns - expected) < 0.015,
+        turns,
+      );
+      await key.up(direction);
+      await game.waitForFunction(
+        () => Math.abs(window.cockpitSteeringTurns) < 0.015,
+      );
+    }
+    console.log(
+      "PASS: the Porsche steering wheel rotates 2.5 turns left and right from center.",
+    );
     await key.press("c");
     await game.waitForFunction(
       () => window.findDrivingObject("Porsche exterior")?.visible,
