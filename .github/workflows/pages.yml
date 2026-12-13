@@ -19,7 +19,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
-      - run: node --check src/engine.js && node --check public/sw.js
+      - run: node --check public/sw.js
       - run: npm run build
       - run: test -s dist/index.html && test -s dist/manifest.webmanifest
       - if: github.ref_name == 'Beta'

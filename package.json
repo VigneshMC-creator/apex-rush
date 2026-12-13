@@ -1,6 +1,6 @@
 {
   "name": "apex-rush",
-  "version": "3.0.0",
+  "version": "8.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -13,11 +13,7 @@
     "react-dom": "19.1.0",
     "three": "0.178.0",
     "@react-three/fiber": "9.3.0",
-    "@react-three/drei": "10.7.4",
-    "@react-three/rapier": "2.1.0",
-    "@react-three/postprocessing": "3.0.4",
-    "postprocessing": "6.37.6",
-    "zustand": "5.0.8"
+    "@react-three/drei": "10.7.4"
   },
   "devDependencies": {
     "vite": "6.3.6",
