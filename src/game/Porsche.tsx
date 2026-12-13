@@ -45,6 +45,7 @@ function prepare(file: { scene: T.Group }) {
   accent.position.set(-2.12, 0.52, -0.08);
   body.add(wheel, fill, accent);
   wheel.position.copy(hub);
+  wheel.name = "Porsche cockpit steering wheel";
   let displayMesh: T.Mesh | undefined;
   const mirrors: {
     mesh: T.Mesh;
@@ -274,7 +275,7 @@ export function Porsche({
           : 0.94;
     car.fill.color.setHex(c.time === "evening" ? 0xffce9e : 0xfff4e7);
     car.accent.intensity = c.engine || c.interior ? 0.17 : 0.042;
-    car.wheel.quaternion.setFromAxisAngle(axis, s.steer * 5);
+    car.wheel.quaternion.setFromAxisAngle(axis, s.renderSteeringWheel);
     const signal = !!c.signalOn;
     if (clock.elapsedTime >= car.next || signal !== car.signal) {
       car.signal = signal;

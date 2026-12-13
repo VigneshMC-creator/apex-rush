@@ -106,6 +106,47 @@ export function groundHeight(map: RoadMap, x: number, z: number) {
   return low + (high - low) * (fraction - strip) + sidewalkHeight + extra;
 }
 
+export function benchParts(x: number, z: number, width = 1.7) {
+  const footWidth = 0.1;
+  const footDepth = 0.4;
+  const supports = [-1, 1].map((side) => {
+    const footX = x + side * (width / 2 - 0.2);
+    const low = groundHeight("city", footX, z - footDepth / 2);
+    const high = groundHeight("city", footX, z + footDepth / 2);
+    return {
+      x: footX,
+      bottom: Math.min(low, high) - 0.015,
+      top: Math.max(low, high),
+    };
+  });
+  const seatBottom = Math.max(...supports.map((support) => support.top)) + 0.38;
+  const seat = {
+    x,
+    y: seatBottom + 0.045,
+    z,
+    width,
+    height: 0.09,
+    depth: 0.48,
+  };
+  const back = {
+    x,
+    y: seatBottom + 0.255,
+    z: z + 0.2,
+    width,
+    height: 0.34,
+    depth: 0.08,
+  };
+  const feet = supports.map((support) => ({
+    x: support.x,
+    y: (seatBottom + support.bottom) / 2,
+    z,
+    width: footWidth,
+    height: seatBottom - support.bottom,
+    depth: footDepth,
+  }));
+  return { seat, back, feet };
+}
+
 export function tireContactHeight(
   map: RoadMap,
   x: number,
@@ -181,6 +222,9 @@ export const parked = [
   [-15, 14],
 ];
 export const vehicles = 16 + parked.length;
+const steeringWheelLock = 2.5 * 2 * Math.PI;
+const steeringWheelSpeed = 3.5 * 2 * Math.PI;
+
 export class Drive {
   previousX = 0;
   previousZ = 0;
@@ -202,6 +246,8 @@ export class Drive {
   vx = 0;
   vz = 0;
   steer = 0;
+  private steeringWheel = 0;
+  private previousSteeringWheel = 0;
   previousWheelDistance = 0;
   wheelDistance = 0;
   braking = false;
@@ -232,6 +278,7 @@ export class Drive {
       this.previousPitch = this.pitch;
       this.previousRoll = this.roll;
       this.previousWheelDistance = this.wheelDistance;
+      this.previousSteeringWheel = this.steeringWheel;
       this.trafficTime += 1 / 120;
       this.tick(input, car, 1 / 120);
       this.acc -= 1 / 120;
@@ -239,6 +286,12 @@ export class Drive {
   }
   get alpha() {
     return Math.max(0, Math.min(1, this.acc * 120));
+  }
+  get renderSteeringWheel() {
+    return (
+      this.previousSteeringWheel +
+      (this.steeringWheel - this.previousSteeringWheel) * this.alpha
+    );
   }
   get renderTime() {
     return Math.max(0, this.trafficTime - (1 - this.alpha) / 120);
@@ -254,11 +307,18 @@ export class Drive {
     const grip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.42 : 1;
     const rollingResistance =
       surface === "concrete" ? 0.18 : surface === "grass" ? 0.62 : 0.12;
+    const roadWheelLock = p ? 0.59 : 0.52;
     const target =
       ((k.turn - (k.drift ? Math.max(-0.22, Math.min(0.22, l * 0.035)) : 0)) *
-        (p ? 0.59 : 0.52)) /
+        roadWheelLock) /
       (1 + Math.abs(f) * 0.065);
     this.steer += (target - this.steer) * (1 - Math.exp(-9 * dt));
+    const wheelTarget = (this.steer / roadWheelLock) * steeringWheelLock;
+    const wheelTravel = steeringWheelSpeed * dt;
+    this.steeringWheel += Math.max(
+      -wheelTravel,
+      Math.min(wheelTravel, wheelTarget - this.steeringWheel),
+    );
     const braking = k.gas * f < -0.5;
     this.braking = braking;
     f +=

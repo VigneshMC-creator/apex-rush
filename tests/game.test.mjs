@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   Drive,
+  benchParts,
   buildings,
   slope,
   exitAt,
@@ -154,4 +155,51 @@ test("concrete curbs support all four tires and affect available traction", () =
     onConcrete.step(input, "porsche", 1 / 120);
   }
   assert.ok(onRoad.speed > onConcrete.speed);
+});
+
+test("street and park bench feet sit on the terrain under the supports", () => {
+  for (const block of buildings) {
+    const { seat, back, feet } = benchParts(block.x + 12, block.z - 14);
+    for (const foot of feet) {
+      for (const edge of [-1, 1]) {
+        const ground = groundHeight(
+          "city",
+          foot.x,
+          foot.z + (edge * foot.depth) / 2,
+        );
+        assert.ok(
+          foot.y - foot.height / 2 <= ground,
+          "foot must reach the paving",
+        );
+        assert.ok(
+          foot.y + foot.height / 2 > ground,
+          "foot must extend above the paving",
+        );
+      }
+      assert.ok(
+        Math.abs(foot.y + foot.height / 2 - (seat.y - seat.height / 2)) < 1e-12,
+      );
+    }
+    assert.ok(back.y - back.height / 2 <= seat.y + seat.height / 2);
+  }
+});
+
+test("each cockpit wheel reaches 2.5 turns per side while tire lock stays unchanged", () => {
+  for (const [car, roadLock] of [
+    ["porsche", 0.59],
+    ["amg", 0.52],
+  ]) {
+    const d = new Drive();
+    const hold = (turn) => {
+      for (let i = 0; i < 240; i++)
+        d.step({ ...input, gas: 0, turn }, car, 1 / 120);
+    };
+    for (const side of [-1, 1]) {
+      hold(side);
+      assert.ok(Math.abs(d.renderSteeringWheel - side * 5 * Math.PI) < 1e-6);
+      assert.ok(Math.abs(d.steer - side * roadLock) < 1e-6);
+    }
+    hold(0);
+    assert.ok(Math.abs(d.renderSteeringWheel) < 1e-6);
+  }
 });
