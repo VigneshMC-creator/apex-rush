@@ -73,7 +73,7 @@ function DriveSceneImpl({
     rig = useRef<T.Group>(null),
     sun = useRef<T.DirectionalLight>(null),
     motion = useRef<CabinMotion>({
-      steer: 0,
+      steeringWheelAngle: 0,
       speed: 0,
       x: 0,
       z: 0,
@@ -197,7 +197,7 @@ function DriveSceneImpl({
       ready.current = true;
       onReady();
     }
-    motion.current.steer = s.steer;
+    motion.current.steeringWheelAngle = s.renderSteeringWheel;
     motion.current.speed = s.speed / 3.6;
     const m = motion.current;
     m.x = s.x;

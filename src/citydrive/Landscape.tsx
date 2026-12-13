@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
-import { buildings, elevation, isPark, parking } from "./physics";
+import { buildings, elevation, isPark, parking, benchParts } from "./physics";
 
 export function Landscape({ city }: { city: boolean }) {
   const refs = useRef<T.InstancedMesh[]>([]);
@@ -228,18 +228,19 @@ export function Landscape({ city }: { city: boolean }) {
           for (let j = 0; j < 3; j++)
             tree(x + side * (9 + j * 1.8), z + j * 10 - 10, i + j + side);
 
-          item(2, x + side * 7, 0.59, z + 14, 3, 0.13, 0.57, "#a27046");
-          for (const v of [-1, 1])
+          const { seat, back, feet } = benchParts(x + side * 7, z + 14, 3);
+          for (const part of [seat, back, ...feet]) {
             item(
               2,
-              x + side * 7 + v,
-              0.39,
-              z + 14,
-              0.13,
-              0.44,
-              0.46,
-              "#444039",
+              part.x,
+              part.y - elevation(part.z),
+              part.z,
+              part.width,
+              part.height,
+              part.depth,
+              part === seat || part === back ? "#a27046" : "#444039",
             );
+          }
           cycle(x + side * 4, z + 15, side > 0 ? "#c44429" : "#13747a");
         }
       } else {
