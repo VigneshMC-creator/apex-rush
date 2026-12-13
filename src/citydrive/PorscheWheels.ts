@@ -1,12 +1,9 @@
 import * as T from "three";
+import { porscheAxles } from "./physics";
 
 // The exported car points along +X. These centers and radii are the
 // midpoints and half-height of the four tire bounds in model metres.
-export const wheelAxles = [
-  { x: -1.0382, y: 0.1889, width: 0.7784, radius: 0.3362, steering: true },
-  { x: -3.4894, y: 0.1936, width: 0.7848, radius: 0.3535, steering: false },
-];
-export const wheelCenters = wheelAxles.flatMap((axle) =>
+export const wheelCenters = porscheAxles.flatMap((axle) =>
   [-1, 1].map((side) => ({
     ...axle,
     pivot: new T.Vector3(axle.x, axle.y, side * axle.width),

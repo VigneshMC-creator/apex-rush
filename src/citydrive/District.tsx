@@ -1,6 +1,17 @@
-import { useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
-import { isPark, elevation, parking, buildings } from "./physics";
+import {
+  isPark,
+  elevation,
+  parking,
+  buildings,
+  blockHalfWidth,
+  sidewalkHeight,
+  sidewalkStrip,
+  sidewalkStripLength,
+  sidewalkStrips,
+} from "./physics";
+import { concreteTexture } from "./Scenery";
 
 // Batch the static street geometry by material while retaining per-instance colors.
 export function District({
@@ -14,11 +25,19 @@ export function District({
 }) {
   const solid = useRef<T.InstancedMesh>(null),
     tower = useRef<T.InstancedMesh>(null),
-    glass = useRef<T.InstancedMesh>(null);
+    glass = useRef<T.InstancedMesh>(null),
+    paving = useRef<T.InstancedMesh>(null);
+  const concrete = useMemo(concreteTexture, []);
+  useEffect(() => () => concrete.dispose(), [concrete]);
   useLayoutEffect(() => {
     const o = new T.Object3D(),
       color = new T.Color();
-    const list = [solid.current!, tower.current!, glass.current!];
+    const list = [
+      solid.current!,
+      tower.current!,
+      glass.current!,
+      paving.current!,
+    ];
     for (const m of list) m.count = 0;
     let base = 0;
     function box(
@@ -80,31 +99,33 @@ export function District({
         return;
       }
       const villa = i % 3 === 0;
-      // Sloped pavement meets flat crossings. Shear each strip between sampled heights.
-      for (let k = 0; k < 10; k++) {
-        const a = z - 17 + 3.4 * k,
-          b = a + 3.4,
-          lo = elevation(a),
-          hi = elevation(b);
+      const park = isPark(buildings[i]);
+      const slabDepth = 0.38;
+      for (let k = 0; k < sidewalkStrips; k++) {
+        const a = z - blockHalfWidth + sidewalkStripLength * k;
+        const [lo, hi] = sidewalkStrip(z, k);
+        const top = (lo + hi) / 2 - base + sidewalkHeight;
+        const kind = park ? 0 : 3;
         box(
           x,
-          (lo + hi) / 2 - base - 0.03,
-          a + 1.7,
-          34,
-          0.38,
-          3.4,
-          isPark(buildings[i]) ? "#66864c" : "#aaa7a0",
+          top - slabDepth / 2,
+          a + sidewalkStripLength / 2,
+          blockHalfWidth * 2,
+          slabDepth,
+          sidewalkStripLength,
+          park ? "#66864c" : "#b0ada6",
+          kind,
         );
         o.matrix.elements[9] = hi - lo;
-        list[0].setMatrixAt(list[0].count - 1, o.matrix);
-        if (isPark(buildings[i])) {
+        list[kind].setMatrixAt(list[kind].count - 1, o.matrix);
+        if (park) {
           box(
             x,
-            (lo + hi) / 2 - base + 0.16,
-            a + 1.7,
+            top,
+            a + sidewalkStripLength / 2,
             3,
             0.025,
-            3.4,
+            sidewalkStripLength,
             "#cab898",
           );
           o.matrix.elements[9] = hi - lo;
@@ -220,6 +241,14 @@ export function District({
           emissive="white"
           emissiveIntensity={night ? 0.89 : 0}
         />
+      </instancedMesh>
+      <instancedMesh
+        ref={paving}
+        args={[undefined, undefined, 1250]}
+        receiveShadow
+      >
+        <boxGeometry />
+        <meshStandardMaterial map={concrete} roughness={0.89} />
       </instancedMesh>
       <instancedMesh ref={glass} args={[undefined, undefined, 980]}>
         <boxGeometry />
