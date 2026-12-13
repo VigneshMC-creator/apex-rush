@@ -1,3 +1,25 @@
 # APEX RUSH — Fractured Roads
 
-Original browser racing game built for GitHub Pages. The MVP uses procedural road generation and arcade driving, with multiplayer planned for a later milestone.
+V11 uses the supplied Porsche 911 interior in the default driving view. The alternate AMG mode retains the earlier procedural cabin.
+
+## Run and check
+
+Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Start `npm run preview`. Run `node tests/browser.mjs` from a second terminal with Chrome installed. The test uses port 4173 by default. Set GAME_URL for another build or QA_DIR for a different screenshot folder.
+
+## Drive
+
+- Start or stop the engine with B. Use WASD or the arrow keys, Space to drift and Shift for boost.
+- Drag to look and double-click to center. C changes view, R resets, L switches headlights, Q/E signal and I toggles the cabin light.
+- With the engine off and car stationary, O opens or closes the driver's door. Starting the engine closes it.
+- Tap the map to choose a nearby intersection. The orange line is a grid guide. Tap above or below the temperature for the simulated climate setting.
+- Tap Apple Music or press M to switch the display. The camera zooms toward it while stationary. Use Back or M to return. The settings menu offers local audio and internet radio.
+
+## Apple Music
+
+By default Open Songs launches [your library](https://music.apple.com/in/library/songs) in a new tab. That tab manages Apple sign-in and playback. MusicKit is optional. For in-game playback configure VITE_APPLE_MUSIC_TOKEN in the build environment with a valid, origin-restricted Apple Music developer token. The value is included in the public client. Never put signing keys in this project. See [Apple MusicKit](https://developer.apple.com/musickit/). With a configured build, Connect loads MusicKit and Sign in requests account authorization. The initial queue uses catalog matches from the first 25 library entries. A subscription and compatible browser are needed for full tracks. Authenticated playback requires separate verification.
+
+## Assets and performance
+
+See [model attribution](public/credits.txt). The shipped derivative strips unused exterior meshes and textures while retaining interior materials and the original author metadata. The driver door opens around a hinge recovered from the original transform. Wheel triangle ranges in src/game/wheel.json refer to the sourceMesh extras on twelve nodes. Regenerate those ranges before changing topology or index order.
+
+Graphics adapts resolution and mirror cadence. Inspect window.stats for the latest two-second frame sample, CPU submission time, GPU timer query when available and renderer counts. Session storage only contains validated per-tab preferences. No audio, geometry or authentication data is saved by the game there.

@@ -1,7 +1,221 @@
-export type Car='porsche'|'amg';
-export type RoadMap='city'|'highway'|'country';
-export type Input={gas:number;turn:number;drift:boolean;boost:boolean};
-export const buildings=Array.from({length:64},(_,i)=>({x:(i%8-3.5)*48,z:(Math.floor(i/8)-3.5)*48,h:i%3===0?5+(i%2)*2.5:8+(i*7%19),w:15+(i%3)*2}));
-export class Drive {previousX=0;previousZ=0;previousYaw=0;previousPitch=0;previousRoll=0;trafficTime=0;impact=0;traffic=Array.from({length:16},()=>({x:0,z:0,yaw:0,vx:0,vz:0}));x=0;z=0;yaw=0;vx=0;vz=0;steer=0;pitch=0;roll=0;speed=0;score=0;acc=0;gear=1;map:RoadMap='city';reset(){Object.assign(this,new Drive())}step(input:Input,car:Car,delta:number){this.acc+=Math.min(delta,.05);while(this.acc>=1/120){this.previousX=this.x;this.previousZ=this.z;this.previousYaw=this.yaw;this.previousPitch=this.pitch;this.previousRoll=this.roll;this.trafficTime+=1/120;this.tick(input,car,1/120);this.acc-=1/120}}get alpha(){return Math.max(0,Math.min(1,this.acc*120))}get renderTime(){return Math.max(0,this.trafficTime-(1-this.alpha)/120)}tick(k:Input,car:Car,dt:number){const p=car==='porsche',sin=Math.sin(this.yaw),cos=Math.cos(this.yaw);let f=-sin*this.vx-cos*this.vz,l=cos*this.vx-sin*this.vz;const old=f;const target=(k.turn-(k.drift?Math.max(-.22,Math.min(.22,l*.035)):0))*(p?.59:.52)/(1+Math.abs(f)*.065);this.steer+=(target-this.steer)*(1-Math.exp(-9*dt));const braking=k.gas*f<-.5;f+= (k.gas*(braking?13:(p?8.4:7.6)*(k.boost?1.45:1)*Math.max(.12,1-Math.abs(f)/85))-.0045*f*Math.abs(f)-.12*f)*dt;f=Math.max(-12,Math.min(83,f));const slip=k.drift? .9:Math.min(.55,Math.abs(f*this.steer)*.045);const rate=f*Math.tan(this.steer)/(p?2.46:2.63);this.yaw+=rate*dt*(1+slip*.3);l-=rate*f*dt;l*=Math.exp(-(p?9:7)*(1-slip)*dt);if(k.drift){f*=Math.exp(-.6*dt);if(Math.abs(f)>8)this.score+=Math.abs(l)*dt*10}const s=Math.sin(this.yaw),c=Math.cos(this.yaw);this.vx=-s*f+c*l;this.vz=-c*f-s*l;this.x+=this.vx*dt;this.z+=this.vz*dt;if(this.map==='city')for(const b of buildings){const r=b.w/2+1.2,dx=this.x-b.x,dz=this.z-b.z;if(Math.abs(dx)<r&&Math.abs(dz)<r){if(r-Math.abs(dx)<r-Math.abs(dz)){this.x=b.x+Math.sign(dx||1)*r;this.vx*= -.15;this.vz*=.8}else{this.z=b.z+Math.sign(dz||1)*r;this.vz*= -.15;this.vx*=.8}}}const edge=this.map==='city'?191:this.map==='highway'?8:4;if(Math.abs(this.x)>edge){this.x=Math.sign(this.x)*edge;this.vx*= -.2}if(Math.abs(this.z)>191){this.z=Math.sign(this.z)*191;this.vz*= -.2}this.impact*=Math.exp(-5*dt);for(let i=0;i<(this.map==='city'?16:6);i++){const t=this.traffic[i];trafficPose(this.map,i,this.trafficTime,t);const dx=this.x-t.x,dz=this.z-t.z;if(Math.abs(dx)>5||Math.abs(dz)>5)continue;const a=Math.cos(this.yaw),b=Math.sin(this.yaw),c=Math.cos(t.yaw),d=Math.sin(t.yaw);let depth=Infinity,nx=0,nz=0;for(let j=0;j<4;j++){const x=j===0?a:j===1?b:j===2?c:d,z=j===0?-b:j===1?a:j===2?-d:c;const dist=dx*x+dz*z;const overlap=.94*Math.abs(x*a-z*b)+2.25*Math.abs(x*b+z*a)+.92*Math.abs(x*c-z*d)+2.05*Math.abs(x*d+z*c)-Math.abs(dist);if(overlap<=0){depth=0;break}if(overlap<depth){depth=overlap;nx=x*(dist<0?-1:1);nz=z*(dist<0?-1:1)}}if(depth>0){this.x+=nx*(depth+.015);this.z+=nz*(depth+.015);const vn=(this.vx-t.vx)*nx+(this.vz-t.vz)*nz;if(vn<0){this.vx-=1.12*vn*nx;this.vz-=1.12*vn*nz;this.vx*=.84;this.vz*=.84;this.impact=Math.max(this.impact,Math.min(1,-vn/15))}}}this.speed=Math.hypot(this.vx,this.vz)*3.6;this.gear=f<-.3?-1:Math.min(6,1+Math.floor(this.speed/35));this.pitch+=(-Math.max(-.06,Math.min(.06,(f-old)/dt*.006))-this.pitch)*dt*7;this.roll+=(Math.max(-.09,Math.min(.09,rate*f*.009))-this.roll)*dt*7;this.pitch-=this.impact*.002}}
+export type Car = "porsche" | "amg";
+export type RoadMap = "city" | "highway" | "country";
+export type Input = {
+  gas: number;
+  turn: number;
+  drift: boolean;
+  boost: boolean;
+};
+export const buildings = Array.from({ length: 64 }, (_, i) => ({
+  x: ((i % 8) - 3.5) * 48,
+  z: (Math.floor(i / 8) - 3.5) * 48,
+  h: i % 3 === 0 ? 5 + (i % 2) * 2.5 : 8 + ((i * 7) % 19),
+  w: 15 + (i % 3) * 2,
+}));
+export class Drive {
+  previousX = 0;
+  previousZ = 0;
+  previousYaw = 0;
+  previousPitch = 0;
+  previousRoll = 0;
+  trafficTime = 0;
+  impact = 0;
+  traffic = Array.from({ length: 16 }, () => ({
+    x: 0,
+    z: 0,
+    yaw: 0,
+    vx: 0,
+    vz: 0,
+  }));
+  x = 0;
+  z = 0;
+  yaw = 0;
+  vx = 0;
+  vz = 0;
+  steer = 0;
+  pitch = 0;
+  roll = 0;
+  speed = 0;
+  score = 0;
+  acc = 0;
+  gear = 1;
+  map: RoadMap = "city";
+  reset() {
+    Object.assign(this, new Drive());
+  }
+  step(input: Input, car: Car, delta: number) {
+    this.acc += Math.min(delta, 0.05);
+    while (this.acc >= 1 / 120) {
+      this.previousX = this.x;
+      this.previousZ = this.z;
+      this.previousYaw = this.yaw;
+      this.previousPitch = this.pitch;
+      this.previousRoll = this.roll;
+      this.trafficTime += 1 / 120;
+      this.tick(input, car, 1 / 120);
+      this.acc -= 1 / 120;
+    }
+  }
+  get alpha() {
+    return Math.max(0, Math.min(1, this.acc * 120));
+  }
+  get renderTime() {
+    return Math.max(0, this.trafficTime - (1 - this.alpha) / 120);
+  }
+  tick(k: Input, car: Car, dt: number) {
+    const p = car === "porsche",
+      sin = Math.sin(this.yaw),
+      cos = Math.cos(this.yaw);
+    let f = -sin * this.vx - cos * this.vz,
+      l = cos * this.vx - sin * this.vz;
+    const old = f;
+    const target =
+      ((k.turn - (k.drift ? Math.max(-0.22, Math.min(0.22, l * 0.035)) : 0)) *
+        (p ? 0.59 : 0.52)) /
+      (1 + Math.abs(f) * 0.065);
+    this.steer += (target - this.steer) * (1 - Math.exp(-9 * dt));
+    const braking = k.gas * f < -0.5;
+    f +=
+      (k.gas *
+        (braking
+          ? 13
+          : (p ? 8.4 : 7.6) *
+            (k.boost ? 1.45 : 1) *
+            Math.max(0.12, 1 - Math.abs(f) / 85)) -
+        0.0045 * f * Math.abs(f) -
+        0.12 * f) *
+      dt;
+    f = Math.max(-12, Math.min(83, f));
+    const slip = k.drift
+      ? 0.9
+      : Math.min(0.55, Math.abs(f * this.steer) * 0.045);
+    const rate = (f * Math.tan(this.steer)) / (p ? 2.46 : 2.63);
+    this.yaw += rate * dt * (1 + slip * 0.3);
+    l += rate * f * dt;
+    l *= Math.exp(-(p ? 9 : 7) * (1 - slip) * dt);
+    if (k.drift) {
+      f *= Math.exp(-0.6 * dt);
+      if (Math.abs(f) > 8) this.score += Math.abs(l) * dt * 10;
+    }
+    const s = Math.sin(this.yaw),
+      c = Math.cos(this.yaw);
+    this.vx = -s * f + c * l;
+    this.vz = -c * f - s * l;
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    if (this.map === "city")
+      for (const b of buildings) {
+        const r = b.w / 2 + 1.2,
+          dx = this.x - b.x,
+          dz = this.z - b.z;
+        if (Math.abs(dx) < r && Math.abs(dz) < r) {
+          if (r - Math.abs(dx) < r - Math.abs(dz)) {
+            this.x = b.x + Math.sign(dx || 1) * r;
+            if (this.vx * dx < 0) this.vx *= -0.15;
+          } else {
+            this.z = b.z + Math.sign(dz || 1) * r;
+            if (this.vz * dz < 0) this.vz *= -0.15;
+          }
+        }
+      }
+    const edge = this.map === "city" ? 191 : this.map === "highway" ? 8 : 4;
+    if (Math.abs(this.x) > edge) {
+      this.x = Math.sign(this.x) * edge;
+      if (this.x * this.vx > 0) this.vx *= -0.2;
+    }
+    if (Math.abs(this.z) > 191) {
+      this.z = Math.sign(this.z) * 191;
+      if (this.z * this.vz > 0) this.vz *= -0.2;
+    }
+    this.impact *= Math.exp(-5 * dt);
+    for (let i = 0; i < (this.map === "city" ? 16 : 6); i++) {
+      const t = this.traffic[i];
+      trafficPose(this.map, i, this.trafficTime, t);
+      const dx = this.x - t.x,
+        dz = this.z - t.z;
+      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
+      const a = Math.cos(this.yaw),
+        b = Math.sin(this.yaw),
+        c = Math.cos(t.yaw),
+        d = Math.sin(t.yaw);
+      let depth = Infinity,
+        nx = 0,
+        nz = 0;
+      for (let j = 0; j < 4; j++) {
+        const x = j === 0 ? a : j === 1 ? b : j === 2 ? c : d,
+          z = j === 0 ? -b : j === 1 ? a : j === 2 ? -d : c;
+        const dist = dx * x + dz * z;
+        const overlap =
+          0.94 * Math.abs(x * a - z * b) +
+          2.25 * Math.abs(x * b + z * a) +
+          0.92 * Math.abs(x * c - z * d) +
+          2.05 * Math.abs(x * d + z * c) -
+          Math.abs(dist);
+        if (overlap <= 0) {
+          depth = 0;
+          break;
+        }
+        if (overlap < depth) {
+          depth = overlap;
+          nx = x * (dist < 0 ? -1 : 1);
+          nz = z * (dist < 0 ? -1 : 1);
+        }
+      }
+      if (depth > 0) {
+        this.x += nx * (depth + 0.015);
+        this.z += nz * (depth + 0.015);
+        const vn = (this.vx - t.vx) * nx + (this.vz - t.vz) * nz;
+        if (vn < 0) {
+          this.vx -= 1.12 * vn * nx;
+          this.vz -= 1.12 * vn * nz;
 
-export function trafficPose(map:RoadMap,i:number,time:number,out:{x:number;z:number;yaw:number;vx:number;vz:number}){const speed=7+i%3,v=((time*speed+i*31)%360)-180,horizontal=map==='city'&&i%2===0,lane=map==='city'?(Math.floor(i/2)%5-2)*48+(i%4<2?2.7:-2.7):(i%2?2.5:-2.5);out.x=horizontal?v:lane;out.z=horizontal?lane:v;out.yaw=horizontal?Math.PI/2:0;out.vx=horizontal?speed:0;out.vz=horizontal?0:speed}
+          this.impact = Math.max(this.impact, Math.min(1, -vn / 15));
+        }
+      }
+    }
+    this.speed = Math.hypot(this.vx, this.vz) * 3.6;
+    this.gear = f < -0.3 ? -1 : Math.min(6, 1 + Math.floor(this.speed / 35));
+    this.pitch +=
+      (-Math.max(-0.06, Math.min(0.06, ((f - old) / dt) * 0.006)) -
+        this.pitch) *
+      dt *
+      7;
+    this.roll +=
+      (Math.max(-0.09, Math.min(0.09, rate * f * 0.009)) - this.roll) * dt * 7;
+    this.pitch -= this.impact * 0.0004;
+  }
+}
+
+export function trafficPose(
+  map: RoadMap,
+  i: number,
+  time: number,
+  out: { x: number; z: number; yaw: number; vx: number; vz: number },
+) {
+  const horizontal = map === "city" && i % 2 === 0;
+  const sign = i % 4 < 2 ? 1 : -1;
+  let speed = 7 + (i % 3),
+    v = ((time * speed + i * 57) % 376) - 188;
+  let lane = sign * (map === "country" ? 2.2 : 2.65);
+  if (map === "city") {
+    // One block per cycle. Each car stops 12 m before the next intersection.
+    const local = time + (horizontal ? 0 : 8),
+      t = local % 16;
+    const u = Math.min(1, t / 7);
+    speed = (48 * 6 * u * (1 - u)) / 7;
+    v =
+      ((Math.floor(local / 16) + i * 3 + u * u * (3 - 2 * u) + 0.75) % 8) * 48 -
+      192;
+    lane += ((Math.floor(i / 2) % 5) - 2) * 48;
+  }
+  v *= sign;
+  speed *= sign;
+  out.x = horizontal ? v : lane;
+  out.z = horizontal ? lane : v;
+  out.yaw = (horizontal ? Math.PI / 2 : 0) + (sign < 0 ? Math.PI : 0);
+  out.vx = horizontal ? speed : 0;
+  out.vz = horizontal ? 0 : speed;
+}
+export function green(time: number, horizontal: boolean) {
+  return (time + (horizontal ? 0 : 8)) % 16 < 7;
+}
