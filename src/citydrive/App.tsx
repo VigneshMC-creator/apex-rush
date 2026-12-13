@@ -1,4 +1,4 @@
-import { Navigation } from "./Navigation";
+import { Navigation, tollywoodLookout } from "./Navigation";
 import { cameras, outside, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
 function horn() {
@@ -380,6 +380,15 @@ export function App() {
         {menu && (
           <Navigation
             c={controls.current}
+            startLookout={() => {
+              controls.current.car = "porsche";
+              setCar("porsche");
+              controls.current.destination = tollywoodLookout;
+              controls.current.time = "evening";
+              setTime("evening");
+              cameraView("cockpit");
+              setMenu(false);
+            }}
             close={() => {
               if (car !== "porsche") {
                 controls.current.car = "porsche";

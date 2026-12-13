@@ -3,8 +3,61 @@ import { useMemo, useLayoutEffect, useRef } from "react";
 import { District } from "./District";
 
 import * as T from "three";
-import { elevation, slope, buildings } from "./physics";
+import { elevation, slope, buildings, benchParts } from "./physics";
 import { asphaltTexture, facade, SignLabel } from "./Scenery";
+import { tollywoodLookout } from "./Navigation";
+const lookoutBench = benchParts(0, -196.4, 2.4);
+function Lookout() {
+  const { x, z } = tollywoodLookout;
+  return (
+    <>
+      <mesh
+        position={[x, elevation(z) + 0.017, z - 2.5]}
+        rotation-x={-Math.PI / 2}
+        receiveShadow
+      >
+        <planeGeometry args={[11, 4.7]} />
+        <meshStandardMaterial color="#686965" roughness={0.92} />
+      </mesh>
+      {[-5, 0, 5].map((offset) => (
+        <mesh
+          key={offset}
+          position={[x + offset, elevation(z) + 0.5, z - 5.5]}
+          castShadow
+        >
+          <boxGeometry args={[0.18, 1, 0.18]} />
+          <meshStandardMaterial color="#4b3c30" roughness={0.94} />
+        </mesh>
+      ))}
+      <mesh position={[x, elevation(z) + 0.86, z - 5.5]}>
+        <boxGeometry args={[10.2, 0.17, 0.15]} />
+        <meshStandardMaterial color="#654c37" roughness={0.93} />
+      </mesh>
+      {Object.entries(lookoutBench).flatMap(([key, part]) =>
+        (Array.isArray(part) ? part : [part]).map((piece, i) => (
+          <mesh key={key + i} position={[piece.x, piece.y, piece.z]} castShadow>
+            <boxGeometry args={[piece.width, piece.height, piece.depth]} />
+            <meshStandardMaterial
+              color={key === "feet" ? "#363739" : "#79553a"}
+              roughness={0.88}
+            />
+          </mesh>
+        )),
+      )}
+      <mesh position={[x - 3.6, elevation(z) + 1.5, z - 5.5]}>
+        <boxGeometry args={[2.55, 0.65, 0.13]} />
+        <meshStandardMaterial color="#263631" />
+      </mesh>
+      <SignLabel
+        position={[x - 3.6, elevation(z) + 1.5, z - 5.41]}
+        height={0.32}
+      >
+        TOLLYWOOD LOOKOUT
+      </SignLabel>
+    </>
+  );
+}
+
 export function City({
   map = "city",
   night = false,
@@ -100,7 +153,12 @@ export function City({
           />
         </mesh>
       )}
-      {map === "city" && <District wall={wall} lights={lights} night={night} />}
+      {map === "city" && (
+        <>
+          <District wall={wall} lights={lights} night={night} />
+          <Lookout />
+        </>
+      )}
       {map === "city" &&
         buildings.map((b, i) => (
           <group key={i}>

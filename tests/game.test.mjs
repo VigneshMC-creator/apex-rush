@@ -203,3 +203,28 @@ test("each cockpit wheel reaches 2.5 turns per side while tire lock stays unchan
     assert.ok(Math.abs(d.renderSteeringWheel) < 1e-6);
   }
 });
+
+test("surface grip limits fast cornering and a released handbrake restores grip", () => {
+  const held = { gas: 0, turn: 1, drift: false, boost: false };
+  const build = (x, z) => {
+    const driver = new Drive("city");
+    return Object.assign(driver, { x, z, vx: 0, vz: -25 });
+  };
+  const asphalt = build(0, 0);
+  const grass = build(-30, -20);
+  for (let i = 0; i < 27; i++) {
+    asphalt.step(held, "porsche", 1 / 120);
+    grass.step(held, "porsche", 1 / 120);
+  }
+  assert.ok(asphalt.yawRate > grass.yawRate * 1.5);
+  assert.ok((asphalt.yawRate * asphalt.speed) / 3.6 < 11.8);
+
+  const drifting = build(0, 10);
+  for (let i = 0; i < 36; i++)
+    drifting.step({ ...held, drift: true }, "porsche", 1 / 120);
+  assert.ok(drifting.tireSlip > 0.25);
+  assert.ok(drifting.score > 0);
+  for (let i = 0; i < 98; i++)
+    drifting.step({ ...held, turn: 0 }, "porsche", 1 / 120);
+  assert.ok(drifting.tireSlip < 0.08);
+});
