@@ -26,14 +26,18 @@ export function asphaltTexture() {
     const u = i % size,
       v = i >> 10;
     const n =
-      64 +
-      (r() + r() - 1) * 48 +
-      (r() < 0.035 ? 42 : 0) +
-      3 * Math.cos(u * 0.02454) * Math.sin(v * 0.01227);
+      58 +
+      (r() + r() - 1) * 21 +
+      (r() < 0.025 ? 18 : 0) +
+      3 *
+        Math.cos((u * 2 * Math.PI) / size) *
+        Math.sin((v * 6 * Math.PI) / size) +
+      2 * Math.sin(((u + v) * 14 * Math.PI) / size);
+
     const k = i * 4;
     image.data[k] = n;
-    image.data[k + 1] = n + 2;
-    image.data[k + 2] = n + 6;
+    image.data[k + 1] = n + 1;
+    image.data[k + 2] = n + 2;
     image.data[k + 3] = 255;
   }
   x.putImageData(image, 0, 0);
@@ -49,7 +53,7 @@ export function asphaltTexture() {
     x.stroke();
   }
   const map = finish(x);
-  map.repeat.set(32, 32);
+  map.repeat.set(44, 36);
   return map;
 }
 export function facade(emission = false) {
@@ -57,6 +61,18 @@ export function facade(emission = false) {
     r = rng(73);
   x.fillStyle = emission ? "black" : "#abaaa5";
   x.fillRect(0, 0, 512, 512);
+  if (!emission) {
+    // Fine aggregate and recessed seams in the precast facade panels.
+    const grain = rng(611);
+    for (let i = 0; i < 26000; i++) {
+      x.fillStyle = i % 2 ? "#ffffff16" : "#39372c15";
+      x.fillRect(grain() * 512, grain() * 512, 2, 2);
+    }
+    x.fillStyle = "#292d321c";
+    for (let row = 0; row < 512; row += 85.33) x.fillRect(0, row, 512, 1.5);
+    for (let column = 0; column < 512; column += 102.4)
+      x.fillRect(column, 0, 1, 512);
+  }
   for (let i = 0; i < 5; i++)
     for (let j = 0; j < 6; j++) {
       const a = i * 102.4 + 10,
@@ -172,26 +188,114 @@ export function Ridge({ dusk }: { dusk: boolean }) {
     </group>
   );
 }
-export function Sunset() {
+export function DrivingSky({ sunset }: { sunset: boolean }) {
+  const clouds = useMemo(() => {
+    const size = 128;
+    const random = rng(492);
+    const pixels = new Uint8Array(size * size * 4);
+    for (let i = 0; i < pixels.length; i += 4) {
+      pixels[i] = pixels[i + 1] = pixels[i + 2] = Math.round(random() * 255);
+      pixels[i + 3] = 255;
+    }
+    const texture = new T.DataTexture(pixels, size, size);
+    texture.wrapS = texture.wrapT = T.RepeatWrapping;
+    texture.minFilter = texture.magFilter = T.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  }, []);
+  useEffect(() => () => clouds.dispose(), [clouds]);
+  const uniforms = useMemo(
+    () => ({
+      evening: { value: sunset },
+      noiseMap: { value: clouds },
+    }),
+    [clouds, sunset],
+  );
   return (
-    <mesh renderOrder={-1000} scale={450} frustumCulled={false}>
+    <mesh renderOrder={-1000} frustumCulled={false}>
       <sphereGeometry args={[1, 40, 24]} />
       <shaderMaterial
         side={T.BackSide}
         depthWrite={false}
-        vertexShader={`varying vec3 v; void main(){v=position;gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*position,1.0)).xyww;}`}
-        fragmentShader={`varying vec3 v;
- void main(){
- vec3 d=normalize(v);float y=max(d.y,0.);
- float r=distance(d,normalize(vec3(-.24,.189,-1.)));
- vec3 col=mix(vec3(1.,.46,.19),vec3(.24,.16,.31),smoothstep(.09,.32,y));
- col=mix(col,vec3(.043,.075,.20),smoothstep(.20,.56,y));
- float wisps=sin(65.*d.y+3.*sin(8.*d.x)+d.z*5.)+.45*sin(142.*d.y+6.*d.x);
- col+=vec3(.11,.054,.036)*smoothstep(.43,1.55,wisps)*smoothstep(.05,.20,y)*(1.-smoothstep(.3,.58,y));
- col+=vec3(1.,.59,.19)*exp(-r*12.)+vec3(1.,1.,.76)*(1.-smoothstep(.026,.029,r));
- gl_FragColor=vec4(col,1.);
- #include <colorspace_fragment>
- }`}
+        uniforms={uniforms}
+        vertexShader={`varying vec3 direction;
+          void main() {
+            direction = position;
+            gl_Position = (projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0)).xyww;
+          }`}
+        fragmentShader={`
+          varying vec3 direction;
+          uniform bool evening;
+          uniform sampler2D noiseMap;
+          void main() {
+            vec3 d = normalize(direction);
+            float y = max(d.y, 0.0);
+            vec3 sun = evening ? normalize(vec3(-.24, .189, -1.)) : normalize(vec3(.55, .48, -.36));
+            float dist = distance(d, sun);
+            vec3 col = evening
+              ? mix(vec3(.89, .40, .19), vec3(.085, .105, .24), smoothstep(.07, .57, y))
+              : mix(vec3(.62, .74, .81), vec3(.13, .36, .65), smoothstep(0.0, .92, y));
+            vec2 uv = d.xz / (y + .38) * .037 + vec2(.19, .54);
+            float cloud = texture2D(noiseMap, uv).r * .57
+              + texture2D(noiseMap, uv * 2.71 + .17).r * .27
+              + texture2D(noiseMap, uv * 7.38).r * .12
+              + texture2D(noiseMap, uv * 16.7).r * .04;
+            float cover = smoothstep(.48, .67, cloud) * smoothstep(.023, .19, y);
+            vec3 cloudTint = evening
+              ? mix(vec3(.34, .23, .32), vec3(.95, .49, .29), exp(-dist * 2.9))
+              : mix(vec3(.47, .56, .66), vec3(.91, .94, .96), smoothstep(.48, .75, cloud));
+            col = mix(col, cloudTint, cover * (evening ? .69 : .95));
+            col += (evening ? vec3(.95, .51, .21) : vec3(.63, .55, .36))
+              * exp(-dist * (evening ? 11. : 8.));
+            col += vec3(1., .94, .81) * (1. - smoothstep(.013, .017, dist)) * (1. - cover);
+            gl_FragColor = vec4(col, 1.);
+            #include <colorspace_fragment>
+          }`}
+      />
+    </mesh>
+  );
+}
+
+export function SignLabel({
+  children,
+  position,
+  rotation,
+  height,
+  color = "#fff",
+}: {
+  children: string;
+  position: [number, number, number];
+  rotation?: [number, number, number];
+  height: number;
+  color?: string;
+}) {
+  const art = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d")!;
+    const font = "600 52px Arial, sans-serif";
+    ctx.font = font;
+    const width = Math.ceil(ctx.measureText(children).width) + 16;
+    canvas.width = width;
+    canvas.height = 72;
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(children, width / 2, 37);
+    const texture = new T.CanvasTexture(canvas);
+    texture.colorSpace = T.SRGBColorSpace;
+    texture.anisotropy = 4;
+    return { texture, aspect: width / 72 };
+  }, [children, color]);
+  useEffect(() => () => art.texture.dispose(), [art]);
+  return (
+    <mesh position={position} rotation={rotation}>
+      <planeGeometry args={[height * art.aspect, height]} />
+      <meshBasicMaterial
+        map={art.texture}
+        transparent
+        alphaTest={0.04}
+        depthWrite={false}
       />
     </mesh>
   );

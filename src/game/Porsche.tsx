@@ -238,6 +238,7 @@ function prepare(file: { scene: T.Group }) {
     screen,
     frame: 0,
     next: 0,
+    signal: false,
     dispose: () => owned.forEach((x) => x.dispose()),
   };
 }
@@ -274,7 +275,9 @@ export function Porsche({
     car.fill.color.setHex(c.time === "evening" ? 0xffce9e : 0xfff4e7);
     car.accent.intensity = c.engine || c.interior ? 0.17 : 0.042;
     car.wheel.quaternion.setFromAxisAngle(axis, s.steer * 5);
-    if (clock.elapsedTime >= car.next) {
+    const signal = !!c.signalOn;
+    if (clock.elapsedTime >= car.next || signal !== car.signal) {
+      car.signal = signal;
       car.next = clock.elapsedTime + 0.1;
       const x = car.ctx;
       x.fillStyle = "#080d14";
@@ -324,18 +327,24 @@ export function Porsche({
       x.fillStyle = "white";
       x.font = "bold 76px Arial";
       x.fillText(Math.round(s.speed) + " km/h", 530, 107);
-      x.font = "44px Arial";
+      const track = c.apple.track;
+      x.font = track ? "34px Arial" : "44px Arial";
       x.fillStyle = "#73dcff";
       x.fillText(
         (!c.engine ? "P" : s.gear < 0 ? "R" : "D" + s.gear) +
           "    " +
           c.temp +
           "°C    " +
-          (c.music ? "▶" : "Ⅱ"),
+          (track || !c.localTitle ? "" : c.music ? "▶" : "Ⅱ"),
         530,
-        201,
+        track ? 152 : 201,
       );
-      if ((c.left || c.right) && Math.floor(clock.elapsedTime * 2) % 2) {
+      if (track) {
+        x.fillStyle = "#fff";
+        x.font = "bold 36px Arial";
+        x.fillText(track.title, 530, 207, 457);
+      }
+      if (c.signalOn) {
         x.fillStyle = "#6bff90";
         x.fillText(c.left ? "◀" : "▶", 440, 315);
       }
@@ -343,7 +352,7 @@ export function Porsche({
       x.fillRect(493, 229, 531, 107);
       x.fillStyle = "white";
       x.font = "bold 57px Arial";
-      x.fillText("♫ Apple Music", 526, 302);
+      x.fillText(track ? "♫ Now Playing" : "♫ Apple Music", 526, 302);
       if (c.media) {
         const grad = x.createLinearGradient(0, 0, 990, 330);
         grad.addColorStop(0, "#451c35");
@@ -360,41 +369,46 @@ export function Porsche({
         x.fillText("Back", 729, 71);
         x.fillStyle = "#fff";
         x.font = "bold 54px Arial";
-        x.fillText(
-          c.apple.configured ? c.apple.title : c.localTitle || "Your songs",
-          78,
-          144,
-          760,
-        );
+        const localTitle =
+          !track && !c.apple.configured ? c.localTitle : undefined;
+        x.fillText(localTitle || c.apple.title, 78, 144, 760);
         x.fillStyle = "#bbc2cd";
         x.font = "35px Arial";
         x.fillText(
-          c.apple.configured
-            ? c.apple.subtitle
-            : "Apple Music opens in a new tab",
+          localTitle
+            ? c.music
+              ? "Local audio · Playing"
+              : "Local audio · Paused"
+            : c.apple.subtitle,
           78,
           189,
-          760,
+          855,
         );
-        x.fillStyle = "#df2851";
-        x.fillRect(234, 205, 540, 109);
-        x.fillStyle = "#fff";
-        x.textAlign = "center";
-        x.font = "bold 55px Arial";
-        x.fillText(c.apple.label, 512, 280);
-        if (!c.apple.configured) {
-          x.font = "bold 36px Arial";
-          x.fillText(
-            c.localTitle ? (c.music ? "Pause" : "Play") : "Files",
-            147,
-            272,
-          );
+        if (track?.source === "tab") {
+          x.fillStyle = "#fb7993";
+          x.font = "bold 35px Arial";
+          x.fillText("Playback in Apple Music tab", 78, 272, 820);
+        } else {
+          x.fillStyle = "#df2851";
+          x.fillRect(234, 205, 540, 109);
+          x.fillStyle = "#fff";
+          x.textAlign = "center";
+          x.font = "bold 55px Arial";
+          x.fillText(c.apple.label, 512, 280);
+          if (!c.apple.configured) {
+            x.font = "bold 36px Arial";
+            x.fillText(
+              c.localTitle ? (c.music ? "Pause" : "Play") : "Files",
+              147,
+              272,
+            );
+          }
+          if (c.apple.label === "Play" || c.apple.label === "Pause") {
+            x.fillText("◀◀", 123, 288);
+            x.fillText("▶▶", 900, 288);
+          }
+          x.textAlign = "start";
         }
-        if (c.apple.label === "Play" || c.apple.label === "Pause") {
-          x.fillText("◀◀", 123, 288);
-          x.fillText("▶▶", 900, 288);
-        }
-        x.textAlign = "start";
       }
       car.screen.needsUpdate = true;
     }
@@ -450,6 +464,7 @@ export function Porsche({
         if (c.media) {
           if (v < 110 && u > 700) c.media = false;
           else if (v < 110 && u > 460) c.openAudio?.();
+          else if (c.apple.showingTab) return;
           else if (v > 200 && u < 235 && !c.apple.configured) c.toggleMusic?.();
           else if (v > 200)
             c.appleAction?.(u < 247 ? "previous" : u > 777 ? "next" : "toggle");

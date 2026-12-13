@@ -77,6 +77,10 @@ export class Drive {
   vx = 0;
   vz = 0;
   steer = 0;
+  previousWheelDistance = 0;
+  wheelDistance = 0;
+  braking = false;
+  tireSlip = 0;
   pitch = 0;
   roll = 0;
   speed = 0;
@@ -102,6 +106,7 @@ export class Drive {
       this.previousYaw = this.yaw;
       this.previousPitch = this.pitch;
       this.previousRoll = this.roll;
+      this.previousWheelDistance = this.wheelDistance;
       this.trafficTime += 1 / 120;
       this.tick(input, car, 1 / 120);
       this.acc -= 1 / 120;
@@ -126,6 +131,7 @@ export class Drive {
       (1 + Math.abs(f) * 0.065);
     this.steer += (target - this.steer) * (1 - Math.exp(-9 * dt));
     const braking = k.gas * f < -0.5;
+    this.braking = braking;
     f +=
       (k.gas *
         (braking
@@ -146,6 +152,12 @@ export class Drive {
     this.yaw += rate * dt * (1 + slip * 0.3);
     l += rate * f * dt;
     l *= Math.exp(-(p ? 9 : 7) * (1 - slip) * dt);
+    this.tireSlip =
+      k.drift && Math.abs(f) > 3
+        ? Math.min(1, Math.abs(f) / 30 + Math.abs(l) / 4)
+        : braking && Math.abs(f) > 17
+          ? Math.min(0.55, Math.abs(f) / 95)
+          : 0;
     if (k.drift) {
       f *= Math.exp(-0.6 * dt);
       if (Math.abs(f) > 8) this.score += Math.abs(l) * dt * 10;
@@ -228,6 +240,7 @@ export class Drive {
         }
       }
     }
+    this.wheelDistance -= (s * this.vx + c * this.vz) * dt;
     this.speed = Math.hypot(this.vx, this.vz) * 3.6;
     this.gear = f < -0.3 ? -1 : Math.min(6, 1 + Math.floor(this.speed / 35));
     this.pitch +=
