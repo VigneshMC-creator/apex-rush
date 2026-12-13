@@ -1,5 +1,5 @@
 import { Navigation } from "./Navigation";
-import { cameras, type View } from "./Vehicles";
+import { cameras, outside, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
 function horn() {
   try {
@@ -27,9 +27,10 @@ import { Canvas } from "@react-three/fiber";
 import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import { restore, save, type Settings } from "./settings";
-import { ApplePlayer } from "./apple";
+import { ApplePlayer, libraryUrl } from "./apple";
 export function App() {
   const [apple] = useState(() => new ApplePlayer());
+  useEffect(() => apple.listenForTab(), [apple]);
   const [initial] = useState(() =>
     restore(matchMedia("(pointer:coarse)").matches),
   );
@@ -115,10 +116,12 @@ export function App() {
       }
     }
     if (key === "KeyQ") {
+      c.signalStarted = performance.now();
       c.left = !c.left;
       c.right = false;
     }
     if (key === "KeyE") {
+      c.signalStarted = performance.now();
       c.right = !c.right;
       c.left = false;
     }
@@ -194,7 +197,7 @@ export function App() {
   return (
     <main className="game">
       <Canvas
-        shadows={quality === "high"}
+        shadows={quality === "high" || (quality === "medium" && outside(mode))}
         dpr={Math.min(devicePixelRatio, initial.quality === "low" ? 1 : 1.25)}
         camera={{ near: 0.035, far: 540, fov: 60 }}
         gl={{
@@ -429,12 +432,14 @@ export function App() {
           >
             Apple Music (M)
           </button>
-          <a
-            href="https://music.apple.com/in/library/songs"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
+          <a href={libraryUrl} target="_blank" rel="noopener noreferrer">
             Open Apple Music ↗
+          </a>
+          <a
+            href={import.meta.env.BASE_URL + "apple-music-companion.zip"}
+            download
+          >
+            Download Apple Music companion
           </a>
           <label>
             Local music{" "}

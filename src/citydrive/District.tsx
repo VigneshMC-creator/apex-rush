@@ -43,7 +43,6 @@ export function District({
     buildings.forEach(({ x, z, w, h }, i) => {
       base = elevation(z);
       if (buildings[i] === parking) {
-        box(x, 0.006, z, 34, 0.012, 34, "#43474c");
         for (const row of [14, 29]) {
           for (let col = 0; col <= 9; col++)
             box(x - 13.5 + 3 * col, 0.029, row, 0.105, 0.01, 5.9, "#fcf5dc");

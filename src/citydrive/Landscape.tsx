@@ -14,10 +14,50 @@ export function Landscape({ city }: { city: boolean }) {
         k = 1 + 0.19 * Math.sin(a * 23 + b * 7 + c * 37);
       p.setXYZ(i, a * k, b * k, c * k);
     }
-    g.computeVertexNormals();
+    // Rounded crown normals soften the silhouette lighting without adding faces.
+    const normals = g.getAttribute("normal");
+    const normal = new T.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      normal.fromBufferAttribute(p, i).normalize();
+      normals.setXYZ(i, normal.x, normal.y, normal.z);
+    }
     return g;
   }, []);
-  useLayoutEffect(() => () => crown.dispose(), [crown]);
+  const frond = useMemo(() => {
+    const geometry = new T.BufferGeometry();
+    const vertices: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      const t = i / 11,
+        end = (i + 1.3) / 11;
+      const width = 0.28 * Math.sin(Math.PI * (0.12 + t * 0.87));
+      for (const side of [-1, 1]) {
+        vertices.push(
+          t,
+          0.57 * t - 0.82 * t * t,
+          0,
+          end,
+          0.57 * end - 0.82 * end * end,
+          0,
+          end + 0.025,
+          0.57 * t - 0.82 * t * t - 0.055,
+          width * side,
+        );
+      }
+    }
+    geometry.setAttribute(
+      "position",
+      new T.Float32BufferAttribute(vertices, 3),
+    );
+    geometry.computeVertexNormals();
+    return geometry;
+  }, []);
+  useLayoutEffect(
+    () => () => {
+      crown.dispose();
+      frond.dispose();
+    },
+    [crown, frond],
+  );
   useLayoutEffect(() => {
     const m = refs.current,
       o = new T.Object3D(),
@@ -88,6 +128,39 @@ export function Landscape({ city }: { city: boolean }) {
         );
       }
     }
+    function palm(x: number, z: number, id: number) {
+      const height = 5.1 + 1.7 * Math.sin(id * 6.8) ** 2;
+      const lean = Math.sin(id * 12.1) * 0.57;
+      item(
+        0,
+        x + lean / 2,
+        height / 2,
+        z,
+        0.2,
+        height,
+        0.2,
+        "#746650",
+        0,
+        0,
+        -Math.atan2(lean, height),
+      );
+      for (let i = 0; i < 10; i++) {
+        const size = 2.7 + 0.8 * Math.sin(i * 3.6 + id) ** 2;
+        item(
+          4,
+          x + lean,
+          height,
+          z,
+          size,
+          size,
+          size,
+          i % 3 ? "#48632d" : "#738848",
+          0,
+          (i * Math.PI) / 5 + id,
+          0.11 * Math.sin(i * 3.4),
+        );
+      }
+    }
     function cycle(x: number, z: number, color: string) {
       for (const side of [-1, 1]) {
         item(3, x + 0.54 * side, 0.5, z, 1, 1, 1, "#22242a");
@@ -131,8 +204,23 @@ export function Landscape({ city }: { city: boolean }) {
       const { x, z } = b;
       if (!city) {
         if (Math.abs(x) === 24)
-          for (const v of [-14, 0, 14])
-            tree(Math.sign(x) * (14 + 3 * Math.sin(i + v)), z + v, i + v);
+          for (const v of [-14, 0, 14]) {
+            const side = Math.sign(x);
+            const offset = side * (13.2 + 3 * Math.sin(i + v));
+            if ((i + v) % 3 === 0) palm(offset, z + v, i + v);
+            else tree(offset, z + v, i + v);
+            for (let n = 0; n < 5; n++)
+              item(
+                1,
+                side * (9.55 + 0.55 * n),
+                0.28,
+                z + v + 2.6 * n,
+                0.53,
+                0.31 + 0.16 * Math.cos(i * n),
+                0.67,
+                n % 2 ? "#526638" : "#3d522d",
+              );
+          }
         return;
       }
       if (isPark(b)) {
@@ -182,9 +270,11 @@ export function Landscape({ city }: { city: boolean }) {
   }, [city]);
   return (
     <>
-      {[800, 3400, 1700, 120].map((limit, k) => (
+      {[800, 3400, 1700, 120, 320].map((limit, k) => (
         <instancedMesh
           key={k}
+          castShadow={k < 2 || k === 4}
+          receiveShadow
           args={[undefined, undefined, limit]}
           ref={(m) => {
             if (m) refs.current[k] = m;
@@ -196,10 +286,15 @@ export function Landscape({ city }: { city: boolean }) {
             <primitive object={crown} attach="geometry" />
           ) : k === 2 ? (
             <boxGeometry />
-          ) : (
+          ) : k === 3 ? (
             <torusGeometry args={[0.33, 0.034, 5, 20]} />
+          ) : (
+            <primitive object={frond} attach="geometry" />
           )}
-          <meshStandardMaterial roughness={0.89} />
+          <meshStandardMaterial
+            roughness={0.89}
+            side={k === 4 ? T.DoubleSide : T.FrontSide}
+          />
         </instancedMesh>
       ))}
     </>

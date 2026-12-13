@@ -11,6 +11,11 @@ import {
   type RoadMap,
 } from "./physics";
 import type { Controls } from "./DriveScene";
+import {
+  partitionFaces,
+  splitWheelGeometry,
+  wheelCenters,
+} from "./PorscheWheels";
 export const cameras = [
   "cockpit",
   "chase",
@@ -54,7 +59,7 @@ function useShadow() {
       const x = ((i % 128) - 64) / 64,
         y = (Math.floor(i / 128) - 64) / 64;
       data.data[i * 4 + 3] =
-        203 * Math.max(0, 1 - (x ** 4 + y ** 4) ** 0.55) ** 1.6;
+        215 * Math.max(0, 1 - (x ** 4 + y ** 4) ** 0.55) ** 1.75;
     }
     ctx.putImageData(data, 0, 0);
     return new T.CanvasTexture(canvas);
@@ -92,11 +97,34 @@ function TrafficBand({
     () =>
       scene.children
         .filter((o): o is T.Mesh => o instanceof T.Mesh)
-        .map((m) => {
-          if (!m.geometry.attributes.normal) m.geometry.computeVertexNormals();
-          return m;
+        .flatMap(({ name, geometry }) => {
+          if (!geometry.attributes.normal) geometry.computeVertexNormals();
+          if (!near || !["tyre", "alloy", "chrome"].includes(name))
+            return [{ name, geometry, wheel: -1, owned: false }];
+
+          const parts = splitWheelGeometry(
+            geometry,
+            new T.Matrix4(),
+            (point, wheel) =>
+              name !== "chrome" ||
+              (Math.abs(point.z) > 0.86 &&
+                Math.hypot(point.x - wheel.x, point.y - wheel.y) <
+                  wheel.radius),
+          );
+          const result = parts.wheels.flatMap((piece, wheel) =>
+            piece ? [{ name, geometry: piece, wheel, owned: true }] : [],
+          );
+          if (parts.body)
+            result.push({ name, geometry: parts.body, wheel: -1, owned: true });
+          return result;
         }),
-    [scene],
+    [scene, near],
+  );
+  useEffect(
+    () => () => {
+      for (const piece of pieces) if (piece.owned) piece.geometry.dispose();
+    },
+    [pieces],
   );
   const batches = useRef<T.InstancedMesh[]>([]);
   const temp = useMemo(
@@ -104,6 +132,10 @@ function TrafficBand({
       o: new T.Object3D(),
       pose: { x: 0, z: 0, yaw: 0, vx: 0, vz: 0 },
       offset: new T.Matrix4().makeTranslation(2.29, 0.16, 0),
+      spun: new T.Matrix4(),
+      rotation: new T.Matrix4(),
+      rotatedPivot: new T.Vector3(),
+      originalPivot: new T.Vector3(),
     }),
     [],
   );
@@ -117,7 +149,15 @@ function TrafficBand({
     });
   }, [pieces]);
   useFrame(({ camera }) => {
-    const { o, pose: p, offset } = temp;
+    const {
+      o,
+      pose: p,
+      offset,
+      spun,
+      rotation,
+      rotatedPivot,
+      originalPivot,
+    } = temp;
     let count = 0;
     for (let i = 0; i < (map === "city" ? vehicles : 6); i++) {
       trafficPose(map, i, sim.current.renderTime, p);
@@ -137,9 +177,26 @@ function TrafficBand({
       o.scale.set(0.91, 1, 0.97);
       o.updateMatrix();
       o.matrix.multiply(offset);
+      // The heading convention makes the path coordinate increase in the
+      // forward direction. It stays constant while stopped at a light.
+      const traveled = p.x * Math.sin(p.yaw) + p.z * Math.cos(p.yaw);
+      let previousWheel = -1;
       for (let j = 0; j < pieces.length; j++) {
         const m = batches.current[j];
-        m.setMatrixAt(count, o.matrix);
+        const { wheel } = pieces[j];
+        if (wheel >= 0 && wheel !== previousWheel) {
+          const { pivot, radius } = wheelCenters[wheel];
+          rotation.makeRotationZ(-traveled / radius);
+          spun.copy(o.matrix);
+          spun.multiply(rotation);
+          originalPivot.copy(pivot).applyMatrix4(o.matrix);
+          rotatedPivot.copy(pivot).applyMatrix4(spun);
+          spun.elements[12] += originalPivot.x - rotatedPivot.x;
+          spun.elements[13] += originalPivot.y - rotatedPivot.y;
+          spun.elements[14] += originalPivot.z - rotatedPivot.z;
+        }
+        m.setMatrixAt(count, wheel < 0 ? o.matrix : spun);
+        previousWheel = wheel;
         if (m.instanceColor && m.userData[count] !== i) {
           m.setColorAt(count, new T.Color(paints[i % paints.length]));
           m.instanceColor.needsUpdate = true;
@@ -167,7 +224,7 @@ function TrafficBand({
       </instancedMesh>
       {pieces.map((m, i) => (
         <instancedMesh
-          key={m.name}
+          key={m.name + m.wheel}
           ref={(v) => {
             if (v) batches.current[i] = v;
           }}
@@ -193,13 +250,33 @@ function TrafficBand({
     </>
   );
 }
-export function Exterior({ controls }: { controls: { current: Controls } }) {
+export function Exterior({
+  controls,
+  sim,
+}: {
+  controls: { current: Controls };
+  sim: { current: Drive };
+}) {
   const file = useGLTF("./exterior.glb"),
     shade = useRef<T.Mesh>(null),
     shadow = useShadow();
   const car = useMemo(() => {
     const body = file.scene.clone();
+    body.name = "Porsche exterior";
+    body.updateMatrixWorld(true);
+    const wheelParts: T.Mesh<T.BufferGeometry, T.Material>[] = [];
+    const indices: T.BufferGeometry[] = [];
+    const wheels = wheelCenters.map((wheel, i) => {
+      const steer = new T.Group();
+      const roll = new T.Group();
+      steer.name = "Porsche steering pivot " + i;
+      roll.name = "Porsche wheel " + i;
+      steer.position.copy(wheel.pivot);
+      steer.add(roll);
+      return { ...wheel, steer, roll };
+    });
 
+    const reflective: T.MeshStandardMaterial[] = [];
     const paints = new Set<T.MeshStandardMaterial>(),
       owned = new Set<T.MeshStandardMaterial>();
     const target = new T.WebGLCubeRenderTarget(128, {
@@ -208,18 +285,31 @@ export function Exterior({ controls }: { controls: { current: Controls } }) {
     });
     const probe = new T.CubeCamera(0.3, 380, target);
     const lamps: T.MeshStandardMaterial[] = [],
-      tail: T.MeshStandardMaterial[] = [];
+      tail: T.MeshStandardMaterial[] = [],
+      signals: [T.MeshStandardMaterial[], T.MeshStandardMaterial[]] = [[], []];
+    let signalMesh:
+      T.Mesh<T.BufferGeometry, T.MeshStandardMaterial> | undefined;
     body.traverse((o) => {
-      if (!(o instanceof T.Mesh)) return;
+      if (!(o instanceof T.Mesh) || Array.isArray(o.material)) return;
+      const mesh = o as T.Mesh<T.BufferGeometry, T.Material>;
       const name = o.material.name;
+      o.castShadow = !o.material.transparent;
+      o.receiveShadow = !o.material.transparent;
+      if (o.name === "lights_pattern_all_headlights_pattern_0") {
+        signalMesh = o as T.Mesh<T.BufferGeometry, T.MeshStandardMaterial>;
+      }
       if (
-        ![
-          "body_main",
-          "windows",
-          "rim_chrome",
-          "lights",
-          "red_light_main",
-        ].includes(name)
+        ["tires", "rim_black", "Discs", "brakes"].includes(name) ||
+        o.name === "wheel_rim_rim_chrome_0" ||
+        o.name === "logo_all_LOGO1_0"
+      ) {
+        wheelParts.push(mesh);
+      }
+      if (
+        !["body_main", "windows", "rim_chrome", "red_light_main"].includes(
+          name,
+        ) &&
+        o.name !== "headlights_flash_lights_0"
       )
         return;
       const m = (o.material = o.material.clone() as T.MeshStandardMaterial);
@@ -234,58 +324,191 @@ export function Exterior({ controls }: { controls: { current: Controls } }) {
         m.roughness = 0.13;
         m.metalness = 0.44;
       }
-      if (name === "lights") lamps.push(m);
+      if (o.name === "headlights_flash_lights_0") lamps.push(m);
       if (name === "red_light_main") tail.push(m);
       if (name === "windows" || name === "body_main") {
-        m.envMap = target.texture;
-        m.envMapIntensity = 0.86;
+        reflective.push(m);
+        m.envMap = null;
+        m.envMapIntensity = name === "windows" ? 1.05 : 0.9;
       }
     });
-    return { body, paints, probe, owned, target, lamps, tail, sceneKey: "" };
+    if (signalMesh) {
+      const mesh = signalMesh;
+      const [remaining, left, right] = partitionFaces(
+        mesh.geometry,
+        3,
+        ({ x, y, z }) => {
+          // Low front bumper and lower rear corner LED elements in the GLB,
+          // in centimetres. The brake light bar uses its own emissive material.
+          const front = x > -38 && z < 34 && Math.abs(y) > 49;
+          const rear = x < -395 && z < 58.5 && Math.abs(y) > 46;
+          return front || rear ? (y > 0 ? 1 : 2) : 0;
+        },
+      );
+      if (remaining) {
+        mesh.geometry = remaining;
+        indices.push(remaining);
+      }
+      [left, right].forEach((geometry, side) => {
+        if (!geometry) return;
+        const lamp = mesh.material.clone();
+        lamp.color.set("#561e03");
+        lamp.emissive.set("#ff790b");
+        lamp.emissiveIntensity = 0;
+        lamp.opacity = 1;
+        lamp.transparent = false;
+        lamp.depthWrite = true;
+        owned.add(lamp);
+        indices.push(geometry);
+        signals[side].push(lamp);
+        const indicator = new T.Mesh(geometry, lamp);
+        indicator.name = "Porsche signal " + side;
+        mesh.add(indicator);
+      });
+    }
+    for (const part of wheelParts) {
+      const logo = part.material.name === "LOGO1";
+      const local = part.matrixWorld.clone();
+      const { wheels: groups, body: rest } = splitWheelGeometry(
+        part.geometry,
+        local,
+        (point, wheel) =>
+          !logo ||
+          (Math.abs(point.z) > 0.88 &&
+            Math.hypot(point.x - wheel.x, point.y - wheel.y) < 0.1),
+      );
+      groups.forEach((geometry, i) => {
+        if (!geometry) return;
+        indices.push(geometry);
+        const wheel = wheels[i];
+        const mesh = new T.Mesh(geometry, part.material);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.applyMatrix4(local);
+        mesh.position.sub(wheel.pivot);
+        (part.material.name === "brakes" ? wheel.steer : wheel.roll).add(mesh);
+      });
+      if (rest) {
+        indices.push(rest);
+        part.geometry = rest;
+      } else part.removeFromParent();
+    }
+    for (const wheel of wheels) body.add(wheel.steer);
+
+    return {
+      body,
+      paints,
+      probe,
+      owned,
+      target,
+      lamps,
+      tail,
+      signals,
+      wheels,
+      indices,
+      reflective,
+      sceneKey: "",
+      nextProbe: 0,
+      captureFace: 6,
+    };
   }, [file]);
   useEffect(
     () => () => {
       car.target.dispose();
       car.owned.forEach((m) => m.dispose());
+      car.indices.forEach((geometry) => geometry.dispose());
     },
     [car],
   );
-  useFrame(({ gl, scene }) => {
+  useFrame(({ gl, scene, clock }) => {
     const c = controls.current;
     const active = outside(c.mode) && c.car === "porsche";
     car.body.visible = active;
     shade.current!.visible = active;
     if (!active) return;
-    if (car.sceneKey !== c.time + c.map) {
-      car.sceneKey = c.time + c.map;
-      car.body.visible = shade.current!.visible = false;
+    const s = sim.current;
+    const distance = T.MathUtils.lerp(
+      s.previousWheelDistance,
+      s.wheelDistance,
+      s.alpha,
+    );
+    for (const wheel of car.wheels) {
+      wheel.roll.rotation.z = (-distance / wheel.radius) % (Math.PI * 2);
+      wheel.steer.rotation.y = wheel.steering ? s.steer : 0;
+    }
+    const sceneKey = c.time + c.map;
+    const now = clock.elapsedTime;
+    const moved =
+      (s.x - car.probe.position.x) ** 2 + (s.z - car.probe.position.z) ** 2;
+    if (
+      sceneKey !== car.sceneKey ||
+      (car.captureFace === 6 &&
+        c.quality !== "low" &&
+        now >= car.nextProbe &&
+        moved > 18 ** 2)
+    ) {
+      car.sceneKey = sceneKey;
+      car.nextProbe = now + (c.quality === "high" ? 1.8 : 3);
       car.body.parent!.getWorldPosition(car.probe.position);
       car.probe.position.y += 0.85;
+      if (car.probe.coordinateSystem !== gl.coordinateSystem) {
+        car.probe.coordinateSystem = gl.coordinateSystem;
+        car.probe.updateCoordinateSystem();
+      }
+      car.probe.updateMatrixWorld(true);
+      car.captureFace = 0;
+    }
+    if (car.captureFace < 6) {
+      // Capture one face per frame to avoid six full-city passes in one frame.
+      // Publish the prefiltered environment only after all faces are ready.
+      const face = car.captureFace++;
+      const previousTarget = gl.getRenderTarget();
+      const previousFace = gl.getActiveCubeFace();
+      const previousMip = gl.getActiveMipmapLevel();
       const auto = gl.shadowMap.autoUpdate;
+      const xr = gl.xr.enabled;
+      car.body.visible = shade.current!.visible = false;
       gl.shadowMap.autoUpdate = false;
+      gl.xr.enabled = false;
+      car.target.texture.generateMipmaps = face === 5;
       try {
-        car.probe.update(gl, scene);
+        gl.setRenderTarget(car.target, face);
+        gl.render(scene, car.probe.children[face] as T.Camera);
+        if (face === 5) {
+          car.target.texture.needsPMREMUpdate = true;
+          for (const material of car.reflective) {
+            if (material.envMap) continue;
+            material.envMap = car.target.texture;
+            material.needsUpdate = true;
+          }
+        }
       } finally {
+        gl.setRenderTarget(previousTarget, previousFace, previousMip);
         gl.shadowMap.autoUpdate = auto;
+        gl.xr.enabled = xr;
         car.body.visible = shade.current!.visible = true;
       }
     }
     for (const m of car.paints) m.color.set(c.paint || "#1263ea");
-    for (const m of car.lamps)
-      m.emissive.setHex(c.lights ? 0xc4ddff : 0x000000);
-    for (const m of car.tail)
-      m.emissive.setHex(
-        c.keys.has("KeyS") || c.keys.has("ArrowDown")
-          ? 0xff0301
-          : c.lights
-            ? 0x630000
-            : 0x150000,
-      );
+    for (const material of car.lamps) {
+      material.emissive.set("#d6ecff");
+      material.emissiveIntensity = c.lights ? 5 : 0;
+      material.opacity = c.lights ? 0.95 : 0.2;
+    }
+    for (const material of car.tail) {
+      material.emissive.set("#ff2517");
+      material.emissiveIntensity = s.braking ? 4 : c.lights ? 1.35 : 0;
+    }
+    for (let side = 0; side < 2; side++) {
+      const on = c.signalOn && (side === 0 ? c.left : c.right);
+      for (const material of car.signals[side])
+        material.emissiveIntensity = on ? 5 : 0;
+    }
   });
   return (
     <>
       <mesh ref={shade} rotation-x={-Math.PI / 2} position={[0, -0.67, 0]}>
-        <planeGeometry args={[3.6, 6.6]} />
+        <planeGeometry args={[2.95, 5.7]} />
         <meshBasicMaterial map={shadow} transparent depthWrite={false} />
       </mesh>
       <primitive

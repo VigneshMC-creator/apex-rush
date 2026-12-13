@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "APEX RUSH Apple Music Companion",
+  "version": "1.0.0",
+  "description": "Show Apple Music's current track in the APEX RUSH cockpit.",
+  "background": { "service_worker": "relay.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://music.apple.com/*"],
+      "js": ["apple-bridge.js"]
+    },
+    {
+      "matches": ["https://music.apple.com/*"],
+      "js": ["apple-media.js"],
+      "world": "MAIN"
+    },
+    {
+      "matches": ["https://vigneshmc-creator.github.io/apex-rush/*"],
+      "js": ["cockpit.js"]
+    }
+  ]
+}
