@@ -24,10 +24,11 @@ export const lookoutParkTrees = [
 export const modelBuildingsOnRoute = [
   { id: "villa", x: 24, z: -24, height: 6.4 },
   { id: "concrete-tower", x: 24, z: -72, height: 15.4 },
+  { id: "night-apartment", x: -24, z: -120, height: 12.8 },
   { id: "factory", x: 24, z: -120, height: 7.1 },
 ] as const;
 
-export const corridorBridgeZ = -77;
+export { corridorBridgeCenter as corridorBridgeZ } from "./physics";
 export const roadOcclusionArea = {
   minX: -42,
   maxX: 42,

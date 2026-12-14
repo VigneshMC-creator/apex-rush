@@ -17,7 +17,8 @@ import {
 } from "./physics";
 import { CityLife } from "./CityLife";
 import { City } from "./City";
-import { Cabin, type CabinMotion } from "../game/Cabin";
+import { PlayerVehicle } from "./PlayerVehicle";
+import { OptionalAsset } from "./OptionalAsset";
 import { TireEffects } from "./TireEffects";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
@@ -62,10 +63,12 @@ function DriveSceneImpl({
   time,
   onReady,
   car,
+  loadPorscheExterior,
 }: {
   map: RoadMap;
   time: Controls["time"];
   car: Car;
+  loadPorscheExterior: boolean;
   onReady: () => void;
   controls: { current: Controls };
   hud: { current: HTMLDivElement | null };
@@ -74,19 +77,6 @@ function DriveSceneImpl({
     cabin = useRef<T.Group>(null),
     rig = useRef<T.Group>(null),
     sun = useRef<T.DirectionalLight>(null),
-    motion = useRef<CabinMotion>({
-      steeringWheelAngle: 0,
-      speed: 0,
-      x: 0,
-      z: 0,
-      yaw: 0,
-      gear: 1,
-      left: false,
-      right: false,
-      wipers: false,
-      lights: false,
-      interior: false,
-    }),
     beam = useRef<T.SpotLight>(null),
     beam2 = useRef<T.SpotLight>(null),
     blink = useRef(-1),
@@ -202,18 +192,6 @@ function DriveSceneImpl({
       ready.current = true;
       onReady();
     }
-    motion.current.steeringWheelAngle = s.renderSteeringWheel;
-    motion.current.speed = s.speed / 3.6;
-    const m = motion.current;
-    m.x = s.x;
-    m.z = s.z;
-    m.yaw = s.yaw;
-    m.gear = s.gear;
-    m.left = c.left;
-    m.right = c.right;
-    m.wipers = c.wipers;
-    m.lights = c.lights;
-    m.interior = c.interior;
     const signalPhase =
       c.left || c.right
         ? Math.floor((performance.now() - (c.signalStarted ?? 0)) / 440)
@@ -230,6 +208,7 @@ function DriveSceneImpl({
     for (const lamp of [beam.current, beam2.current]) {
       if (!lamp || !beamTarget.current) continue;
       lamp.target = beamTarget.current;
+      lamp.visible = c.lights;
       lamp.intensity = c.lights ? 4100 : 0;
     }
     if (cabin.current)
@@ -262,21 +241,9 @@ function DriveSceneImpl({
       );
       const zoom = focus.current;
       a.v.set(
-        c.mode === "cockpit" ? (car === "porsche" ? -0.34 : -0.38) : 0,
-        c.mode === "cockpit"
-          ? car === "porsche"
-            ? 0.333
-            : 0.65
-          : c.mode === "wide"
-            ? 0.34
-            : 0.85,
-        c.mode === "cockpit"
-          ? car === "porsche"
-            ? 0.31
-            : 0.19
-          : c.mode === "wide"
-            ? 0.64
-            : -1.65,
+        c.mode === "cockpit" ? -0.34 : 0,
+        c.mode === "cockpit" ? 0.333 : c.mode === "wide" ? 0.34 : 0.85,
+        c.mode === "cockpit" ? 0.31 : c.mode === "wide" ? 0.64 : -1.65,
       );
       g.updateWorldMatrix(true, false);
       camera.position.copy(g.localToWorld(a.v));
@@ -416,21 +383,27 @@ function DriveSceneImpl({
           scale={[8, 4, 1]}
         />
       </Environment>
-      <City map={map} night={time !== "day"} />
+      <City map={map} night={time !== "day"} sim={sim} />
       <CityLife key={map} sim={sim} map={map} night={time !== "day"} />
       <FrameBudget controls={controls} />
       <TireEffects sim={sim} controls={controls} />
       <group ref={rig}>
-        <Suspense fallback={null}>
-          <Exterior controls={controls} sim={sim} />
-        </Suspense>
-        <group ref={cabin}>
-          {car === "porsche" ? (
-            <Porsche controls={controls} sim={sim} />
-          ) : (
-            <Cabin motion={motion} />
-          )}
-        </group>
+        {car === "porsche" ? (
+          <>
+            {loadPorscheExterior && (
+              <Suspense fallback={null}>
+                <Exterior controls={controls} sim={sim} />
+              </Suspense>
+            )}
+            <group ref={cabin}>
+              <Porsche controls={controls} sim={sim} />
+            </group>
+          </>
+        ) : (
+          <OptionalAsset key={car}>
+            <PlayerVehicle id={car} controls={controls} sim={sim} />
+          </OptionalAsset>
+        )}
         <object3D ref={beamTarget} position={[0, -1.9, -25]} />
         <spotLight
           ref={beam}
@@ -439,6 +412,7 @@ function DriveSceneImpl({
           penumbra={0.65}
           distance={105}
           intensity={0}
+          visible={false}
           color="#e6f3ff"
         />
         <spotLight
@@ -448,6 +422,7 @@ function DriveSceneImpl({
           penumbra={0.65}
           distance={105}
           intensity={0}
+          visible={false}
           color="#e6f3ff"
         />
       </group>

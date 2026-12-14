@@ -21,7 +21,7 @@ Flattened and scaled for instanced traffic. Simplified geometry and reduced text
 2020 Toyota Fortuner Legender, by David Holiday. CC BY 4.0.
 https://sketchfab.com/3d-models/2020-toyota-fortuner-legender-3d9701bc2610466198f2cea996bd0fdc
 https://creativecommons.org/licenses/by/4.0/
-Flattened and scaled for instanced traffic. Simplified geometry and baked material colors into vertex colors.
+Flattened and scaled for the playable garage. Packed the mesh and baked material colors into vertex colors.
 
 Tollywood route assets from the supplied background_factory archive
 All entries in this section are CC BY 4.0. https://creativecommons.org/licenses/by/4.0/
@@ -57,3 +57,18 @@ Adapted as water-tower.glb. Selected in-game meshes, resized textures, and adjus
 The second tree from "Tree low poly lowpoly" by 00amza is included as park-tree-2.glb.
 https://sketchfab.com/3d-models/tree-low-poly-lowpoly-73201f05280d48dcb10ed4ca362d69f8
 CC BY 4.0. Selected the second tree and resized its texture.
+
+Ferrari LaFerrari by vecarz, adapted from the model credited by vecarz to SC.
+https://sketchfab.com/3d-models/ferrari-laferrari-wwwvecarzcom-979f7085012e4d6399f38de3f9c39012
+https://sketchfab.com/3d-models/ferrari-laferrari-f75b682bb0de4a14b3b6c1f52862ca48
+The modified LaFerrari asset, ferrari-laferrari.glb, is distributed for noncommercial use under CC BY-NC-SA 4.0. Meshes were joined and simplified, textures resized, and wheel and lighting controls added in-game.
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+Russian Apartment Building — Night Scene, by uliana. CC BY 4.0.
+https://sketchfab.com/3d-models/russian-apartment-building-night-scene-f7fc406a6fa94b76b709a36914df17ca
+The building and glass were extracted as night-apartment.glb, simplified, resized and fitted to a Tollywood district footprint.
+
+Landscape forest & mountains, by dasy444. CC BY 4.0.
+https://sketchfab.com/3d-models/landscape-forest-mountains-94809d21d7aa4cfe9b658a111b35a42c
+Extracted and optimized the terrain mesh as forest-ground.glb.
+https://creativecommons.org/licenses/by/4.0/

@@ -9,6 +9,7 @@ import {
   porscheBodyOffset,
   tireContactHeight,
   slope,
+  type Car,
   type Drive,
   type RoadMap,
 } from "./physics";
@@ -30,6 +31,10 @@ export const cameras = [
   "wide",
 ] as const;
 export type View = (typeof cameras)[number];
+const roadCameras = ["chase", "front", "side", "orbit", "fpv"] as const;
+export function vehicleCameras(car: Car): readonly View[] {
+  return car === "porsche" ? cameras : roadCameras;
+}
 export function outside(view: View) {
   return view !== "wide" && view !== "cockpit" && view !== "fpv";
 }
@@ -53,7 +58,7 @@ const material: Record<string, string> = {
   rear: "#cb1527",
   plate: "#edead5",
 };
-function useShadow() {
+export function useShadow() {
   const map = useMemo(() => {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 128;
@@ -73,12 +78,10 @@ function useShadow() {
 }
 const trafficVariants = {
   "bmw-e30": [9, 20],
-  "toyota-fortuner": [11, 21],
 } as const;
 type TrafficVariantId = keyof typeof trafficVariants;
 const variantRanges: Record<TrafficVariantId, number> = {
   "bmw-e30": 70,
-  "toyota-fortuner": 35,
 };
 type TrafficProps = {
   map: RoadMap;
@@ -153,8 +156,8 @@ function TrafficVariant({
       transform.position.set(pose.x, elevation(pose.z), pose.z);
       transform.rotation.set(
         0,
-        pose.yaw - Math.PI / 2,
-        Math.atan(Math.cos(pose.yaw) * slope(pose.z)),
+        pose.yaw + Math.PI / 2,
+        -Math.atan(Math.cos(pose.yaw) * slope(pose.z)),
         "YXZ",
       );
       transform.updateMatrix();
@@ -634,7 +637,7 @@ export function Exterior({
         car.body.visible = shade.current!.visible = true;
       }
     }
-    for (const m of car.paints) m.color.set(c.paint || "#1263ea");
+    for (const m of car.paints) m.color.set(c.paint || "#e8e9e5");
     for (const material of car.lamps) {
       material.emissive.set("#d6ecff");
       material.emissiveIntensity = c.lights ? 8.5 : 0;

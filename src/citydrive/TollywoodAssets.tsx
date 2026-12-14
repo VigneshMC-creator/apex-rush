@@ -123,6 +123,13 @@ const decor = [
       atGround(10, -136, 5.5, -Math.PI / 2),
     ],
   },
+  {
+    id: "forest-ground",
+    placements: [
+      { x: -96, y: 0.4, z: -241, height: 9, width: 94 },
+      { x: 65, y: 0.4, z: -252, height: 12, width: 108, yaw: Math.PI },
+    ],
+  },
   { id: "water-tower", placements: [{ x: 39, y: 0, z: -211, height: 33 }] },
 ];
 const structures = modelBuildingsOnRoute.map(({ id, height, x, z }) => {

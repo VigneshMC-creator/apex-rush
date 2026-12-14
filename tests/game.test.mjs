@@ -9,6 +9,8 @@ import {
   exitAt,
   trafficPose,
   green,
+  signalPhase,
+  corridorBridgeCenter,
   elevation,
   groundHeight,
   tireContactHeight,
@@ -65,6 +67,10 @@ test("session preferences are bounded and survive blocked storage", () => {
   const settings = restore(true);
   assert.equal(settings.quality, "low");
   assert.equal(settings.temp, 21);
+  data = '{"car":"amg"}';
+  assert.equal(restore(false).car, "porsche");
+  data = '{"car":"ferrari-laferrari"}';
+  assert.equal(restore(false).car, "ferrari-laferrari");
   settings.temp = 24;
   save(settings);
   assert.deepEqual(restore(false), settings);
@@ -187,7 +193,9 @@ test("street and park bench feet sit on the terrain under the supports", () => {
 test("each cockpit wheel reaches 2.5 turns per side while tire lock stays unchanged", () => {
   for (const [car, roadLock] of [
     ["porsche", 0.59],
-    ["amg", 0.52],
+    ["bmw-e30", 0.55],
+    ["toyota-fortuner", 0.56],
+    ["ferrari-laferrari", 0.55],
   ]) {
     const d = new Drive();
     const hold = (turn) => {
@@ -227,4 +235,28 @@ test("surface grip limits fast cornering and a released handbrake restores grip"
   for (let i = 0; i < 98; i++)
     drifting.step({ ...held, turn: 0 }, "porsche", 1 / 120);
   assert.ok(drifting.tireSlip < 0.08);
+});
+
+test("signal lenses show amber before the matching traffic phase closes", () => {
+  assert.equal(signalPhase(5.9, true), 2);
+  assert.equal(signalPhase(6.5, true), 1);
+  assert.equal(signalPhase(7.1, false), 0);
+  assert.equal(signalPhase(7.1, true), 0);
+  assert.equal(signalPhase(8.1, false), 2);
+});
+
+test("city bridge piers stop a vehicle while the roadway under the span stays open", () => {
+  const vehicle = new Drive("city");
+  vehicle.x = 9.6;
+  vehicle.z = corridorBridgeCenter + 2;
+  vehicle.vz = -10;
+  for (let i = 0; i < 12; i++) vehicle.step(input, "toyota-fortuner", 1 / 120);
+  assert.ok(vehicle.z > corridorBridgeCenter + 1.8);
+  assert.ok(vehicle.impact > 0.2);
+  const lane = new Drive("city");
+  lane.x = 1;
+  lane.z = corridorBridgeCenter + 2;
+  lane.vz = -18;
+  for (let i = 0; i < 25; i++) lane.step(input, "ferrari-laferrari", 1 / 120);
+  assert.ok(lane.z < corridorBridgeCenter);
 });

@@ -115,7 +115,10 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     state.stable = fps > 58 ? state.stable + 1 : 0;
     const next = Math.min(
       max,
-      Math.max(0.65, dpr + (fps < 56 ? -0.1 : state.stable >= 3 ? 0.05 : 0)),
+      Math.max(
+        quality === "high" ? 0.65 : 0.52,
+        dpr + (fps < 50 ? -0.085 : state.stable >= 3 ? 0.05 : 0),
+      ),
     );
     if (Math.abs(next - dpr) > 0.01) {
       state.pending = next;

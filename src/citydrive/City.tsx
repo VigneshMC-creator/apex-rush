@@ -1,10 +1,11 @@
+import { useFrame } from "@react-three/fiber";
 import { Landscape } from "./Landscape";
 import { useMemo, useLayoutEffect, useRef } from "react";
 import { TollywoodAssets } from "./TollywoodAssets";
 import { District } from "./District";
 
 import * as T from "three";
-import { elevation, slope, buildings, benchParts } from "./physics";
+import { elevation, slope, buildings, benchParts, type Drive } from "./physics";
 import { asphaltTexture, facade, SignLabel } from "./Scenery";
 import { useSurfaceMaps } from "./SurfaceMaps";
 import { useRoadOcclusion } from "./useRoadOcclusion";
@@ -66,10 +67,26 @@ function Lookout() {
 export function City({
   map = "city",
   night = false,
+  sim,
 }: {
   map?: "city" | "highway" | "country";
   night?: boolean;
+  sim: { current: Drive };
 }) {
+  const lamp = useRef<T.PointLight>(null);
+  useFrame(() => {
+    if (!lamp.current) return;
+    const { x, z } = sim.current;
+    const laneX = Math.sign(x || 1) * (map === "city" ? 9.5 : 6);
+    const nearestZ = Math.round((z - 24) / 48) * 48 + 24;
+    const dist = Math.hypot(x - laneX, z - nearestZ);
+    lamp.current.position.set(
+      laneX,
+      5.7 + (map === "city" ? elevation(nearestZ) : 0),
+      nearestZ,
+    );
+    lamp.current.intensity = 77 * (1 - T.MathUtils.smoothstep(dist, 8, 23));
+  });
   const occlusion = useRoadOcclusion(map === "city");
   const roadMaps = useSurfaceMaps(
     "road",
@@ -146,8 +163,8 @@ export function City({
         j * 2,
       );
       const tint =
-        1.12 + 0.09 * Math.sin(z * 0.052) + 0.038 * Math.cos(z * 0.171);
-      wear.set([tint, tint, tint], j * 3);
+        4.25 + 0.32 * Math.sin(z * 0.052) + 0.15 * Math.cos(z * 0.171);
+      wear.set([tint * 0.94, tint, tint * 1.1], j * 3);
     }
     g.setAttribute("uv1", new T.BufferAttribute(occlusionUV, 2));
     g.setAttribute("color", new T.BufferAttribute(wear, 3));
@@ -168,12 +185,12 @@ export function City({
             map={roadMaps?.color ?? asphalt}
             roughness={0.88}
             aoMap={occlusion}
-            aoMapIntensity={1.15}
+            aoMapIntensity={0.91}
             normalMap={roadMaps?.normal}
             normalScale={[0.42, 0.42]}
             bumpMap={roadMaps ? null : asphalt}
             bumpScale={0.005}
-            vertexColors
+            vertexColors={!!roadMaps}
           />
         </mesh>
       )}
@@ -262,22 +279,7 @@ export function City({
           emissiveIntensity={night ? 6 : 0}
         />
       </instancedMesh>
-      {night &&
-        [-1, 1].flatMap((side) =>
-          [-72, -24, 24, 72].map((z) => (
-            <pointLight
-              key={side + ":" + z}
-              position={[
-                side * (map === "city" ? 9.5 : 6),
-                5.7 + (map === "city" ? elevation(z) : 0),
-                z,
-              ]}
-              intensity={65}
-              distance={19}
-              color="#ffe4bd"
-            />
-          )),
-        )}
+      {night && <pointLight ref={lamp} distance={23} color="#ffe4bd" />}
     </>
   );
 }
