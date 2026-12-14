@@ -1,10 +1,15 @@
 import { Landscape } from "./Landscape";
 import { useMemo, useLayoutEffect, useRef } from "react";
+import { TollywoodAssets } from "./TollywoodAssets";
 import { District } from "./District";
 
 import * as T from "three";
 import { elevation, slope, buildings, benchParts } from "./physics";
 import { asphaltTexture, facade, SignLabel } from "./Scenery";
+import { useSurfaceMaps } from "./SurfaceMaps";
+import { useRoadOcclusion } from "./useRoadOcclusion";
+import { roadOcclusionArea } from "./LookoutCorridor";
+import { RouteDetails } from "./RouteDetails";
 import { tollywoodLookout } from "./Navigation";
 const lookoutBench = benchParts(0, -196.4, 2.4);
 function Lookout() {
@@ -65,11 +70,13 @@ export function City({
   map?: "city" | "highway" | "country";
   night?: boolean;
 }) {
-  const asphalt = useMemo(() => {
-      const t = asphaltTexture();
-
-      return t;
-    }, []),
+  const occlusion = useRoadOcclusion(map === "city");
+  const roadMaps = useSurfaceMaps(
+    "road",
+    map === "city" ? 250 : map === "highway" ? 7.5 : 3.75,
+    map === "city" ? 210 : 166.7,
+  );
+  const asphalt = useMemo(() => asphaltTexture(), []),
     wall = useMemo(() => facade(), []),
     lights = useMemo(() => facade(true), []);
   useLayoutEffect(
@@ -127,11 +134,23 @@ export function City({
   }, [map]);
   const roads = useMemo(() => {
     const g = new T.PlaneGeometry(600, 504, 1, 504);
-    for (let j = 0; j < g.attributes.position.count; j++)
-      g.attributes.position.setZ(
-        j,
-        elevation(48 - g.attributes.position.getY(j)),
+    const vertices = g.attributes.position;
+    const wear = new Float32Array(vertices.count * 3);
+    const occlusionUV = new Float32Array(vertices.count * 2);
+    const { minX, maxX, minZ, maxZ } = roadOcclusionArea;
+    for (let j = 0; j < vertices.count; j++) {
+      const z = 48 - vertices.getY(j);
+      vertices.setZ(j, elevation(z));
+      occlusionUV.set(
+        [(vertices.getX(j) - minX) / (maxX - minX), (maxZ - z) / (maxZ - minZ)],
+        j * 2,
       );
+      const tint =
+        1.12 + 0.09 * Math.sin(z * 0.052) + 0.038 * Math.cos(z * 0.171);
+      wear.set([tint, tint, tint], j * 3);
+    }
+    g.setAttribute("uv1", new T.BufferAttribute(occlusionUV, 2));
+    g.setAttribute("color", new T.BufferAttribute(wear, 3));
     g.computeVertexNormals();
     return g;
   }, []);
@@ -146,10 +165,15 @@ export function City({
           receiveShadow
         >
           <meshStandardMaterial
-            map={asphalt}
-            roughness={0.84}
-            bumpMap={asphalt}
+            map={roadMaps?.color ?? asphalt}
+            roughness={0.88}
+            aoMap={occlusion}
+            aoMapIntensity={1.15}
+            normalMap={roadMaps?.normal}
+            normalScale={[0.42, 0.42]}
+            bumpMap={roadMaps ? null : asphalt}
             bumpScale={0.005}
+            vertexColors
           />
         </mesh>
       )}
@@ -157,6 +181,8 @@ export function City({
         <>
           <District wall={wall} lights={lights} night={night} />
           <Lookout />
+          <RouteDetails dusk={night} />
+          <TollywoodAssets />
         </>
       )}
       {map === "city" &&
@@ -196,9 +222,11 @@ export function City({
           >
             <planeGeometry args={[map === "highway" ? 18 : 9, 400]} />
             <meshStandardMaterial
-              map={asphalt}
-              roughness={0.84}
-              bumpMap={asphalt}
+              map={roadMaps?.color ?? asphalt}
+              roughness={0.88}
+              normalMap={roadMaps?.normal}
+              normalScale={[0.42, 0.42]}
+              bumpMap={roadMaps ? null : asphalt}
               bumpScale={0.005}
             />
           </mesh>

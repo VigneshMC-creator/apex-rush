@@ -12,6 +12,8 @@ import {
   sidewalkStrips,
   benchParts,
 } from "./physics";
+import { useSurfaceMaps } from "./SurfaceMaps";
+import { modelBuildingBlocks } from "./TollywoodAssets";
 import { concreteTexture } from "./Scenery";
 
 // Batch the static street geometry by material while retaining per-instance colors.
@@ -29,6 +31,7 @@ export function District({
     glass = useRef<T.InstancedMesh>(null),
     paving = useRef<T.InstancedMesh>(null);
   const concrete = useMemo(concreteTexture, []);
+  const pavementMaps = useSurfaceMaps("concrete", 17, 1.7);
   useEffect(() => () => concrete.dispose(), [concrete]);
   useLayoutEffect(() => {
     const o = new T.Object3D(),
@@ -135,6 +138,7 @@ export function District({
       }
       if (isPark(buildings[i])) return;
       box(x, -1.35, z, w, 3, w, "#665e54");
+      if (modelBuildingBlocks.has(buildings[i])) return;
       box(
         x,
         0.16 + h / 2,
@@ -255,7 +259,12 @@ export function District({
         receiveShadow
       >
         <boxGeometry />
-        <meshStandardMaterial map={concrete} roughness={0.89} />
+        <meshStandardMaterial
+          map={pavementMaps?.color ?? concrete}
+          normalMap={pavementMaps?.normal}
+          normalScale={[0.3, 0.3]}
+          roughness={0.92}
+        />
       </instancedMesh>
       <instancedMesh ref={glass} args={[undefined, undefined, 980]}>
         <boxGeometry />

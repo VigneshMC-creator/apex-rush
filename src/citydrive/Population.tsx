@@ -1,9 +1,14 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import { elevation, buildings, green, type Drive } from "./physics";
 
 export function Junctions({ sim }: { sim: { current: Drive } }) {
+  const stripe = useMemo(
+    () => new T.PlaneGeometry(0.68, 2.5).rotateX(-Math.PI / 2),
+    [],
+  );
+  useEffect(() => () => stripe.dispose(), [stripe]);
   const zebra = useRef<T.InstancedMesh>(null),
     posts = useRef<T.InstancedMesh>(null),
     lamps = useRef<T.InstancedMesh>(null);
@@ -52,8 +57,7 @@ export function Junctions({ sim }: { sim: { current: Drive } }) {
   });
   return (
     <>
-      <instancedMesh ref={zebra} args={[undefined, undefined, 4004]}>
-        <boxGeometry args={[0.68, 0.014, 2.5]} />
+      <instancedMesh ref={zebra} args={[stripe, undefined, 4004]}>
         <meshStandardMaterial color="#e6e3d9" />
       </instancedMesh>
       <instancedMesh ref={posts} args={[undefined, undefined, 572]}>
@@ -72,6 +76,7 @@ export function Junctions({ sim }: { sim: { current: Drive } }) {
 // The far representation only needs a silhouette and a head.
 export function Crowd({ sim }: { sim: { current: Drive } }) {
   const batch = useRef<T.InstancedMesh>(null);
+  const lastPose = useRef(-1);
   const o = useMemo(() => new T.Object3D(), []);
   const colors = useMemo(
     () =>
@@ -105,6 +110,9 @@ export function Crowd({ sim }: { sim: { current: Drive } }) {
   useFrame(({ camera }) => {
     const m = batch.current!,
       t = sim.current.renderTime;
+    const sample = Math.floor(t * 30);
+    if (lastPose.current === sample) return;
+    lastPose.current = sample;
     let n = 0;
     function part(
       x: number,
@@ -145,7 +153,7 @@ export function Crowd({ sim }: { sim: { current: Drive } }) {
       }
       if (child) x += 0.68;
       const dist = (x - camera.position.x) ** 2 + (z - camera.position.z) ** 2;
-      if (dist > 215 ** 2) continue;
+      if (dist > 160 ** 2) continue;
       const stride = walking
         ? Math.sin(t * (child ? 7 : 5.6) + i) * Math.abs(Math.cos(a))
         : 0;
@@ -175,7 +183,7 @@ export function Crowd({ sim }: { sim: { current: Drive } }) {
           r,
         );
       }
-      if (dist > 78 ** 2) {
+      if (dist > 61 ** 2) {
         piece(0, 0.74, 0, 0.249, 0.77, 0.2, coat);
         piece(0, 1.59, 0, 0.15, 0.19, 0.15, skin);
         continue;

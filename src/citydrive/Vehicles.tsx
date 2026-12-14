@@ -13,6 +13,7 @@ import {
   type RoadMap,
 } from "./physics";
 import type { Controls } from "./DriveScene";
+import { OptionalAsset } from "./OptionalAsset";
 import { radiatorTexture } from "./Scenery";
 import {
   partitionFaces,
@@ -70,29 +71,126 @@ function useShadow() {
   useEffect(() => () => map.dispose(), [map]);
   return map;
 }
-export function Traffic(props: {
+const trafficVariants = {
+  "bmw-e30": [9, 20],
+  "toyota-fortuner": [11, 21],
+} as const;
+type TrafficVariantId = keyof typeof trafficVariants;
+const variantRanges: Record<TrafficVariantId, number> = {
+  "bmw-e30": 70,
+  "toyota-fortuner": 35,
+};
+type TrafficProps = {
   map: RoadMap;
   sim: { current: Drive };
   night: boolean;
-}) {
+};
+
+export function Traffic(props: TrafficProps) {
+  const ready = useRef(new Map<number, number>()).current;
   return (
     <>
-      <TrafficBand {...props} near />
-      <TrafficBand {...props} near={false} />
+      <TrafficBand {...props} near replacements={ready} />
+      <TrafficBand {...props} near={false} replacements={ready} />
+      {props.map === "city" &&
+        (Object.keys(trafficVariants) as TrafficVariantId[]).map((variant) => (
+          <OptionalAsset key={variant}>
+            <TrafficVariant id={variant} sim={props.sim} replacements={ready} />
+          </OptionalAsset>
+        ))}
     </>
   );
 }
+
+function TrafficVariant({
+  id,
+  sim,
+  replacements,
+}: {
+  id: TrafficVariantId;
+  sim: TrafficProps["sim"];
+  replacements: Map<number, number>;
+}) {
+  const { scene } = useGLTF(`./traffic-variants/${id}.glb`);
+  const ids = trafficVariants[id];
+  const meshes = useMemo(() => {
+    scene.updateMatrixWorld(true);
+    const parts: { mesh: T.Mesh; local: T.Matrix4 }[] = [];
+    scene.traverse((object) => {
+      if (!(object instanceof T.Mesh)) return;
+      if (!object.geometry.hasAttribute("normal")) {
+        object.geometry.computeVertexNormals();
+        if (object.material instanceof T.MeshStandardMaterial) {
+          object.material.flatShading = false;
+          object.material.needsUpdate = true;
+        }
+      }
+      parts.push({ mesh: object, local: object.matrixWorld.clone() });
+    });
+    return parts;
+  }, [scene]);
+  const batches = useRef<T.InstancedMesh[]>([]);
+  const transform = useMemo(() => new T.Object3D(), []);
+  const instance = useMemo(() => new T.Matrix4(), []);
+  const pose = useMemo(() => ({ x: 0, z: 0, yaw: 0, vx: 0, vz: 0 }), []);
+  useLayoutEffect(() => {
+    for (const index of ids) replacements.set(index, variantRanges[id]);
+    for (const batch of batches.current) {
+      batch.count = 0;
+      batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    }
+    return () => {
+      for (const index of ids) replacements.delete(index);
+    };
+  }, [id, ids, replacements]);
+  useFrame(({ camera }) => {
+    let count = 0;
+    for (const index of ids) {
+      trafficPose("city", index, sim.current.renderTime, pose);
+      const distance =
+        (camera.position.x - pose.x) ** 2 + (camera.position.z - pose.z) ** 2;
+      if (distance > variantRanges[id] ** 2) continue;
+      transform.position.set(pose.x, elevation(pose.z), pose.z);
+      transform.rotation.set(
+        0,
+        pose.yaw - Math.PI / 2,
+        Math.atan(Math.cos(pose.yaw) * slope(pose.z)),
+        "YXZ",
+      );
+      transform.updateMatrix();
+      for (const [i, batch] of batches.current.entries()) {
+        instance.multiplyMatrices(transform.matrix, meshes[i].local);
+        batch.setMatrixAt(count, instance);
+      }
+      count++;
+    }
+    for (const batch of batches.current) {
+      batch.count = count;
+      if (count) {
+        batch.instanceMatrix.needsUpdate = true;
+        batch.computeBoundingSphere();
+      }
+    }
+  });
+  return meshes.map(({ mesh }, index) => (
+    <instancedMesh
+      key={mesh.uuid}
+      ref={(batch) => {
+        if (batch) batches.current[index] = batch;
+      }}
+      args={[mesh.geometry, mesh.material, ids.length]}
+      dispose={null}
+    />
+  ));
+}
+
 function TrafficBand({
   map,
   sim,
   night,
   near,
-}: {
-  map: RoadMap;
-  sim: { current: Drive };
-  night: boolean;
-  near: boolean;
-}) {
+  replacements,
+}: TrafficProps & { near: boolean; replacements: Map<number, number> }) {
   const { scene } = useGLTF(near ? "./near.glb" : "./traffic.glb");
   const shadow = useShadow(),
     shade = useRef<T.InstancedMesh>(null);
@@ -161,7 +259,8 @@ function TrafficBand({
       rotatedPivot,
       originalPivot,
     } = temp;
-    let count = 0;
+    let count = 0,
+      shadowCount = 0;
     for (let i = 0; i < (map === "city" ? vehicles : 6); i++) {
       trafficPose(map, i, sim.current.renderTime, p);
       const d = (camera.position.x - p.x) ** 2 + (camera.position.z - p.z) ** 2;
@@ -175,7 +274,10 @@ function TrafficBand({
       o.scale.set(1, 1, 1);
       o.position.y += 0.041;
       o.updateMatrix();
-      shade.current!.setMatrixAt(count, o.matrix);
+      shade.current!.setMatrixAt(shadowCount++, o.matrix);
+      const replacementRange = replacements.get(i);
+      if (replacementRange !== undefined && d <= replacementRange ** 2)
+        continue;
       o.position.y -= 0.041;
       o.scale.set(0.91, 1, 0.97);
       o.updateMatrix();
@@ -208,7 +310,7 @@ function TrafficBand({
       }
       count++;
     }
-    shade.current!.count = count;
+    shade.current!.count = shadowCount;
     shade.current!.instanceMatrix.needsUpdate = true;
     for (const m of batches.current) {
       m.count = count;
@@ -339,7 +441,7 @@ export function Exterior({
       owned.add(m);
       if (name === "body_main") {
         paints.add(m);
-        m.roughness = 0.19;
+        m.roughness = 0.175;
         m.metalness = 0.44;
       }
       if (name === "windows") {
@@ -352,7 +454,7 @@ export function Exterior({
       if (name === "windows" || name === "body_main") {
         reflective.push(m);
         m.envMap = null;
-        m.envMapIntensity = name === "windows" ? 1.05 : 0.9;
+        m.envMapIntensity = name === "windows" ? 1.05 : 0.98;
       }
     });
     if (signalMesh) {

@@ -295,7 +295,7 @@ export function DrivingSky({ sunset }: { sunset: boolean }) {
             float dist = distance(d, sun);
             vec3 col = evening
               ? mix(vec3(.89, .40, .19), vec3(.085, .105, .24), smoothstep(.07, .57, y))
-              : mix(vec3(.62, .74, .81), vec3(.13, .36, .65), smoothstep(0.0, .92, y));
+              : mix(vec3(.64, .69, .71), vec3(.27, .40, .53), smoothstep(0.0, .92, y));
             vec2 uv = d.xz / (y + .38) * .037 + vec2(.19, .54);
             float cloud = texture2D(noiseMap, uv).r * .57
               + texture2D(noiseMap, uv * 2.71 + .17).r * .27

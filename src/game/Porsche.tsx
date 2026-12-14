@@ -238,6 +238,7 @@ function prepare(file: { scene: T.Group }) {
     ctx,
     screen,
     frame: 0,
+    nextMirror: 0,
     next: 0,
     signal: false,
     dispose: () => owned.forEach((x) => x.dispose()),
@@ -413,16 +414,24 @@ export function Porsche({
       }
       car.screen.needsUpdate = true;
     }
+    const fps = c.renderFps ?? 60;
     const stride =
-      c.quality === "high" && gl.getPixelRatio() >= 1
-        ? 1
-        : c.quality === "low"
-          ? 3
-          : 2;
-    const tick = car.frame++,
-      m = car.mirrors[Math.floor(tick / stride) % 3];
-    if (!m || tick % stride) return;
-    const { cam, side, target } = m;
+      fps < 38
+        ? 6
+        : fps < 52
+          ? 4
+          : c.quality === "high" && gl.getPixelRatio() >= 1
+            ? 2
+            : 3;
+    const tick = car.frame++;
+    if (tick % stride || !car.mirrors.length) return;
+    const { cam, side, target } =
+      car.mirrors[car.nextMirror++ % car.mirrors.length];
+    const far = fps < 48 ? 96 : 156;
+    if (cam.far !== far) {
+      cam.far = far;
+      cam.updateProjectionMatrix();
+    }
     cam.position.set(-2, side ? 0.78 : 0.98, side * 0.91);
     if (side < 0) {
       cam.position.sub(car.hinge.position);

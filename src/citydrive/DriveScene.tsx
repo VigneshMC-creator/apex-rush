@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Exterior, outside, type View } from "./Vehicles";
+import { cityDetailLayer } from "./LookoutCorridor";
 import { DrivingSky } from "./Scenery";
 import { useEffect, useRef, memo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -35,6 +36,7 @@ export type Controls = {
   temp: number;
   music: boolean;
   quality: string;
+  renderFps?: number;
   car: Car;
   mode: View;
   paint?: string;
@@ -160,6 +162,9 @@ function DriveSceneImpl({
     const c = controls.current,
       s = sim.current,
       k = c.keys;
+    if (c.quality === "low" && c.renderFps !== undefined && c.renderFps < 43)
+      camera.layers.disable(cityDetailLayer);
+    else camera.layers.enable(cityDetailLayer);
     if (c.mode !== view.current) {
       view.current = c.mode;
       head.current.x = head.current.y = look.current.x = look.current.y = 0;
@@ -305,13 +310,13 @@ function DriveSceneImpl({
                 : 0) +
           look.current.x;
         const radius =
-          (c.mode === "chase" ? 6.6 : 5.25) *
+          (c.mode === "chase" ? 5.25 : 5.25) *
           Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
             radius *
-              (c.mode === "chase" ? 0.31 : c.mode === "side" ? 0.12 : 0.19) +
+              (c.mode === "chase" ? 0.245 : c.mode === "side" ? 0.12 : 0.19) +
             look.current.y * 3,
           g.position.z + radius * Math.cos(theta),
         );
@@ -319,7 +324,11 @@ function DriveSceneImpl({
           camera.position.y,
           groundHeight(map, camera.position.x, camera.position.z) + 0.62,
         );
-        camera.lookAt(g.position.x, g.position.y + 0.02, g.position.z);
+        camera.lookAt(
+          g.position.x,
+          g.position.y + (c.mode === "chase" ? 0.2 : 0.02),
+          g.position.z,
+        );
       }
     }
     if (camera instanceof T.PerspectiveCamera) {
@@ -375,23 +384,23 @@ function DriveSceneImpl({
             ? "#101b30"
             : time === "evening"
               ? "#c79b79"
-              : "#b5c9d5",
+              : "#b4bec3",
           78,
           415,
         ]}
       />
       <hemisphereLight
         args={[
-          time === "evening" ? "#c7d6ff" : "#e1efff",
-          time === "evening" ? "#886177" : "#86818b",
+          time === "evening" ? "#c7d6ff" : "#eef2f3",
+          time === "evening" ? "#886177" : "#8b847a",
           time === "night" ? 0.55 : 1.02,
         ]}
       />
       <directionalLight
         ref={sun}
         position={[30, 55, -25]}
-        intensity={time === "night" ? 0.16 : time === "evening" ? 1.55 : 1.9}
-        color={time === "evening" ? "#ffb475" : "#ffffff"}
+        intensity={time === "night" ? 0.16 : time === "evening" ? 1.55 : 1.8}
+        color={time === "evening" ? "#ffb475" : "#f7f2e8"}
         castShadow
         shadow-mapSize={[1024, 1024]}
         shadow-camera-left={-40}
