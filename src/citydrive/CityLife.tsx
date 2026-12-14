@@ -16,7 +16,7 @@ export function CityLife({
   night: boolean;
   sim: { current: Drive };
 }) {
-  const birds = useRef<T.Group[]>([]);
+  const birds = useRef<(T.Group | null)[]>([]);
 
   const hills = useMemo(
     () =>
@@ -31,6 +31,7 @@ export function CityLife({
     [],
   );
   useFrame(({ clock }) => {
+    if (night) return;
     const t = clock.elapsedTime;
     for (let i = 0; i < birds.current.length; i++) {
       const g = birds.current[i];
@@ -109,7 +110,7 @@ export function CityLife({
           <group
             key={i}
             ref={(g) => {
-              if (g) birds.current[i] = g;
+              birds.current[i] = g;
             }}
           >
             {[-1, 1].map((s) => (

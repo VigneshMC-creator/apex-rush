@@ -417,7 +417,7 @@ function DriveSceneImpl({
         />
       </Environment>
       <City map={map} night={time !== "day"} />
-      <CityLife key={map + time} sim={sim} map={map} night={time !== "day"} />
+      <CityLife key={map} sim={sim} map={map} night={time !== "day"} />
       <FrameBudget controls={controls} />
       <TireEffects sim={sim} controls={controls} />
       <group ref={rig}>
