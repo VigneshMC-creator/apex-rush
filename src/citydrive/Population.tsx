@@ -1,12 +1,25 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
-import { elevation, buildings, green, type Drive } from "./physics";
+import { elevation, buildings, signalPhase, type Drive } from "./physics";
 
 export function Junctions({ sim }: { sim: { current: Drive } }) {
+  const stripe = useMemo(
+    () => new T.PlaneGeometry(0.68, 2.5).rotateX(-Math.PI / 2),
+    [],
+  );
+  useEffect(() => () => stripe.dispose(), [stripe]);
   const zebra = useRef<T.InstancedMesh>(null),
     posts = useRef<T.InstancedMesh>(null),
+    housings = useRef<T.InstancedMesh>(null),
     lamps = useRef<T.InstancedMesh>(null);
+  const colors = useMemo(
+    () => ({
+      active: ["#fa243b", "#ffb349", "#1be387"].map((v) => new T.Color(v)),
+      inactive: ["#441e25", "#3e3020", "#1d392c"].map((v) => new T.Color(v)),
+    }),
+    [],
+  );
   useLayoutEffect(() => {
     const o = new T.Object3D();
     for (let i = 0; i < 572; i++) {
@@ -15,53 +28,68 @@ export function Junctions({ sim }: { sim: { current: Drive } }) {
         s = Math.sin(a),
         x = ((Math.floor(i / 4) % 13) - 6) * 48,
         z = (Math.floor(i / 52) - 4) * 48;
+      const grade = elevation(z);
       o.rotation.y = a;
       for (let j = 0; j < 7; j++) {
         const u = (j - 3) * 1.35;
-        o.position.set(
-          x + c * u + 7 * s,
-          0.036 + elevation(z),
-          z - s * u + 7 * c,
-        );
+        o.position.set(x + c * u + 7 * s, 0.036 + grade, z - s * u + 7 * c);
         o.updateMatrix();
         zebra.current!.setMatrixAt(i * 7 + j, o.matrix);
       }
-      o.position.set(x + c * 6 + 8 * s, 1.65 + elevation(z), z - s * 6 + 8 * c);
+      const px = x + c * 6 + 8 * s;
+      const pz = z - s * 6 + 8 * c;
+      o.position.set(px, 1.55 + grade, pz);
       o.updateMatrix();
       posts.current!.setMatrixAt(i, o.matrix);
-      o.position.y = 3.4 + elevation(z);
+      o.position.y = 3.47 + grade;
       o.updateMatrix();
-      lamps.current!.setMatrixAt(i, o.matrix);
+      housings.current!.setMatrixAt(i, o.matrix);
+      for (let lamp = 0; lamp < 3; lamp++) {
+        o.position.set(
+          px + s * 0.117,
+          3.74 + grade - lamp * 0.26,
+          pz + c * 0.117,
+        );
+        o.updateMatrix();
+        lamps.current!.setMatrixAt(i * 3 + lamp, o.matrix);
+      }
     }
-    for (const r of [zebra, posts, lamps]) {
+    for (const r of [zebra, posts, housings, lamps]) {
       r.current!.instanceMatrix.needsUpdate = true;
       r.current!.computeBoundingSphere();
     }
   }, []);
-  const last = useRef(-1);
+  const prior = useRef(-1);
   useFrame(() => {
-    const t = sim.current.renderTime,
-      phase = green(t, true) ? 1 : green(t, false) ? 2 : 0;
-    if (last.current === phase) return;
-    last.current = phase;
-    const red = new T.Color("#ff2538"),
-      go = new T.Color("#20ffc0");
-    for (let i = 0; i < 572; i++)
-      lamps.current!.setColorAt(i, green(t, i % 2 === 1) ? go : red);
+    const t = sim.current.renderTime;
+    const phases = [signalPhase(t, false), signalPhase(t, true)];
+    const code = phases[0] * 3 + phases[1];
+    if (prior.current === code) return;
+    prior.current = code;
+    for (let i = 0; i < 572; i++) {
+      for (let lamp = 0; lamp < 3; lamp++) {
+        const palette =
+          lamp === phases[i % 2] ? colors.active : colors.inactive;
+        lamps.current!.setColorAt(i * 3 + lamp, palette[lamp]);
+      }
+    }
     lamps.current!.instanceColor!.needsUpdate = true;
   });
   return (
     <>
-      <instancedMesh ref={zebra} args={[undefined, undefined, 4004]}>
-        <boxGeometry args={[0.68, 0.014, 2.5]} />
-        <meshStandardMaterial color="#e6e3d9" />
+      <instancedMesh ref={zebra} args={[stripe, undefined, 4004]}>
+        <meshStandardMaterial color="#f3f1e8" />
       </instancedMesh>
       <instancedMesh ref={posts} args={[undefined, undefined, 572]}>
-        <boxGeometry args={[0.13, 3.3, 0.13]} />
-        <meshStandardMaterial color="#34414a" />
+        <boxGeometry args={[0.12, 3.1, 0.12]} />
+        <meshStandardMaterial color="#4e585c" roughness={0.68} />
       </instancedMesh>
-      <instancedMesh ref={lamps} args={[undefined, undefined, 572]}>
-        <boxGeometry args={[0.34, 0.44, 0.18]} />
+      <instancedMesh ref={housings} args={[undefined, undefined, 572]}>
+        <boxGeometry args={[0.31, 0.87, 0.23]} />
+        <meshStandardMaterial color="#222729" roughness={0.76} />
+      </instancedMesh>
+      <instancedMesh ref={lamps} args={[undefined, undefined, 1716]}>
+        <circleGeometry args={[0.096, 12]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
     </>
@@ -72,6 +100,7 @@ export function Junctions({ sim }: { sim: { current: Drive } }) {
 // The far representation only needs a silhouette and a head.
 export function Crowd({ sim }: { sim: { current: Drive } }) {
   const batch = useRef<T.InstancedMesh>(null);
+  const lastPose = useRef(-1);
   const o = useMemo(() => new T.Object3D(), []);
   const colors = useMemo(
     () =>
@@ -105,6 +134,9 @@ export function Crowd({ sim }: { sim: { current: Drive } }) {
   useFrame(({ camera }) => {
     const m = batch.current!,
       t = sim.current.renderTime;
+    const sample = Math.floor(t * 30);
+    if (lastPose.current === sample) return;
+    lastPose.current = sample;
     let n = 0;
     function part(
       x: number,
@@ -145,7 +177,7 @@ export function Crowd({ sim }: { sim: { current: Drive } }) {
       }
       if (child) x += 0.68;
       const dist = (x - camera.position.x) ** 2 + (z - camera.position.z) ** 2;
-      if (dist > 215 ** 2) continue;
+      if (dist > 160 ** 2) continue;
       const stride = walking
         ? Math.sin(t * (child ? 7 : 5.6) + i) * Math.abs(Math.cos(a))
         : 0;
@@ -175,7 +207,7 @@ export function Crowd({ sim }: { sim: { current: Drive } }) {
           r,
         );
       }
-      if (dist > 78 ** 2) {
+      if (dist > 61 ** 2) {
         piece(0, 0.74, 0, 0.249, 0.77, 0.2, coat);
         piece(0, 1.59, 0, 0.15, 0.19, 0.15, skin);
         continue;

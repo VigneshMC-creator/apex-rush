@@ -193,7 +193,7 @@ try {
   await key.press("l");
   await shot("night");
   await menu();
-  await select("Vehicle", "amg");
+  await select("Vehicle", "bmw-e30");
   await page.waitForTimeout(1100);
   await select("Map", "country");
   await select("Vehicle", "porsche");

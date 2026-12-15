@@ -1,0 +1,172 @@
+import { useGLTF } from "@react-three/drei";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import * as T from "three";
+import { OptionalAsset } from "./OptionalAsset";
+import { buildings, elevation, groundHeight } from "./physics";
+import { lookoutParkTrees, modelBuildingsOnRoute } from "./LookoutCorridor";
+
+export const modelBuildingBlocks = new Set(
+  buildings.filter((block) =>
+    modelBuildingsOnRoute.some(({ x, z }) => x === block.x && z === block.z),
+  ),
+);
+
+type Placement = {
+  x: number;
+  y: number;
+  z: number;
+  height: number;
+  width?: number;
+  yaw?: number;
+};
+
+function ModelInstances({
+  id,
+  placements,
+  castShadow,
+}: {
+  id: string;
+  placements: Placement[];
+  castShadow?: boolean;
+}) {
+  const { scene } = useGLTF(`./tollywood/${id}.glb`);
+  const models = useMemo(() => {
+    scene.updateMatrixWorld(true);
+    const bounds = new T.Box3().setFromObject(scene);
+    const center = bounds.getCenter(new T.Vector3());
+    const size = bounds.getSize(new T.Vector3());
+    const base = new T.Matrix4().makeTranslation(
+      -center.x,
+      -bounds.min.y,
+      -center.z,
+    );
+    const parts: { mesh: T.Mesh; local: T.Matrix4 }[] = [];
+    scene.traverse((mesh) => {
+      if (mesh instanceof T.Mesh)
+        parts.push({ mesh, local: base.clone().multiply(mesh.matrixWorld) });
+    });
+    return { parts, size };
+  }, [scene]);
+  const batches = useRef<T.InstancedMesh[]>([]);
+  useLayoutEffect(() => {
+    const transform = new T.Object3D();
+    const instance = new T.Matrix4();
+    const { size } = models;
+    models.parts.forEach(({ local }, index) => {
+      const batch = batches.current[index];
+      for (const [i, at] of placements.entries()) {
+        const scale = at.height / size.y;
+        transform.position.set(at.x, at.y, at.z);
+        transform.rotation.y = at.yaw ?? 0;
+        transform.scale.set(
+          at.width === undefined ? scale : at.width / size.x,
+          scale,
+          at.width === undefined ? scale : at.width / size.z,
+        );
+        transform.updateMatrix();
+        batch.setMatrixAt(
+          i,
+          instance.multiplyMatrices(transform.matrix, local),
+        );
+      }
+      batch.instanceMatrix.needsUpdate = true;
+      batch.computeBoundingSphere();
+    });
+  }, [models, placements]);
+  return models.parts.map(({ mesh }, i) => (
+    <instancedMesh
+      key={mesh.uuid}
+      ref={(batch) => {
+        if (batch) batches.current[i] = batch;
+      }}
+      args={[mesh.geometry, mesh.material, placements.length]}
+      castShadow={castShadow}
+      receiveShadow
+      dispose={null}
+    />
+  ));
+}
+
+const atGround = (
+  x: number,
+  z: number,
+  height: number,
+  yaw = 0,
+): Placement => ({
+  x,
+  y: groundHeight("city", x, z),
+  z,
+  height,
+  yaw,
+});
+const decor = [
+  ...(["park-tree", "park-tree-2"] as const).map((id) => ({
+    id,
+    placements: lookoutParkTrees.flatMap((at) =>
+      at.kind === id ? [atGround(at.x, at.z, at.height, at.yaw)] : [],
+    ),
+  })),
+  {
+    id: "flowers",
+    placements: [
+      atGround(-28.5, -11, 0.44),
+      atGround(-19, -11, 0.44, Math.PI),
+      atGround(-27.7, -36, 0.4, 1.2),
+    ],
+  },
+  {
+    id: "street-lamp",
+    placements: [
+      atGround(-10, -66, 5.5, Math.PI / 2),
+      atGround(10, -88, 5.5, -Math.PI / 2),
+      atGround(-10, -112, 5.5, Math.PI / 2),
+      atGround(10, -136, 5.5, -Math.PI / 2),
+    ],
+  },
+  {
+    id: "forest-ground",
+    placements: [
+      { x: -96, y: 0.4, z: -241, height: 9, width: 94 },
+      { x: 65, y: 0.4, z: -252, height: 12, width: 108, yaw: Math.PI },
+    ],
+  },
+  { id: "water-tower", placements: [{ x: 39, y: 0, z: -211, height: 33 }] },
+];
+const structures = modelBuildingsOnRoute.map(({ id, height, x, z }) => {
+  const block = buildings.find((b) => b.x === x && b.z === z)!;
+  const y = elevation(z) + 0.16;
+  return {
+    id,
+    x,
+    y,
+    z,
+    width: block.w,
+    height,
+    placements: [{ x, y, z, width: block.w, height }],
+  };
+});
+
+export function TollywoodAssets() {
+  return (
+    <>
+      {structures.map(({ id, x, y, z, width, height, placements }) => (
+        <OptionalAsset
+          key={id}
+          fallback={
+            <mesh position={[x, y + height / 2, z]} receiveShadow castShadow>
+              <boxGeometry args={[width, height, width]} />
+              <meshStandardMaterial color="#77746a" roughness={0.85} />
+            </mesh>
+          }
+        >
+          <ModelInstances id={id} placements={placements} castShadow />
+        </OptionalAsset>
+      ))}
+      {decor.map(({ id, placements }) => (
+        <OptionalAsset key={id}>
+          <ModelInstances id={id} placements={placements} />
+        </OptionalAsset>
+      ))}
+    </>
+  );
+}

@@ -17,6 +17,8 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
       samples: [] as number[],
       query: null as WebGLQuery | null,
       active: false,
+      nextShadow: 0,
+      shadowScene: "",
     }),
     [],
   );
@@ -27,10 +29,13 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
   );
   useLayoutEffect(() => {
     const prev = gl.info.autoReset;
+    const previousShadowUpdates = gl.shadowMap.autoUpdate;
     gl.info.autoReset = false;
+    gl.shadowMap.autoUpdate = false;
     return () => {
       if (state.query) ctx.deleteQuery(state.query);
       gl.info.autoReset = prev;
+      gl.shadowMap.autoUpdate = previousShadowUpdates;
     };
   }, [gl]);
   useFrame(() => {
@@ -60,7 +65,20 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
       }
     }
   }, -10);
-  useFrame(({ scene, camera }, dt) => {
+  useFrame(({ scene, camera, clock }, dt) => {
+    // Schedule directional shadows on the main pass, after mirror/cube passes.
+    const c = controls.current;
+    const shadowScene = c.map + c.time + c.mode + c.quality;
+    if (
+      gl.shadowMap.enabled &&
+      (state.shadowScene !== shadowScene ||
+        clock.elapsedTime >= state.nextShadow)
+    ) {
+      gl.shadowMap.needsUpdate = true;
+      state.shadowScene = shadowScene;
+      const fps = c.renderFps ?? 60;
+      state.nextShadow = clock.elapsedTime + (fps < 44 ? 0.1 : 0.048);
+    }
     gl.render(scene, camera);
     if (state.active) {
       ctx.endQuery(ext.TIME_ELAPSED_EXT);
@@ -80,6 +98,7 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
       devicePixelRatio,
       quality === "high" ? 1.5 : quality === "medium" ? 1.25 : 1,
     );
+    controls.current.renderFps = fps;
     state.samples.sort((a, b) => a - b);
     Object.assign(window, {
       stats: {
@@ -96,7 +115,10 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     state.stable = fps > 58 ? state.stable + 1 : 0;
     const next = Math.min(
       max,
-      Math.max(0.65, dpr + (fps < 56 ? -0.1 : state.stable >= 3 ? 0.05 : 0)),
+      Math.max(
+        quality === "high" ? 0.65 : 0.52,
+        dpr + (fps < 50 ? -0.085 : state.stable >= 3 ? 0.05 : 0),
+      ),
     );
     if (Math.abs(next - dpr) > 0.01) {
       state.pending = next;

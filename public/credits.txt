@@ -7,3 +7,70 @@ Trademarks belong to their respective owners. No endorsement is implied.
 The packaged GLB omits unused exterior components and their textures. Original interior texture resolutions are preserved.
 Exterior and instanced traffic derivatives use the same credited model, with the door closed, repainted trim, opaque glass and simplified geometry for distant cars.
 The front intake backing is extracted from the original model’s lower bumper housing.
+
+Road and sidewalk PBR scans by Dimitrios Savva / Poly Haven (CC0).
+https://polyhaven.com/a/asphalt_track
+https://polyhaven.com/a/gravel_concrete_04
+The diffuse and OpenGL normal maps were converted to WebP for browser delivery.
+
+BMW E30 (1985), by ROH3D (source asset credits tedpermana). CC BY 4.0.
+https://sketchfab.com/3d-models/low-poly-car-bmw-e30-1985-white-9dea494b447e442fafbddfc7eccbf158
+https://creativecommons.org/licenses/by/4.0/
+Flattened and scaled for instanced traffic. Simplified geometry and reduced texture resolution.
+
+2020 Toyota Fortuner Legender, by David Holiday. CC BY 4.0.
+https://sketchfab.com/3d-models/2020-toyota-fortuner-legender-3d9701bc2610466198f2cea996bd0fdc
+https://creativecommons.org/licenses/by/4.0/
+Flattened and scaled for the playable garage. Packed the mesh and baked material colors into vertex colors.
+
+Tollywood route assets from the supplied background_factory archive
+All entries in this section are CC BY 4.0. https://creativecommons.org/licenses/by/4.0/
+
+Old Concrete Building Pack | Lowpoly, by Frid.blend (https://sketchfab.com/Fridqeir)
+https://sketchfab.com/3d-models/old-concrete-building-pack-lowpoly-4387dbb08a37418e8c07c992a5a9500a
+Adapted as concrete-tower.glb. Selected in-game meshes, resized textures, and adjusted geometry or placement.
+
+background factory, by spicybamer (https://sketchfab.com/smitecraft.swe)
+https://sketchfab.com/3d-models/background-factory-ff12e33d1dc844c8ae03c37259b12e94
+Adapted as factory.glb. Selected in-game meshes, resized textures, and adjusted geometry or placement.
+
+Flowers, by Miguel-Angel (https://sketchfab.com/Miguel-Angel)
+https://sketchfab.com/3d-models/flowers-864fcc702ffb48ea99ccd121101c7399
+Adapted as flowers.glb. Selected in-game meshes, resized textures, and adjusted geometry or placement.
+
+Tree low poly lowpoly, by 00amza (https://sketchfab.com/00amza)
+https://sketchfab.com/3d-models/tree-low-poly-lowpoly-73201f05280d48dcb10ed4ca362d69f8
+Adapted as park-tree.glb. Selected in-game meshes, resized textures, and adjusted geometry or placement.
+
+Road pack (not including the road), by drcrazzie (https://sketchfab.com/drcrazzie)
+https://sketchfab.com/3d-models/road-pack-not-including-the-road-021707f910d04907ab576c856a749628
+Adapted as street-lamp.glb. Selected in-game meshes, resized textures, and adjusted geometry or placement.
+
+Modern luxury villa house building home, by zigurat architecture studio (https://sketchfab.com/ziguratarchitecturestudio)
+https://sketchfab.com/3d-models/modern-luxury-villa-house-building-home-c2070d21f4e749b9806adbbd68b637d7
+Adapted as villa.glb. Selected in-game meshes, resized textures, and adjusted geometry or placement.
+
+Generic Water Tower [Free Asset Pack], by Lex713 (https://sketchfab.com/LunarEclips3)
+https://sketchfab.com/3d-models/generic-water-tower-free-asset-pack-2a3963db4c1a41b2be7efccccdb0e597
+Adapted as water-tower.glb. Selected in-game meshes, resized textures, and adjusted geometry or placement.
+
+The second tree from "Tree low poly lowpoly" by 00amza is included as park-tree-2.glb.
+https://sketchfab.com/3d-models/tree-low-poly-lowpoly-73201f05280d48dcb10ed4ca362d69f8
+CC BY 4.0. Selected the second tree and resized its texture.
+
+Ferrari LaFerrari by vecarz, adapted from the model credited by vecarz to SC.
+https://sketchfab.com/3d-models/ferrari-laferrari-wwwvecarzcom-979f7085012e4d6399f38de3f9c39012
+https://sketchfab.com/3d-models/ferrari-laferrari-f75b682bb0de4a14b3b6c1f52862ca48
+The modified LaFerrari asset, ferrari-laferrari.glb, is distributed for noncommercial use under CC BY-NC-SA 4.0. Meshes were joined and simplified, textures resized, and wheel and lighting controls added in-game.
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+Russian Apartment Building — Night Scene, by uliana. CC BY 4.0.
+https://sketchfab.com/3d-models/russian-apartment-building-night-scene-f7fc406a6fa94b76b709a36914df17ca
+The building and glass were extracted as night-apartment.glb, simplified, resized and fitted to a Tollywood district footprint.
+
+Landscape forest & mountains, by dasy444. CC BY 4.0.
+https://sketchfab.com/3d-models/landscape-forest-mountains-94809d21d7aa4cfe9b658a111b35a42c
+Extracted and optimized the terrain mesh as forest-ground.glb.
+https://creativecommons.org/licenses/by/4.0/
+
+The garage exports preserve the original skins and complete wheel assemblies. The Ferrari garage export is distributed under the same CC BY-NC-SA 4.0 terms above. The BMW and Toyota garage exports retain their CC BY 4.0 terms.

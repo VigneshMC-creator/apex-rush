@@ -779,3 +779,83 @@ body {
 .game:has(aside:not([hidden])) .touch-drive {
   display: none;
 }
+
+.game .speedometer {
+  --speed-sweep: 0deg;
+  display: block;
+  width: 124px;
+  height: 124px;
+  padding: 0;
+  border: 1px solid #9bb3c048;
+  border-radius: 50%;
+  background: #101b29e8;
+  pointer-events: none;
+  box-shadow: 0 4px 18px #0006;
+  isolation: isolate;
+}
+.speedometer .speedometer-arc {
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: conic-gradient(from 225deg,
+    #68d8ff 0deg var(--speed-sweep),
+    #526573 var(--speed-sweep) 270deg,
+    transparent 270deg);
+  mask-image: radial-gradient(transparent 64%, black 66%, black 96%, transparent 98%);
+}
+.speedometer .speedometer-needle {
+  position: absolute;
+  left: calc(50% - 1px);
+  top: 13px;
+  width: 2px;
+  height: calc(50% - 13px);
+  transform-origin: 50% 100%;
+  transform: rotate(calc(var(--speed-sweep) - 135deg));
+  background: linear-gradient(#fe6161 0 45%, transparent 46%);
+}
+.speedometer .speedometer-value {
+  position: absolute;
+  inset: 34% 0 auto;
+  text-align: center;
+  white-space: nowrap;
+}
+.speedometer .speedometer-value strong {
+  color: #f0f7fd;
+  font-size: 32px;
+  line-height: 1;
+}
+.speedometer .speedometer-value small {
+  font-size: 10px;
+  color: #a9c1d2;
+}
+.speedometer .speedometer-state {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  top: 64%;
+  text-align: center;
+  font-size: 10px;
+  color: #83dcff;
+}
+.speedometer .speedometer-scale {
+  position: absolute;
+  display: flex;
+  justify-content: space-between;
+  left: 20%;
+  right: 20%;
+  top: 77%;
+  font-size: 9px;
+  color: #c3d0da;
+}
+@media (pointer: coarse), (max-width: 850px) {
+  .game .speedometer {
+    width: 100px;
+    height: 100px;
+    bottom: max(15px, env(safe-area-inset-bottom));
+  }
+  .speedometer .speedometer-value strong { font-size: 25px; }
+  .game .touch-drive button:nth-child(5) { width: 93px; }
+}
+@media (max-width: 550px) {
+  .game .speedometer { bottom: 142px; }
+}

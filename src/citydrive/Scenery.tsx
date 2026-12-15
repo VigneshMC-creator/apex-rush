@@ -213,7 +213,11 @@ export function Ridge({ dusk }: { dusk: boolean }) {
       color
         .copy(forest)
         .lerp(scrub, cover)
-        .lerp(stone, exposed * 0.74);
+        .lerp(stone, exposed * 0.64)
+        .multiplyScalar(
+          0.91 + 0.1 * Math.sin(x * 1.23 + z * 0.74) * Math.cos(z * 0.89),
+        );
+
       colors.push(color.r, color.g, color.b);
     }
     g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
@@ -295,7 +299,7 @@ export function DrivingSky({ sunset }: { sunset: boolean }) {
             float dist = distance(d, sun);
             vec3 col = evening
               ? mix(vec3(.89, .40, .19), vec3(.085, .105, .24), smoothstep(.07, .57, y))
-              : mix(vec3(.62, .74, .81), vec3(.13, .36, .65), smoothstep(0.0, .92, y));
+              : mix(vec3(.64, .69, .71), vec3(.27, .40, .53), smoothstep(0.0, .92, y));
             vec2 uv = d.xz / (y + .38) * .037 + vec2(.19, .54);
             float cloud = texture2D(noiseMap, uv).r * .57
               + texture2D(noiseMap, uv * 2.71 + .17).r * .27
