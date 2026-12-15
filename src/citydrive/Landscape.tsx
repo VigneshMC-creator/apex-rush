@@ -1,9 +1,25 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
-import { buildings, elevation, isPark, parking, benchParts } from "./physics";
+import {
+  buildings,
+  elevation,
+  groundHeight,
+  isPark,
+  parking,
+  benchParts,
+} from "./physics";
+
+import { broadleafAtlas } from "./FoliageAtlas";
+import {
+  cityDetailLayer,
+  lookoutParkTrees,
+  onLookoutCorridor,
+  seededRandom,
+} from "./LookoutCorridor";
 
 export function Landscape({ city }: { city: boolean }) {
   const refs = useRef<T.InstancedMesh[]>([]);
+  const broadleaf = useMemo(broadleafAtlas, []);
   const crown = useMemo(() => {
     const g = new T.IcosahedronGeometry(1, 1),
       p = g.attributes.position;
@@ -55,14 +71,16 @@ export function Landscape({ city }: { city: boolean }) {
     () => () => {
       crown.dispose();
       frond.dispose();
+      broadleaf.dispose();
     },
-    [crown, frond],
+    [crown, frond, broadleaf],
   );
   useLayoutEffect(() => {
     const m = refs.current,
       o = new T.Object3D(),
       col = new T.Color();
     for (const batch of m) batch.count = 0;
+    m[5].layers.set(cityDetailLayer);
     function item(
       k: number,
       x: number,
@@ -86,16 +104,19 @@ export function Landscape({ city }: { city: boolean }) {
     }
     function tree(x: number, z: number, id: number) {
       const s = 0.75 + Math.sin(id * 37) ** 2 * 0.6;
-      item(0, x, 1.82 * s, z, 0.18 * s, 3.68 * s, 0.18 * s, "#69503e");
-      for (let j = 0; j < 7; j++) {
+      const realistic = city && onLookoutCorridor(x, z);
+      const base = city ? groundHeight("city", x, z) - elevation(z) : 0;
+      const random = seededRandom(1933 + Math.abs(id * 31 + Math.round(z)));
+      item(0, x, base + 1.76 * s, z, 0.18 * s, 3.58 * s, 0.18 * s, "#69503e");
+      for (let j = 0; j < (realistic ? 5 : 7); j++) {
         const a = j * 2.39 + id,
-          h = (3.24 + j * 0.32) * s,
+          h = base + (3.24 + j * 0.32) * s,
           r = (1.48 - 0.15 * j) * s;
         if (j < 3)
           item(
             0,
             x + 0.52 * Math.cos(a) * s,
-            h * 0.81,
+            base + (h - base) * 0.81,
             z - 0.52 * Math.sin(a) * s,
             0.081 * s,
             1.8 * s,
@@ -110,9 +131,9 @@ export function Landscape({ city }: { city: boolean }) {
           x + r * Math.cos(a),
           h,
           z - r * Math.sin(a),
-          1.46 * s,
-          1.16 * s,
-          1.4 * s,
+          (realistic ? 0.88 : 1.46) * s,
+          (realistic ? 0.65 : 1.16) * s,
+          (realistic ? 0.88 : 1.4) * s,
           [
             "#29432b",
             "#365930",
@@ -126,15 +147,36 @@ export function Landscape({ city }: { city: boolean }) {
           a,
           0,
         );
+        if (realistic) {
+          for (let spray = 0; spray < 7; spray++) {
+            const turn = a + (random() - 0.5) * 2.65;
+            const reach = (1.06 + random() * 1.4) * s;
+            const size = (1.35 + random() * 1.25) * s;
+            item(
+              5,
+              x + Math.cos(turn) * reach,
+              h + (random() - 0.26) * s * 1.55,
+              z - Math.sin(turn) * reach,
+              size,
+              size * 0.97,
+              1,
+              ["#d9d5b8", "#faf3c7", "#b0c798", "#e1e6ca"][spray % 4],
+              (random() - 0.5) * 2.65,
+              turn,
+              (random() - 0.5) * 1.6,
+            );
+          }
+        }
       }
     }
     function palm(x: number, z: number, id: number) {
       const height = 5.1 + 1.7 * Math.sin(id * 6.8) ** 2;
+      const base = city ? groundHeight("city", x, z) - elevation(z) : 0;
       const lean = Math.sin(id * 12.1) * 0.57;
       item(
         0,
         x + lean / 2,
-        height / 2,
+        base + height / 2,
         z,
         0.2,
         height,
@@ -149,7 +191,7 @@ export function Landscape({ city }: { city: boolean }) {
         item(
           4,
           x + lean,
-          height,
+          base + height,
           z,
           size,
           size,
@@ -224,9 +266,18 @@ export function Landscape({ city }: { city: boolean }) {
         return;
       }
       if (isPark(b)) {
-        for (let side of [-1, 1]) {
-          for (let j = 0; j < 3; j++)
-            tree(x + side * (9 + j * 1.8), z + j * 10 - 10, i + j + side);
+        const lookout = x === -24 && z === -24;
+        if (lookout) {
+          for (const [j, planted] of lookoutParkTrees.entries()) {
+            if (planted.kind === "broadleaf") tree(planted.x, planted.z, i + j);
+            if (planted.kind === "palm") palm(planted.x, planted.z, i + j);
+          }
+        }
+        for (const side of [-1, 1]) {
+          if (!lookout) {
+            for (let j = 0; j < 3; j++)
+              tree(x + side * (9 + j * 1.8), z + j * 10 - 10, i + j + side);
+          }
 
           const { seat, back, feet } = benchParts(x + side * 7, z + 14, 3);
           for (const part of [seat, back, ...feet]) {
@@ -271,7 +322,7 @@ export function Landscape({ city }: { city: boolean }) {
   }, [city]);
   return (
     <>
-      {[800, 3400, 1700, 120, 320].map((limit, k) => (
+      {[800, 3400, 1700, 120, 320, 1400].map((limit, k) => (
         <instancedMesh
           key={k}
           castShadow={k < 2 || k === 4}
@@ -289,12 +340,16 @@ export function Landscape({ city }: { city: boolean }) {
             <boxGeometry />
           ) : k === 3 ? (
             <torusGeometry args={[0.33, 0.034, 5, 20]} />
-          ) : (
+          ) : k === 4 ? (
             <primitive object={frond} attach="geometry" />
+          ) : (
+            <planeGeometry />
           )}
           <meshStandardMaterial
             roughness={0.89}
-            side={k === 4 ? T.DoubleSide : T.FrontSide}
+            map={k === 5 ? broadleaf : null}
+            alphaTest={k === 5 ? 0.54 : 0}
+            side={k >= 4 ? T.DoubleSide : T.FrontSide}
           />
         </instancedMesh>
       ))}

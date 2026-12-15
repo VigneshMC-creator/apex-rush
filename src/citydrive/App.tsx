@@ -1,5 +1,6 @@
+import { MAX_SPEED_KMH } from "./physics";
 import { Navigation, tollywoodLookout } from "./Navigation";
-import { cameras, outside, type View } from "./Vehicles";
+import { vehicleCameras, outside, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
 function horn() {
   try {
@@ -39,7 +40,7 @@ export function App() {
       ...initial,
       apple,
       music: false,
-      mode: "cockpit",
+      mode: initial.car === "porsche" ? "cockpit" : "chase",
       keys: new Set(),
       reset: 0,
       left: false,
@@ -49,10 +50,13 @@ export function App() {
       interior: false,
       engine: false,
     }),
-    hud = useRef<HTMLDivElement>(null);
+    hud = useRef<HTMLDivElement>(null),
+    hudSpeed = useRef<HTMLElement>(null),
+    hudState = useRef<HTMLSpanElement>(null);
   const [car, setCar] = useState<Controls["car"]>(initial.car);
-  const [mode, setMode] = useState<View>("cockpit"),
+  const [mode, setMode] = useState<View>(controls.current.mode),
     [quality, setQuality] = useState(initial.quality);
+  const [porscheExteriorReady, setPorscheExteriorReady] = useState(false);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
     [running, setRunning] = useState(false),
@@ -139,19 +143,15 @@ export function App() {
   const cameraView = (v: View) => {
     const c = controls.current;
     c.mode = v;
+    if (c.car === "porsche" && outside(v)) setPorscheExteriorReady(true);
     c.media = false;
     c.door = false;
     setMode(v);
   };
   const toggle = () => {
     const c = controls.current;
-    cameraView(
-      c.car === "amg"
-        ? c.mode === "cockpit"
-          ? "fpv"
-          : "cockpit"
-        : cameras[(cameras.indexOf(c.mode) + 1) % cameras.length],
-    );
+    const views = vehicleCameras(c.car);
+    cameraView(views[(views.indexOf(c.mode) + 1) % views.length]);
   };
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -198,18 +198,24 @@ export function App() {
     <main className="game">
       <Canvas
         shadows={quality === "high" || (quality === "medium" && outside(mode))}
-        dpr={Math.min(devicePixelRatio, initial.quality === "low" ? 1 : 1.25)}
+        dpr={Math.min(
+          devicePixelRatio,
+          initial.quality === "high" ? 1.25 : 0.85,
+        )}
         camera={{ near: 0.035, far: 540, fov: 60 }}
         gl={{
-          antialias: true,
+          antialias: initial.quality === "high",
           powerPreference: "high-performance",
           toneMapping: T.ACESFilmicToneMapping,
         }}
       >
         <DriveScene
           car={car}
+          loadPorscheExterior={porscheExteriorReady}
           controls={controls}
           hud={hud}
+          hudSpeed={hudSpeed}
+          hudState={hudState}
           map={map}
           time={time}
           onReady={onReady}
@@ -266,8 +272,27 @@ export function App() {
       >
         {menu ? "×" : "⚙"}
       </button>
-      <div className="speed-display" ref={hud}>
-        0 km/h
+      <div
+        className="speed-display speedometer"
+        ref={hud}
+        role="meter"
+        aria-label="Speed in kilometers per hour"
+        aria-valuemin={0}
+        aria-valuemax={MAX_SPEED_KMH}
+        aria-valuenow={0}
+      >
+        <span className="speedometer-arc" aria-hidden="true" />
+        <span className="speedometer-needle" aria-hidden="true" />
+        <div className="speedometer-value">
+          <strong ref={hudSpeed}>0</strong> <small>km/h</small>
+        </div>
+        <span className="speedometer-state" ref={hudState}>
+          P
+        </span>
+        <span className="speedometer-scale" aria-hidden="true">
+          <span>0</span>
+          <span>{MAX_SPEED_KMH}</span>
+        </span>
       </div>
       <button
         className="mobile-ignition"
@@ -289,14 +314,17 @@ export function App() {
             value={car}
             aria-label="Vehicle"
             onChange={(e) => {
-              cameraView("cockpit");
-              setCar(e.target.value as Controls["car"]);
-              controls.current.car = e.target.value as Controls["car"];
+              const next = e.target.value as Controls["car"];
+              controls.current.car = next;
+              cameraView(next === "porsche" ? "cockpit" : "chase");
+              setCar(next);
               controls.current.reset++;
             }}
           >
             <option value="porsche">Porsche 911</option>
-            <option value="amg">AMG GT R inspired</option>
+            <option value="bmw-e30">BMW E30</option>
+            <option value="toyota-fortuner">Toyota Fortuner</option>
+            <option value="ferrari-laferrari">Ferrari LaFerrari</option>
           </select>
           <select
             aria-label="Map"
@@ -340,22 +368,19 @@ export function App() {
             aria-label="Camera"
             onChange={(e) => cameraView(e.target.value as View)}
           >
-            {cameras
-              .filter(
-                (v) => car === "porsche" || v === "cockpit" || v === "fpv",
-              )
-              .map((v) => (
-                <option key={v} value={v}>
-                  {v === "fpv" ? "Road" : v[0].toUpperCase() + v.slice(1)}
-                </option>
-              ))}
+            {vehicleCameras(car).map((v) => (
+              <option key={v} value={v}>
+                {v === "fpv" ? "Road" : v[0].toUpperCase() + v.slice(1)}
+              </option>
+            ))}
           </select>
           {car === "porsche" && (
             <select
               aria-label="Body paint"
-              defaultValue="#1263ea"
+              defaultValue="#e8e9e5"
               onChange={(e) => (controls.current.paint = e.target.value)}
             >
+              <option value="#e8e9e5">Pearl white</option>
               <option value="#1263ea">Cobalt blue</option>
               <option value="#b4bec9">Silver</option>
               <option value="#a41228">Ruby red</option>
@@ -381,20 +406,14 @@ export function App() {
           <Navigation
             c={controls.current}
             startLookout={() => {
-              controls.current.car = "porsche";
-              setCar("porsche");
               controls.current.destination = tollywoodLookout;
               controls.current.time = "evening";
               setTime("evening");
-              cameraView("cockpit");
+              if (controls.current.car === "porsche") cameraView("cockpit");
               setMenu(false);
             }}
             close={() => {
-              if (car !== "porsche") {
-                controls.current.car = "porsche";
-                setCar("porsche");
-              }
-              cameraView("cockpit");
+              if (controls.current.car === "porsche") cameraView("cockpit");
               setMenu(false);
             }}
           />
@@ -419,7 +438,7 @@ export function App() {
             .filter(([k]) =>
               k === "KeyO"
                 ? car === "porsche" && !running
-                : car === "amg" || k !== "KeyJ",
+                : (k !== "KeyI" && k !== "KeyJ") || car === "porsche",
             )
             .map(([k, l]) => (
               <button key={k} onClick={() => accessory(k)}>
@@ -533,7 +552,7 @@ export function App() {
         </div>
       )}
       <div className="help">
-        B ignition · WASD drive · C camera · Drag to look · M music
+        B ignition · WASD drive · Space handbrake · C camera · M music
       </div>
       <div className="touch-drive">
         {[
@@ -541,7 +560,7 @@ export function App() {
           ["KeyD", "→"],
           ["KeyS", "Brake"],
           ["KeyW", "Gas"],
-          ["Space", "Drift"],
+          ["Space", "Handbrake"],
           ["ShiftLeft", "Boost"],
         ].map(([key, label]) => (
           <button

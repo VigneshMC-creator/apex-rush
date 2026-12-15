@@ -1,4 +1,71 @@
-export type Car = "porsche" | "amg";
+export const cars = [
+  "porsche",
+  "bmw-e30",
+  "toyota-fortuner",
+  "ferrari-laferrari",
+] as const;
+export const MAX_SPEED_KMH = 250;
+const maxMetersPerSecond = MAX_SPEED_KMH / 3.6;
+export type Car = (typeof cars)[number];
+export type ExteriorCar = Exclude<Car, "porsche">;
+export const vehicleSpecs = {
+  porsche: {
+    steer: 0.59,
+    traction: 11.7,
+    acceleration: 8.4,
+    lateral: 9,
+    wheelbase: 2.46,
+    halfWidth: 0.94,
+    halfLength: 2.25,
+    front: 1.252,
+    rear: -1.199,
+    track: 0.781,
+    radius: 0.345,
+    height: 1.35,
+  },
+  "bmw-e30": {
+    steer: 0.55,
+    traction: 10.1,
+    acceleration: 6.2,
+    lateral: 7.7,
+    wheelbase: 2.57,
+    halfWidth: 0.86,
+    halfLength: 2.16,
+    front: 1.398,
+    rear: -1.173,
+    track: 0.73,
+    radius: 0.28,
+    height: 1.36,
+  },
+  "toyota-fortuner": {
+    steer: 0.56,
+    traction: 9.7,
+    acceleration: 5.5,
+    lateral: 7,
+    wheelbase: 2.73,
+    halfWidth: 1.01,
+    halfLength: 2.4,
+    front: 1.36,
+    rear: -1.37,
+    track: 0.754,
+    radius: 0.378,
+    height: 1.865,
+  },
+  "ferrari-laferrari": {
+    steer: 0.55,
+    traction: 12.5,
+    acceleration: 10.1,
+    lateral: 9.5,
+    wheelbase: 2.65,
+    halfWidth: 1.0,
+    halfLength: 2.35,
+    front: 1.14,
+    rear: -1.38,
+    track: 0.786,
+    radius: 0.33,
+    height: 1.06,
+  },
+} as const;
 export type RoadMap = "city" | "highway" | "country";
 export type Input = {
   gas: number;
@@ -24,6 +91,10 @@ for (let row = -4; row < 6; row++)
       w: 15 + (i % 3) * 2,
     });
   }
+const buildingsByCenter = new Map(
+  buildings.map((block) => [block.x * 1024 + block.z, block]),
+);
+export const corridorBridgeCenter = -77;
 const levels = [1, 5, 8, 4, 0, 0, 4, 8, 5, 1, 4];
 export function elevation(z: number) {
   const cell = Math.max(0, Math.min(9, Math.floor(z / 48) + 4));
@@ -172,10 +243,13 @@ export function chassisContact(
   result: { height: number; pitch: number; roll: number },
 ) {
   const [front, rear] = porscheAxles;
-  const frontZ = car === "porsche" ? porscheBodyOffset.length - front.x : -1.31;
-  const rearZ = car === "porsche" ? porscheBodyOffset.length - rear.x : 1.31;
-  const frontWidth = car === "porsche" ? front.width : 0.83;
-  const rearWidth = car === "porsche" ? rear.width : 0.85;
+  const spec = vehicleSpecs[car];
+  const frontZ =
+    car === "porsche" ? porscheBodyOffset.length - front.x : -spec.front;
+  const rearZ =
+    car === "porsche" ? porscheBodyOffset.length - rear.x : -spec.rear;
+  const frontWidth = car === "porsche" ? front.width : spec.track;
+  const rearWidth = car === "porsche" ? rear.width : spec.track;
   const cos = Math.cos(yaw);
   const sin = Math.sin(yaw);
   const fl = tireContactHeight(
@@ -298,8 +372,45 @@ export class Drive {
   get renderTime() {
     return Math.max(0, this.trafficTime - (1 - this.alpha) / 120);
   }
+  private limitSpeed() {
+    const squared = this.vx * this.vx + this.vz * this.vz;
+    if (squared <= maxMetersPerSecond ** 2) return;
+    const scale = maxMetersPerSecond / Math.sqrt(squared);
+    this.vx *= scale;
+    this.vz *= scale;
+  }
+
+  private contactSolid(x: number, z: number, halfX: number, halfZ: number) {
+    const dx = this.x - x;
+    const dz = this.z - z;
+    const overlapX = halfX - Math.abs(dx);
+    const overlapZ = halfZ - Math.abs(dz);
+    if (overlapX <= 0 || overlapZ <= 0) return;
+    if (overlapX < overlapZ) {
+      const side = Math.sign(dx || 1);
+      this.x = x + side * halfX;
+      if (this.vx * side < 0) {
+        this.impact = Math.max(
+          this.impact,
+          Math.min(1, Math.abs(this.vx) / 15),
+        );
+        this.vx *= -0.15;
+      }
+    } else {
+      const side = Math.sign(dz || 1);
+      this.z = z + side * halfZ;
+      if (this.vz * side < 0) {
+        this.impact = Math.max(
+          this.impact,
+          Math.min(1, Math.abs(this.vz) / 15),
+        );
+        this.vz *= -0.15;
+      }
+    }
+  }
+
   tick(k: Input, car: Car, dt: number) {
-    const p = car === "porsche",
+    const spec = vehicleSpecs[car],
       sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw);
     let f = -sin * this.vx - cos * this.vz,
@@ -309,7 +420,7 @@ export class Drive {
     const grip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.42 : 1;
     const rollingResistance =
       surface === "concrete" ? 0.18 : surface === "grass" ? 0.62 : 0.12;
-    const roadWheelLock = p ? 0.59 : 0.52;
+    const roadWheelLock = spec.steer;
     const target =
       ((k.turn - (k.drift ? Math.max(-0.22, Math.min(0.22, l * 0.035)) : 0)) *
         roadWheelLock) /
@@ -322,25 +433,29 @@ export class Drive {
       Math.min(wheelTravel, wheelTarget - this.steeringWheel),
     );
     const braking = k.gas * f < -0.5;
-    this.braking = braking;
-    const traction = (p ? 11.7 : 11.2) * grip;
-    const engine =
-      (p ? 8.4 : 7.6) *
-      (k.boost ? 1.45 : 1) *
-      Math.max(0.12, 1 - Math.abs(f) / 85) *
-      grip;
-    const driveForce = Math.min(traction, braking ? 13 * grip : engine) * k.gas;
-    f += (driveForce - 0.0045 * f * Math.abs(f) - rollingResistance * f) * dt;
-    if (this.map === "city" && Math.abs(f) > 0.2)
-      f += 9.81 * slope(this.z) * cos * dt;
-    f = Math.max(-12, Math.min(83, f));
-
-    // Braking and cornering draw on the same available tire force. The
-    // geometric steering angle still governs parking and other low speeds.
-    const requestedYaw = (f * Math.tan(this.steer)) / (p ? 2.46 : 2.63);
     this.handbrake +=
       (Number(k.drift) - this.handbrake) *
       (1 - Math.exp(-(k.drift ? 12 : 5) * dt));
+    this.braking = braking || this.handbrake > 0.15;
+    const traction = spec.traction * grip;
+    const engine =
+      spec.acceleration *
+      (k.boost ? 1.45 : 1) *
+      Math.max(0.12, 1 - Math.abs(f) / 125) *
+      grip;
+    const driveForce = Math.min(traction, braking ? 13 * grip : engine) * k.gas;
+    const rolling = (rollingResistance * f) / (1 + Math.abs(f) / 27);
+    f += (driveForce - 0.00064 * f * Math.abs(f) - rolling) * dt;
+    if (this.map === "city" && Math.abs(f) > 0.2)
+      f += 9.81 * slope(this.z) * cos * dt;
+    const brakeTravel = 4.7 * grip * this.handbrake * dt;
+    f -= Math.sign(f) * Math.min(Math.abs(f), brakeTravel);
+    if (this.handbrake > 0.9 && Math.abs(f) < 1.4) f = 0;
+    f = Math.max(-12, Math.min(maxMetersPerSecond, f));
+
+    // Braking and cornering draw on the same available tire force. The
+    // geometric steering angle still governs parking and other low speeds.
+    const requestedYaw = (f * Math.tan(this.steer)) / spec.wheelbase;
     const forceShare = driveForce / traction;
     const lateralLimit =
       traction * Math.sqrt(Math.max(0.16, 1 - forceShare ** 2));
@@ -353,7 +468,7 @@ export class Drive {
     const rate = Math.abs(f) < 0.12 ? 0 : this.yawRate;
     this.yaw += rate * dt;
     l += rate * f * dt;
-    l *= Math.exp(-(p ? 9 : 7) * (1 - 0.8 * drift) * grip * dt);
+    l *= Math.exp(-spec.lateral * (1 - 0.8 * drift) * grip * dt);
     const overload = Math.max(0, Math.abs(requestedYaw * f) - lateralLimit);
     this.tireSlip = Math.max(
       drift * Math.min(1, Math.abs(f) / 30 + Math.abs(l) / 4),
@@ -366,24 +481,26 @@ export class Drive {
       c = Math.cos(this.yaw);
     this.vx = -s * f + c * l;
     this.vz = -c * f - s * l;
+    this.limitSpeed();
     this.x += this.vx * dt;
     this.z += this.vz * dt;
-    if (this.map === "city")
-      for (const b of buildings) {
-        if (b === parking || isPark(b)) continue;
-        const r = b.w / 2 + 1.2,
-          dx = this.x - b.x,
-          dz = this.z - b.z;
-        if (Math.abs(dx) < r && Math.abs(dz) < r) {
-          if (r - Math.abs(dx) < r - Math.abs(dz)) {
-            this.x = b.x + Math.sign(dx || 1) * r;
-            if (this.vx * dx < 0) this.vx *= -0.15;
-          } else {
-            this.z = b.z + Math.sign(dz || 1) * r;
-            if (this.vz * dz < 0) this.vz *= -0.15;
-          }
-        }
+    if (this.map === "city") {
+      // Blocks do not overlap, so only the current block can contact the car.
+      const block = cityBlock(this.x, this.z);
+      const building = block && buildingsByCenter.get(block.x * 1024 + block.z);
+      if (building && building !== parking && !isPark(building)) {
+        const radius = building.w / 2 + spec.halfWidth + 0.26;
+        this.contactSolid(building.x, building.z, radius, radius);
       }
+      for (const x of [-9.6, 9.6]) {
+        this.contactSolid(
+          x,
+          corridorBridgeCenter,
+          0.46 + spec.halfWidth,
+          0.925 + spec.halfWidth,
+        );
+      }
+    }
     const edge = this.map === "city" ? 293 : this.map === "highway" ? 8 : 4;
     if (Math.abs(this.x) > edge) {
       this.x = Math.sign(this.x) * edge;
@@ -413,8 +530,8 @@ export class Drive {
           z = j === 0 ? -b : j === 1 ? a : j === 2 ? -d : c;
         const dist = dx * x + dz * z;
         const overlap =
-          0.94 * Math.abs(x * a - z * b) +
-          2.25 * Math.abs(x * b + z * a) +
+          spec.halfWidth * Math.abs(x * a - z * b) +
+          spec.halfLength * Math.abs(x * b + z * a) +
           0.92 * Math.abs(x * c - z * d) +
           2.05 * Math.abs(x * d + z * c) -
           Math.abs(dist);
@@ -440,8 +557,9 @@ export class Drive {
         }
       }
     }
+    this.limitSpeed();
     this.wheelDistance -= (s * this.vx + c * this.vz) * dt;
-    this.speed = Math.hypot(this.vx, this.vz) * 3.6;
+    this.speed = Math.min(MAX_SPEED_KMH, Math.hypot(this.vx, this.vz) * 3.6);
     this.gear = f < -0.3 ? -1 : Math.min(6, 1 + Math.floor(this.speed / 35));
     this.pitch +=
       (-Math.max(-0.06, Math.min(0.06, ((f - old) / dt) * 0.006)) -
@@ -495,6 +613,11 @@ export function trafficPose(
   out.vx = horizontal ? speed : 0;
   out.vz = horizontal ? 0 : speed;
 }
+export function signalPhase(time: number, horizontal: boolean): 0 | 1 | 2 {
+  const cycle = (time + (horizontal ? 0 : 8)) % 16;
+  return cycle < 6 ? 2 : cycle < 7 ? 1 : 0;
+}
+
 export function green(time: number, horizontal: boolean) {
   return (time + (horizontal ? 0 : 8)) % 16 < 7;
 }

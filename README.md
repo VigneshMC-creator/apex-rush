@@ -1,6 +1,6 @@
 # APEX RUSH — Fractured Roads
 
-V11 uses the supplied Porsche 911 interior in the default driving view. The alternate AMG mode retains the earlier procedural cabin.
+V11 uses the supplied Porsche 911 interior in the default driving view. The BMW E30, Toyota Fortuner, and Ferrari LaFerrari share the driving controls and have exterior and road camera views.
 
 ## Run and check
 
