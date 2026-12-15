@@ -14,6 +14,7 @@ import {
 } from "./physics";
 import { useSurfaceMaps } from "./SurfaceMaps";
 import { modelBuildingBlocks } from "./TollywoodAssets";
+import { seededRandom } from "./LookoutCorridor";
 import { concreteTexture } from "./Scenery";
 
 // Batch the static street geometry by material while retaining per-instance colors.
@@ -29,10 +30,47 @@ export function District({
   const solid = useRef<T.InstancedMesh>(null),
     tower = useRef<T.InstancedMesh>(null),
     glass = useRef<T.InstancedMesh>(null),
-    paving = useRef<T.InstancedMesh>(null);
+    paving = useRef<T.InstancedMesh>(null),
+    parkGround = useRef<T.InstancedMesh>(null);
   const concrete = useMemo(concreteTexture, []);
   const pavementMaps = useSurfaceMaps("concrete", 17, 1.7);
-  useEffect(() => () => concrete.dispose(), [concrete]);
+  const grass = useMemo(() => {
+    const random = seededRandom(228);
+    const data = new Uint8Array(128 * 128 * 4);
+    for (let j = 0; j < 128; j++) {
+      for (let i = 0; i < 128; i++) {
+        const broad =
+          Math.sin((i * Math.PI) / 16) * Math.cos((j * Math.PI) / 16);
+        const grain = random() * 29;
+        const offset = (j * 128 + i) * 4;
+        data.set(
+          [
+            140 + broad * 14 + grain,
+            160 + broad * 13 + grain,
+            112 + broad * 16 + grain,
+            255,
+          ],
+          offset,
+        );
+      }
+    }
+    const map = new T.DataTexture(data, 128, 128);
+    map.colorSpace = T.SRGBColorSpace;
+    map.wrapS = map.wrapT = T.RepeatWrapping;
+    map.minFilter = T.LinearMipmapLinearFilter;
+    map.magFilter = T.LinearFilter;
+    map.generateMipmaps = true;
+    map.repeat.set(11, 2);
+    map.needsUpdate = true;
+    return map;
+  }, []);
+  useEffect(
+    () => () => {
+      concrete.dispose();
+      grass.dispose();
+    },
+    [concrete, grass],
+  );
   useLayoutEffect(() => {
     const o = new T.Object3D(),
       color = new T.Color();
@@ -41,6 +79,7 @@ export function District({
       tower.current!,
       glass.current!,
       paving.current!,
+      parkGround.current!,
     ];
     for (const m of list) m.count = 0;
     let base = 0;
@@ -109,7 +148,7 @@ export function District({
         const a = z - blockHalfWidth + sidewalkStripLength * k;
         const [lo, hi] = sidewalkStrip(z, k);
         const top = (lo + hi) / 2 - base + sidewalkHeight;
-        const kind = park ? 0 : 3;
+        const kind = park ? 4 : 3;
         box(
           x,
           top - slabDepth / 2,
@@ -117,7 +156,7 @@ export function District({
           blockHalfWidth * 2,
           slabDepth,
           sidewalkStripLength,
-          park ? "#66864c" : "#b0ada6",
+          park ? (k % 3 === 0 ? "#82985f" : "#899d62") : "#b0ada6",
           kind,
         );
         o.matrix.elements[9] = hi - lo;
@@ -265,6 +304,14 @@ export function District({
           normalScale={[0.3, 0.3]}
           roughness={0.92}
         />
+      </instancedMesh>
+      <instancedMesh
+        ref={parkGround}
+        args={[undefined, undefined, 64]}
+        receiveShadow
+      >
+        <boxGeometry />
+        <meshStandardMaterial map={grass} roughness={0.98} />
       </instancedMesh>
       <instancedMesh ref={glass} args={[undefined, undefined, 980]}>
         <boxGeometry />

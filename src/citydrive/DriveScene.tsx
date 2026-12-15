@@ -9,6 +9,7 @@ import * as T from "three";
 import { engineAudio, clickAudio } from "./audio";
 import {
   exitAt,
+  MAX_SPEED_KMH,
   chassisContact,
   groundHeight,
   Drive,
@@ -59,6 +60,8 @@ export type Controls = {
 function DriveSceneImpl({
   controls,
   hud,
+  hudSpeed,
+  hudState,
   map,
   time,
   onReady,
@@ -72,6 +75,8 @@ function DriveSceneImpl({
   onReady: () => void;
   controls: { current: Controls };
   hud: { current: HTMLDivElement | null };
+  hudSpeed: { current: HTMLElement | null };
+  hudState: { current: HTMLSpanElement | null };
 }) {
   const sim = useRef(new Drive(map)),
     cabin = useRef<T.Group>(null),
@@ -323,18 +328,23 @@ function DriveSceneImpl({
       sun.current.target.position.set(s.x, groundHeight(map, s.x, s.z), s.z);
       sun.current.target.updateMatrixWorld();
     }
+    hud.current?.style.setProperty(
+      "--speed-sweep",
+      (s.speed / MAX_SPEED_KMH) * 270 + "deg",
+    );
     timer.current += dt;
     if (timer.current >= 0.1) {
       timer.current = 0;
       engineAudio(c.engine, s.speed / 3.6, gas);
-      if (hud.current)
-        hud.current.textContent =
-          Math.round(s.speed) +
-          " km/h  ·  " +
-          (!c.engine ? "P" : s.gear < 0 ? "R" : s.gear) +
-          "  ·  Drift " +
-          Math.floor(s.score) +
-          (s.impact > 0.15 ? " · IMPACT" : "");
+      const currentSpeed = String(Math.round(s.speed));
+      hud.current?.setAttribute("aria-valuenow", currentSpeed);
+      if (hudSpeed.current) hudSpeed.current.textContent = currentSpeed;
+      if (hudState.current) {
+        const gear = !c.engine ? "P" : s.gear < 0 ? "R" : "D" + s.gear;
+        hudState.current.textContent = k.has("Space")
+          ? gear + " · BRAKE"
+          : gear;
+      }
     }
   });
   return (

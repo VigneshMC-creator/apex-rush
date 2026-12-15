@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   Drive,
+  MAX_SPEED_KMH,
   benchParts,
   buildings,
   slope,
@@ -259,4 +260,58 @@ test("city bridge piers stop a vehicle while the roadway under the span stays op
   lane.vz = -18;
   for (let i = 0; i < 25; i++) lane.step(input, "ferrari-laferrari", 1 / 120);
   assert.ok(lane.z < corridorBridgeCenter);
+});
+
+test("garage exports keep four measured wheel assemblies and preserve the chassis geometry", () => {
+  const glb = (path) => {
+    const b = readFileSync(path);
+    return JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)));
+  };
+  const faces = (scene) =>
+    scene.meshes.reduce(
+      (sum, mesh) =>
+        sum +
+        mesh.primitives.reduce(
+          (n, part) => n + scene.accessors[part.indices].count / 3,
+          0,
+        ),
+      0,
+    );
+  for (const car of ["bmw-e30", "toyota-fortuner", "ferrari-laferrari"]) {
+    const assembled = glb(`public/garage/${car}.glb`);
+    const source = glb(`public/traffic-variants/${car}.glb`);
+    assert.equal(faces(assembled), faces(source));
+    for (let i = 0; i < 4; i++) {
+      const axle = assembled.nodes.find((node) => node.name === "axle_" + i);
+      assert.ok(axle.extras.radius >= 0.28 && axle.extras.radius <= 0.39);
+      const roll = assembled.nodes[axle.children[0]];
+      assert.equal(roll.name, "spin_" + i);
+      assert.equal(Math.sign(axle.translation[2]), i < 2 ? -1 : 1);
+    }
+  }
+});
+
+test("the handbrake holds at rest, slows a moving car, and releases", () => {
+  const parked = new Drive("highway");
+  for (let i = 0; i < 120; i++)
+    parked.step({ ...input, drift: true }, "bmw-e30", 1 / 120);
+  assert.equal(parked.speed, 0);
+  assert.equal(parked.braking, true);
+  for (let i = 0; i < 120; i++) parked.step(input, "bmw-e30", 1 / 120);
+  assert.ok(parked.speed > 10);
+  assert.equal(parked.braking, false);
+
+  const moving = new Drive("highway");
+  moving.vz = -20;
+  for (let i = 0; i < 120; i++)
+    moving.step({ ...input, gas: 0, drift: true }, "toyota-fortuner", 1 / 120);
+  assert.ok(moving.speed < 60);
+});
+
+test("speed is capped at the 250 km/h instrument limit", () => {
+  const vehicle = new Drive("highway");
+  vehicle.vz = -100;
+  vehicle.step(input, "ferrari-laferrari", 1 / 120);
+  assert.ok(vehicle.speed <= MAX_SPEED_KMH);
+  assert.ok(vehicle.speed > 240);
 });

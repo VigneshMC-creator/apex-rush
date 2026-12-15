@@ -1,3 +1,4 @@
+import { MAX_SPEED_KMH } from "./physics";
 import { Navigation, tollywoodLookout } from "./Navigation";
 import { vehicleCameras, outside, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
@@ -49,7 +50,9 @@ export function App() {
       interior: false,
       engine: false,
     }),
-    hud = useRef<HTMLDivElement>(null);
+    hud = useRef<HTMLDivElement>(null),
+    hudSpeed = useRef<HTMLElement>(null),
+    hudState = useRef<HTMLSpanElement>(null);
   const [car, setCar] = useState<Controls["car"]>(initial.car);
   const [mode, setMode] = useState<View>(controls.current.mode),
     [quality, setQuality] = useState(initial.quality);
@@ -211,6 +214,8 @@ export function App() {
           loadPorscheExterior={porscheExteriorReady}
           controls={controls}
           hud={hud}
+          hudSpeed={hudSpeed}
+          hudState={hudState}
           map={map}
           time={time}
           onReady={onReady}
@@ -267,8 +272,27 @@ export function App() {
       >
         {menu ? "×" : "⚙"}
       </button>
-      <div className="speed-display" ref={hud}>
-        0 km/h
+      <div
+        className="speed-display speedometer"
+        ref={hud}
+        role="meter"
+        aria-label="Speed in kilometers per hour"
+        aria-valuemin={0}
+        aria-valuemax={MAX_SPEED_KMH}
+        aria-valuenow={0}
+      >
+        <span className="speedometer-arc" aria-hidden="true" />
+        <span className="speedometer-needle" aria-hidden="true" />
+        <div className="speedometer-value">
+          <strong ref={hudSpeed}>0</strong> <small>km/h</small>
+        </div>
+        <span className="speedometer-state" ref={hudState}>
+          P
+        </span>
+        <span className="speedometer-scale" aria-hidden="true">
+          <span>0</span>
+          <span>{MAX_SPEED_KMH}</span>
+        </span>
       </div>
       <button
         className="mobile-ignition"
@@ -528,7 +552,7 @@ export function App() {
         </div>
       )}
       <div className="help">
-        B ignition · WASD drive · C camera · Drag to look · M music
+        B ignition · WASD drive · Space handbrake · C camera · M music
       </div>
       <div className="touch-drive">
         {[
@@ -536,7 +560,7 @@ export function App() {
           ["KeyD", "→"],
           ["KeyS", "Brake"],
           ["KeyW", "Gas"],
-          ["Space", "Drift"],
+          ["Space", "Handbrake"],
           ["ShiftLeft", "Boost"],
         ].map(([key, label]) => (
           <button

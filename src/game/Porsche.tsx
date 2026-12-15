@@ -5,7 +5,7 @@ import { useEffect, useMemo } from "react";
 import * as T from "three";
 
 import type { Controls } from "../citydrive/DriveScene";
-import type { Drive } from "../citydrive/physics";
+import { MAX_SPEED_KMH, type Drive } from "../citydrive/physics";
 import { badgeTexture } from "./Badge";
 import ranges from "./wheel.json";
 
@@ -41,9 +41,38 @@ function prepare(file: { scene: T.Group }) {
   owned.add(badge.geometry);
   owned.add(badge.material);
   owned.add(badgeMap);
-  const accent = new T.PointLight(0x477aff, 0.04, 0.77, 1.5);
-  accent.position.set(-2.12, 0.52, -0.08);
-  body.add(wheel, fill, accent);
+  const accent = new T.PointLight(0x689eff, 0.04, 0.62, 1.5);
+  accent.position.set(-1.97, 0.57, 0.2);
+  const stripMaterial = new T.MeshBasicMaterial({
+    color: "#75b8ff",
+    toneMapped: false,
+  });
+  owned.add(stripMaterial);
+  const dashStrip = new T.Group();
+  dashStrip.name = "Dashboard neon";
+  for (const points of [
+    [
+      [-1.899, 0.584, -0.594],
+      [-1.907, 0.583, -0.546],
+      [-1.903, 0.584, -0.465],
+    ],
+    [
+      [-1.903, 0.584, -0.198],
+      [-1.91, 0.584, -0.12],
+      [-1.91, 0.584, 0.08],
+      [-1.906, 0.584, 0.32],
+      [-1.899, 0.586, 0.51],
+      [-1.894, 0.591, 0.594],
+    ],
+  ]) {
+    const curve = new T.CatmullRomCurve3(
+      points.map(([x, y, z]) => new T.Vector3(x, y, z)),
+    );
+    const tube = new T.TubeGeometry(curve, 24, 0.0028, 5, false);
+    owned.add(tube);
+    dashStrip.add(new T.Mesh(tube, stripMaterial));
+  }
+  body.add(wheel, fill, accent, dashStrip);
   wheel.position.copy(hub);
   wheel.name = "Porsche cockpit steering wheel";
   let displayMesh: T.Mesh | undefined;
@@ -229,6 +258,8 @@ function prepare(file: { scene: T.Group }) {
   });
   return {
     accent,
+    dashStrip,
+    stripMaterial,
     hinge,
     displayMesh,
     fill,
@@ -275,7 +306,9 @@ export function Porsche({
           ? 0.73
           : 0.94;
     car.fill.color.setHex(c.time === "evening" ? 0xffce9e : 0xfff4e7);
-    car.accent.intensity = c.engine || c.interior ? 0.17 : 0.042;
+    car.accent.intensity = c.interior ? 0.24 : c.engine ? 0.065 : 0;
+    car.dashStrip.visible = c.engine || c.interior;
+    car.stripMaterial.color.setHex(c.interior ? 0x9cefff : 0x5199e6);
     car.wheel.quaternion.setFromAxisAngle(axis, s.renderSteeringWheel);
     const signal = !!c.signalOn;
     if (clock.elapsedTime >= car.next || signal !== car.signal) {
@@ -285,41 +318,61 @@ export function Porsche({
       x.fillStyle = "#080d14";
       x.fillRect(0, 336, 1024, 176);
       x.save();
-      for (const cx of [285, 739]) {
-        x.lineWidth = 6;
-        x.strokeStyle = c.engine ? "#88939f" : "#394353";
+      const centerX = 285,
+        centerY = 425,
+        dialRadius = 75;
+      const start = 0.8 * Math.PI;
+      const span = 1.4 * Math.PI;
+      x.lineWidth = 2.5;
+      x.strokeStyle = "#536778";
+      x.beginPath();
+      x.arc(centerX, centerY, dialRadius + 1, start, start + span);
+      x.stroke();
+      x.textAlign = "center";
+      x.textBaseline = "middle";
+      x.font = "bold 13px Arial";
+      for (let tick = 0; tick <= MAX_SPEED_KMH; tick += 10) {
+        const angle = start + (tick / MAX_SPEED_KMH) * span;
+        const cos = Math.cos(angle),
+          sin = Math.sin(angle);
+        const major = tick % 50 === 0;
+        const inner = dialRadius - (major ? 10 : 5);
+        x.lineWidth = major ? 2.7 : 1.3;
+        x.strokeStyle = major ? "#e6f5ff" : "#8b9ba9";
         x.beginPath();
-        x.arc(cx, 429, 81, 0.8 * Math.PI, 2.2 * Math.PI);
+        x.moveTo(centerX + inner * cos, centerY + inner * sin);
+        x.lineTo(centerX + dialRadius * cos, centerY + dialRadius * sin);
         x.stroke();
-        if (c.engine) {
-          x.strokeStyle = "#ef394a";
-          x.lineWidth = 11;
-          x.beginPath();
-          x.arc(
-            cx,
-            429,
-            81,
-            0.8 * Math.PI,
-            (0.8 +
-              1.4 *
-                Math.min(
-                  1,
-                  cx === 285 ? s.speed / 300 : Math.max(0, s.gear) / 7,
-                )) *
-              Math.PI,
-          );
-          x.stroke();
+        if (major) {
+          x.fillStyle = "#e6f5ff";
+          x.fillText(String(tick), centerX + 54 * cos, centerY + 54 * sin);
         }
       }
-      x.restore();
-      x.fillStyle = c.engine ? "#edf8ff" : "#576571";
+      const angle = start + (s.speed / MAX_SPEED_KMH) * span;
+      x.strokeStyle = "#ff4a4a";
+      x.lineWidth = 3.5;
+      x.beginPath();
+      x.moveTo(centerX, centerY);
+      x.lineTo(centerX + 63 * Math.cos(angle), centerY + 63 * Math.sin(angle));
+      x.stroke();
+      x.fillStyle = "#f5f9ff";
+      x.beginPath();
+      x.arc(centerX, centerY, 5, 0, 2 * Math.PI);
+      x.fill();
+      x.font = "bold 24px Arial";
+      x.fillText(String(Math.round(s.speed)), centerX, 462);
+      x.font = "bold 14px Arial";
+      x.fillText("KM/H", centerX, 485);
       x.font = "bold 65px Arial";
-      x.textAlign = "center";
-      x.fillText(String(Math.round(s.speed)), 285, 452);
-      x.fillText(c.engine ? (s.gear < 0 ? "R" : "D" + s.gear) : "P", 739, 452);
+      x.fillText(c.engine ? (s.gear < 0 ? "R" : "D" + s.gear) : "P", 739, 428);
       x.font = "26px Arial";
-      x.fillText("KM/H", 285, 486);
-      x.fillText(c.lights ? "LIGHTS" : "GEAR", 739, 486);
+      x.fillStyle = "#9eb7cc";
+      x.fillText(
+        c.keys.has("Space") ? "HANDBRAKE" : c.lights ? "LIGHTS" : "GEAR",
+        739,
+        480,
+      );
+      x.restore();
       x.textAlign = "start";
       x.fillStyle = "#091420";
       x.fillRect(0, 0, 1024, 336);

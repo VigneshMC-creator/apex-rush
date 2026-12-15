@@ -4,6 +4,8 @@ export const cars = [
   "toyota-fortuner",
   "ferrari-laferrari",
 ] as const;
+export const MAX_SPEED_KMH = 250;
+const maxMetersPerSecond = MAX_SPEED_KMH / 3.6;
 export type Car = (typeof cars)[number];
 export type ExteriorCar = Exclude<Car, "porsche">;
 export const vehicleSpecs = {
@@ -370,6 +372,14 @@ export class Drive {
   get renderTime() {
     return Math.max(0, this.trafficTime - (1 - this.alpha) / 120);
   }
+  private limitSpeed() {
+    const squared = this.vx * this.vx + this.vz * this.vz;
+    if (squared <= maxMetersPerSecond ** 2) return;
+    const scale = maxMetersPerSecond / Math.sqrt(squared);
+    this.vx *= scale;
+    this.vz *= scale;
+  }
+
   private contactSolid(x: number, z: number, halfX: number, halfZ: number) {
     const dx = this.x - x;
     const dz = this.z - z;
@@ -423,25 +433,29 @@ export class Drive {
       Math.min(wheelTravel, wheelTarget - this.steeringWheel),
     );
     const braking = k.gas * f < -0.5;
-    this.braking = braking;
+    this.handbrake +=
+      (Number(k.drift) - this.handbrake) *
+      (1 - Math.exp(-(k.drift ? 12 : 5) * dt));
+    this.braking = braking || this.handbrake > 0.15;
     const traction = spec.traction * grip;
     const engine =
       spec.acceleration *
       (k.boost ? 1.45 : 1) *
-      Math.max(0.12, 1 - Math.abs(f) / 85) *
+      Math.max(0.12, 1 - Math.abs(f) / 125) *
       grip;
     const driveForce = Math.min(traction, braking ? 13 * grip : engine) * k.gas;
-    f += (driveForce - 0.0045 * f * Math.abs(f) - rollingResistance * f) * dt;
+    const rolling = (rollingResistance * f) / (1 + Math.abs(f) / 27);
+    f += (driveForce - 0.00064 * f * Math.abs(f) - rolling) * dt;
     if (this.map === "city" && Math.abs(f) > 0.2)
       f += 9.81 * slope(this.z) * cos * dt;
-    f = Math.max(-12, Math.min(83, f));
+    const brakeTravel = 4.7 * grip * this.handbrake * dt;
+    f -= Math.sign(f) * Math.min(Math.abs(f), brakeTravel);
+    if (this.handbrake > 0.9 && Math.abs(f) < 1.4) f = 0;
+    f = Math.max(-12, Math.min(maxMetersPerSecond, f));
 
     // Braking and cornering draw on the same available tire force. The
     // geometric steering angle still governs parking and other low speeds.
     const requestedYaw = (f * Math.tan(this.steer)) / spec.wheelbase;
-    this.handbrake +=
-      (Number(k.drift) - this.handbrake) *
-      (1 - Math.exp(-(k.drift ? 12 : 5) * dt));
     const forceShare = driveForce / traction;
     const lateralLimit =
       traction * Math.sqrt(Math.max(0.16, 1 - forceShare ** 2));
@@ -467,6 +481,7 @@ export class Drive {
       c = Math.cos(this.yaw);
     this.vx = -s * f + c * l;
     this.vz = -c * f - s * l;
+    this.limitSpeed();
     this.x += this.vx * dt;
     this.z += this.vz * dt;
     if (this.map === "city") {
@@ -542,8 +557,9 @@ export class Drive {
         }
       }
     }
+    this.limitSpeed();
     this.wheelDistance -= (s * this.vx + c * this.vz) * dt;
-    this.speed = Math.hypot(this.vx, this.vz) * 3.6;
+    this.speed = Math.min(MAX_SPEED_KMH, Math.hypot(this.vx, this.vz) * 3.6);
     this.gear = f < -0.3 ? -1 : Math.min(6, 1 + Math.floor(this.speed / 35));
     this.pitch +=
       (-Math.max(-0.06, Math.min(0.06, ((f - old) / dt) * 0.006)) -

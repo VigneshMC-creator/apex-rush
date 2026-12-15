@@ -213,7 +213,11 @@ export function Ridge({ dusk }: { dusk: boolean }) {
       color
         .copy(forest)
         .lerp(scrub, cover)
-        .lerp(stone, exposed * 0.74);
+        .lerp(stone, exposed * 0.64)
+        .multiplyScalar(
+          0.91 + 0.1 * Math.sin(x * 1.23 + z * 0.74) * Math.cos(z * 0.89),
+        );
+
       colors.push(color.r, color.g, color.b);
     }
     g.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
