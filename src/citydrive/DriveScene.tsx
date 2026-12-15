@@ -157,9 +157,11 @@ function DriveSceneImpl({
     const c = controls.current,
       s = sim.current,
       k = c.keys;
-    if (c.quality === "low" && c.renderFps !== undefined && c.renderFps < 43)
+    const fps = c.renderFps ?? 60;
+    if (c.quality !== "high" && fps < (c.quality === "low" ? 47 : 36))
       camera.layers.disable(cityDetailLayer);
-    else camera.layers.enable(cityDetailLayer);
+    else if (c.quality === "high" || fps >= 52)
+      camera.layers.enable(cityDetailLayer);
     if (c.mode !== view.current) {
       view.current = c.mode;
       head.current.x = head.current.y = look.current.x = look.current.y = 0;
