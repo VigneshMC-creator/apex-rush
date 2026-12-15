@@ -199,7 +199,7 @@ export function City({
           <District wall={wall} lights={lights} night={night} />
           <Lookout />
           <RouteDetails dusk={night} />
-          <TollywoodAssets />
+          <TollywoodAssets wall={wall} lights={lights} night={night} />
         </>
       )}
       {map === "city" &&

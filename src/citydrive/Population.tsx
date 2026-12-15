@@ -177,7 +177,7 @@ export function Crowd({ sim }: { sim: { current: Drive } }) {
       }
       if (child) x += 0.68;
       const dist = (x - camera.position.x) ** 2 + (z - camera.position.z) ** 2;
-      if (dist > 160 ** 2) continue;
+      if (dist > 116 ** 2) continue;
       const stride = walking
         ? Math.sin(t * (child ? 7 : 5.6) + i) * Math.abs(Math.cos(a))
         : 0;
@@ -207,7 +207,7 @@ export function Crowd({ sim }: { sim: { current: Drive } }) {
           r,
         );
       }
-      if (dist > 61 ** 2) {
+      if (dist > 49 ** 2) {
         piece(0, 0.74, 0, 0.249, 0.77, 0.2, coat);
         piece(0, 1.59, 0, 0.15, 0.19, 0.15, skin);
         continue;

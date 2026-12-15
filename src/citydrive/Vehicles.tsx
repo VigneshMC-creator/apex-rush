@@ -267,7 +267,7 @@ function TrafficBand({
     for (let i = 0; i < (map === "city" ? vehicles : 6); i++) {
       trafficPose(map, i, sim.current.renderTime, p);
       const d = (camera.position.x - p.x) ** 2 + (camera.position.z - p.z) ** 2;
-      if (d > 172 ** 2 || d < 24 ** 2 !== near) continue;
+      if (d > 118 ** 2 || d < 22 ** 2 !== near) continue;
       o.position.set(p.x, map === "city" ? elevation(p.z) : 0, p.z);
       o.rotation.set(
         map === "city" ? -Math.atan(slope(p.z)) : 0,
