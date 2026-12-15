@@ -268,7 +268,10 @@ function prepare(file: { scene: T.Group }) {
     mirrors,
     ctx,
     screen,
-    frame: 0,
+    mirrorAt: -Infinity,
+    mirrorFrustum: new T.Frustum(),
+    mirrorClip: new T.Matrix4(),
+    mirrorBounds: new T.Sphere(),
     nextMirror: 0,
     next: 0,
     signal: false,
@@ -285,7 +288,7 @@ export function Porsche({
   const file = useGLTF("./porsche_911_with_interior.glb");
   const car = useMemo(() => prepare(file), [file]);
   useEffect(() => car.dispose, [car]);
-  useFrame(({ gl, scene, clock }, dt) => {
+  useFrame(({ gl, scene, clock, camera }, dt) => {
     const c = controls.current,
       s = sim.current;
     if (c.engine || s.speed > 0.1) c.door = false;
@@ -468,19 +471,36 @@ export function Porsche({
       car.screen.needsUpdate = true;
     }
     const fps = c.renderFps ?? 60;
-    const stride =
-      fps < 38
-        ? 6
-        : fps < 52
-          ? 4
-          : c.quality === "high" && gl.getPixelRatio() >= 1
-            ? 2
-            : 3;
-    const tick = car.frame++;
-    if (tick % stride || !car.mirrors.length) return;
-    const { cam, side, target } =
-      car.mirrors[car.nextMirror++ % car.mirrors.length];
-    const far = fps < 48 ? 96 : 156;
+    const interval =
+      fps < 33 ? 0.33 : fps < 48 ? 0.15 : c.quality === "high" ? 0.055 : 0.08;
+    if (clock.elapsedTime - car.mirrorAt < interval || !car.mirrors.length)
+      return;
+    camera.updateMatrixWorld();
+    car.mirrorFrustum.setFromProjectionMatrix(
+      car.mirrorClip.multiplyMatrices(
+        camera.projectionMatrix,
+        camera.matrixWorldInverse,
+      ),
+    );
+    let selected = -1;
+    for (let i = 0; i < car.mirrors.length; i++) {
+      const index = (car.nextMirror + i) % car.mirrors.length;
+      const { mesh } = car.mirrors[index];
+      mesh.updateWorldMatrix(true, false);
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      car.mirrorBounds
+        .copy(mesh.geometry.boundingSphere!)
+        .applyMatrix4(mesh.matrixWorld);
+      if (car.mirrorFrustum.intersectsSphere(car.mirrorBounds)) {
+        selected = index;
+        break;
+      }
+    }
+    if (selected === -1) return;
+    car.nextMirror = (selected + 1) % car.mirrors.length;
+    car.mirrorAt = clock.elapsedTime;
+    const { cam, side, target } = car.mirrors[selected];
+    const far = fps < 33 ? 66 : fps < 48 ? 100 : 156;
     if (cam.far !== far) {
       cam.far = far;
       cam.updateProjectionMatrix();
