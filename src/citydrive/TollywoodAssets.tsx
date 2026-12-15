@@ -135,32 +135,67 @@ const decor = [
 const structures = modelBuildingsOnRoute.map(({ id, height, x, z }) => {
   const block = buildings.find((b) => b.x === x && b.z === z)!;
   const y = elevation(z) + 0.16;
-  return {
-    id,
-    x,
-    y,
-    z,
-    width: block.w,
-    height,
-    placements: [{ x, y, z, width: block.w, height }],
-  };
+  return { id, x, y, z, width: block.w, height };
 });
 
-export function TollywoodAssets() {
+type BuildingLook = { wall: T.Texture; lights: T.Texture; night: boolean };
+
+function BuildingAsset({
+  structure,
+  look,
+}: {
+  structure: (typeof structures)[number];
+  look: BuildingLook;
+}) {
+  const { id, x, y, z, width, height } = structure;
+  const lod = useRef<T.LOD>(null);
+  const near = useRef<T.Group>(null);
+  const far = useRef<T.Group>(null);
+  const placement = useMemo(
+    () => [{ x: 0, y: 0, z: 0, width, height }],
+    [width, height],
+  );
+  useLayoutEffect(() => {
+    const building = lod.current!;
+    const full = near.current!;
+    const proxy = far.current!;
+    building.addLevel(full, 0);
+    building.addLevel(proxy, id === "night-apartment" ? 48 : 58, 0.18);
+    return () => {
+      building.removeLevel(0);
+      building.removeLevel(id === "night-apartment" ? 48 : 58);
+    };
+  }, [id]);
+  const shell = (
+    <mesh position={[0, height / 2, 0]} receiveShadow>
+      <boxGeometry args={[width, height, width]} />
+      <meshStandardMaterial
+        color="#a9a39a"
+        map={look.wall}
+        emissive="#fff3db"
+        emissiveMap={look.lights}
+        emissiveIntensity={look.night ? 0.58 : 0}
+        roughness={0.85}
+      />
+    </mesh>
+  );
+  return (
+    <lOD ref={lod} position={[x, y, z]}>
+      <group ref={near}>
+        <OptionalAsset fallback={shell}>
+          <ModelInstances id={id} placements={placement} castShadow />
+        </OptionalAsset>
+      </group>
+      <group ref={far}>{shell}</group>
+    </lOD>
+  );
+}
+
+export function TollywoodAssets(look: BuildingLook) {
   return (
     <>
-      {structures.map(({ id, x, y, z, width, height, placements }) => (
-        <OptionalAsset
-          key={id}
-          fallback={
-            <mesh position={[x, y + height / 2, z]} receiveShadow castShadow>
-              <boxGeometry args={[width, height, width]} />
-              <meshStandardMaterial color="#77746a" roughness={0.85} />
-            </mesh>
-          }
-        >
-          <ModelInstances id={id} placements={placements} castShadow />
-        </OptionalAsset>
+      {structures.map((structure) => (
+        <BuildingAsset key={structure.id} structure={structure} look={look} />
       ))}
       {decor.map(({ id, placements }) => (
         <OptionalAsset key={id}>
