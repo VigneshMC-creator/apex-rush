@@ -4,7 +4,7 @@ import * as T from "three";
 type SurfaceMaps = { color: T.Texture; normal: T.Texture };
 
 export function useSurfaceMaps(
-  surface: "road" | "concrete",
+  surface: "road" | "concrete" | "grass",
   repeatX: number,
   repeatY: number,
 ) {
@@ -53,4 +53,31 @@ export function useSurfaceMaps(
     maps.normal.repeat.set(repeatX, repeatY);
   }, [maps, repeatX, repeatY]);
   return maps;
+}
+
+// Each park is split into sloped strips. Use the same world-space UV across them.
+export function parkGrassUV(shader: Parameters<T.Material["onBeforeCompile"]>[0]) {
+  shader.vertexShader = shader.vertexShader
+    .replace("#include <common>", "#include <common>\nvarying float lawnSurface;")
+    .replace(
+    "#include <uv_vertex>",
+    `#include <uv_vertex>
+    lawnSurface = step(0.5, normal.y);
+    #ifdef USE_INSTANCING
+      vec2 terrainUV = (modelMatrix * instanceMatrix * vec4(position, 1.0)).xz;
+      terrainUV = vec2(terrainUV.x, -terrainUV.y) * 0.5;
+      #ifdef USE_MAP
+        vMapUv = mix(vMapUv, terrainUV, lawnSurface);
+      #endif
+      #ifdef USE_NORMALMAP
+        vNormalMapUv = mix(vNormalMapUv, terrainUV, lawnSurface);
+      #endif
+    #endif`,
+  );
+  shader.fragmentShader = shader.fragmentShader
+    .replace("#include <common>", "#include <common>\nvarying float lawnSurface;")
+    .replace(
+      "#include <color_fragment>",
+      "#include <color_fragment>\ndiffuseColor.rgb = mix(vec3(0.15, 0.145, 0.126), diffuseColor.rgb, lawnSurface);",
+    );
 }

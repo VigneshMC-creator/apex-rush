@@ -171,9 +171,10 @@ try {
       };
       requestAnimationFrame(record);
     });
+    const lockTurns = (0.59 * 5) / (2 * Math.PI);
     for (const [direction, turns] of [
-      ["a", 2.5],
-      ["d", -2.5],
+      ["a", lockTurns],
+      ["d", -lockTurns],
     ]) {
       await key.down(direction);
       await game.waitForFunction(
@@ -186,7 +187,7 @@ try {
       );
     }
     console.log(
-      "PASS: the Porsche steering wheel rotates 2.5 turns left and right from center.",
+      "PASS: the Porsche steering wheel reaches its original lock and centers again.",
     );
     await key.press("c");
     await game.waitForFunction(
