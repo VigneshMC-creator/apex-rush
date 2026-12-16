@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import {
   buildings,
@@ -9,7 +10,7 @@ import {
   benchParts,
 } from "./physics";
 
-import { broadleafAtlas } from "./FoliageAtlas";
+import { barkTexture, broadleafAtlas, crownTexture } from "./FoliageAtlas";
 import {
   cityDetailLayer,
   lookoutParkTrees,
@@ -17,9 +18,75 @@ import {
   seededRandom,
 } from "./LookoutCorridor";
 
+const foliageBend = {
+  1: "mix(0.55, 1.0, position.y * 0.5 + 0.5) * smoothstep(0.6, 0.95, length(basis[1]))",
+  4: "pow(max(position.x, 0.0), 1.5) * 1.35",
+  5: "mix(0.65, 1.15, position.y + 0.5)",
+};
+
 export function Landscape({ city }: { city: boolean }) {
   const refs = useRef<T.InstancedMesh[]>([]);
+  const bark = useMemo(barkTexture, []);
+  const leaves = useMemo(crownTexture, []);
   const broadleaf = useMemo(broadleafAtlas, []);
+  const wind = useMemo(() => ({ value: 0 }), []);
+  const motion = useMemo(() => ({ value: 1 }), []);
+  const windShaders = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(foliageBend).map(([batch, bend]) => [
+          batch,
+          {
+            customProgramCacheKey: () => `landscape-wind-${batch}`,
+            onBeforeCompile: (
+              shader: Parameters<T.Material["onBeforeCompile"]>[0],
+            ) => {
+              shader.uniforms.foliageTime = wind;
+              shader.uniforms.foliageMotion = motion;
+              shader.vertexShader = shader.vertexShader
+                .replace(
+                  "#include <common>",
+                  "#include <common>\nuniform float foliageTime;\nuniform float foliageMotion;",
+                )
+                .replace(
+                  "#include <begin_vertex>",
+                  `#include <begin_vertex>
+                  #ifdef USE_INSTANCING
+                    mat3 basis = mat3(instanceMatrix);
+                    float bend = ${bend} * foliageMotion;
+                    if (bend > 0.0) {
+                      vec2 origin = instanceMatrix[3].xz;
+                      float phase = dot(origin, vec2(0.043, 0.031));
+                      float gust = 0.10 * sin(foliageTime * 1.75 + phase)
+                        + 0.045 * sin(foliageTime * 3.7 - phase * 1.3);
+                      vec3 sway = vec3(gust, 0.017 * sin(foliageTime * 2.6 + phase),
+                        gust * 0.45 + 0.031 * sin(foliageTime * 1.4 - phase));
+                      // Convert the shared breeze to this instance's rotated, scaled coordinates.
+                      transformed += bend * vec3(
+                        dot(sway, basis[0]) / dot(basis[0], basis[0]),
+                        dot(sway, basis[1]) / dot(basis[1], basis[1]),
+                        dot(sway, basis[2]) / dot(basis[2], basis[2]));
+                    }
+                  #endif`,
+                );
+            },
+          },
+        ]),
+      ),
+    [motion, wind],
+  );
+  useLayoutEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => {
+      motion.value = preference.matches ? 0 : 1;
+    };
+    update();
+    preference.addEventListener("change", update);
+    return () => preference.removeEventListener("change", update);
+  }, [motion]);
+  useFrame(({ clock }) => {
+    wind.value = clock.elapsedTime;
+  });
   const crown = useMemo(() => {
     const g = new T.IcosahedronGeometry(1, 1),
       p = g.attributes.position;
@@ -71,9 +138,11 @@ export function Landscape({ city }: { city: boolean }) {
     () => () => {
       crown.dispose();
       frond.dispose();
+      bark.dispose();
+      leaves.dispose();
       broadleaf.dispose();
     },
-    [crown, frond, broadleaf],
+    [crown, frond, bark, leaves, broadleaf],
   );
   useLayoutEffect(() => {
     const m = refs.current,
@@ -131,9 +200,9 @@ export function Landscape({ city }: { city: boolean }) {
           x + r * Math.cos(a),
           h,
           z - r * Math.sin(a),
-          (realistic ? 0.88 : 1.46) * s,
-          (realistic ? 0.65 : 1.16) * s,
-          (realistic ? 0.88 : 1.4) * s,
+          (realistic ? 0.88 : 1.23) * s,
+          (realistic ? 0.65 : 1.03) * s,
+          (realistic ? 0.88 : 1.17) * s,
           [
             "#29432b",
             "#365930",
@@ -147,11 +216,11 @@ export function Landscape({ city }: { city: boolean }) {
           a,
           0,
         );
-        if (realistic) {
-          for (let spray = 0; spray < 7; spray++) {
+        if (realistic || j < 5) {
+          for (let spray = 0; spray < (realistic ? 7 : 2); spray++) {
             const turn = a + (random() - 0.5) * 2.65;
-            const reach = (1.06 + random() * 1.4) * s;
-            const size = (1.35 + random() * 1.25) * s;
+            const reach = (1.2 + random() * 1.27) * s;
+            const size = (1.36 + random() * 1.16) * s;
             item(
               5,
               x + Math.cos(turn) * reach,
@@ -318,11 +387,12 @@ export function Landscape({ city }: { city: boolean }) {
       b.instanceMatrix.needsUpdate = true;
       if (b.instanceColor) b.instanceColor.needsUpdate = true;
       b.computeBoundingSphere();
+      if (b.boundingSphere) b.boundingSphere.radius += 0.25;
     }
   }, [city]);
   return (
     <>
-      {[800, 3400, 1700, 120, 320, 1400].map((limit, k) => (
+      {[960, 3800, 2050, 160, 320, 3600].map((limit, k) => (
         <instancedMesh
           key={k}
           castShadow={k < 2 || k === 4}
@@ -333,7 +403,7 @@ export function Landscape({ city }: { city: boolean }) {
           }}
         >
           {k === 0 ? (
-            <cylinderGeometry args={[0.62, 1, 1, 6]} />
+            <cylinderGeometry args={[0.62, 1, 1, 8]} />
           ) : k === 1 ? (
             <primitive object={crown} attach="geometry" />
           ) : k === 2 ? (
@@ -347,10 +417,23 @@ export function Landscape({ city }: { city: boolean }) {
           )}
           <meshStandardMaterial
             roughness={0.89}
-            map={k === 5 ? broadleaf : null}
-            alphaTest={k === 5 ? 0.54 : 0}
+            map={k === 0 ? bark : k === 1 ? leaves : k === 5 ? broadleaf : null}
+            bumpMap={k === 0 ? bark : null}
+            bumpScale={0.055}
+            emissive={k === 1 || k === 4 || k === 5 ? "#4e6439" : "#000000"}
+            emissiveIntensity={0.25}
+            emissiveMap={k === 1 ? leaves : k === 5 ? broadleaf : null}
+            alphaTest={k === 5 ? 0.47 : 0}
             side={k >= 4 ? T.DoubleSide : T.FrontSide}
+            {...windShaders[k]}
           />
+          {(k === 1 || k === 4) && (
+            <meshDepthMaterial
+              attach="customDepthMaterial"
+              depthPacking={T.RGBADepthPacking}
+              {...windShaders[k]}
+            />
+          )}
         </instancedMesh>
       ))}
     </>

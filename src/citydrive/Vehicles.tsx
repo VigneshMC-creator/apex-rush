@@ -7,7 +7,9 @@ import {
   trafficPose,
   elevation,
   porscheBodyOffset,
+  frontWheelAngle,
   tireContactHeight,
+  vehicleSpecs,
   slope,
   type Car,
   type Drive,
@@ -16,6 +18,7 @@ import {
 import type { Controls } from "./DriveScene";
 import { OptionalAsset } from "./OptionalAsset";
 import { radiatorTexture } from "./Scenery";
+import { automotivePaint, exteriorGlass, rubberDetail } from "./VehicleFinish";
 import {
   partitionFaces,
   splitWheelGeometry,
@@ -31,7 +34,7 @@ export const cameras = [
   "wide",
 ] as const;
 export type View = (typeof cameras)[number];
-const roadCameras = ["chase", "front", "side", "orbit", "fpv"] as const;
+const roadCameras = ["chase", "front", "side", "orbit", "fpv", "cockpit"] as const;
 export function vehicleCameras(car: Car): readonly View[] {
   return car === "porsche" ? cameras : roadCameras;
 }
@@ -392,6 +395,7 @@ export function Exterior({
     body.add(grille);
     body.updateMatrixWorld(true);
     const wheelParts: T.Mesh<T.BufferGeometry, T.Material>[] = [];
+    const rubberMeshes: { mesh: T.Mesh; i: number }[] = [];
     const indices: T.BufferGeometry[] = [];
     const wheels = wheelCenters.map((wheel, i) => {
       const steer = new T.Group();
@@ -440,11 +444,15 @@ export function Exterior({
         o.name !== "headlights_flash_lights_0"
       )
         return;
-      const m = (o.material = o.material.clone() as T.MeshStandardMaterial);
+      const source = o.material as T.MeshStandardMaterial;
+      const m = (o.material =
+        name === "windows" ? exteriorGlass(source)
+          : name === "body_main" ? automotivePaint(source)
+            : source.clone());
       owned.add(m);
       if (name === "body_main") {
         paints.add(m);
-        m.roughness = 0.175;
+        m.roughness = 0.26;
         m.metalness = 0.44;
       }
       if (name === "windows") {
@@ -515,6 +523,7 @@ export function Exterior({
         mesh.applyMatrix4(local);
         mesh.position.sub(wheel.pivot);
         (part.material.name === "brakes" ? wheel.steer : wheel.roll).add(mesh);
+        if (part.material.name === "tires") rubberMeshes.push({ mesh, i });
       });
       if (rest) {
         indices.push(rest);
@@ -522,6 +531,13 @@ export function Exterior({
       } else part.removeFromParent();
     }
     for (const wheel of wheels) body.add(wheel.steer);
+    body.updateMatrixWorld(true);
+    for (const { mesh, i } of rubberMeshes) {
+      const { roll, radius } = wheels[i];
+      const material = rubberDetail(mesh.material as T.MeshStandardMaterial, mesh, roll, radius, "z");
+      mesh.material = material;
+      owned.add(material);
+    }
 
     return {
       body,
@@ -559,16 +575,14 @@ export function Exterior({
     shade.current!.visible = active;
     if (!active) return;
     const s = sim.current;
-    const distance = T.MathUtils.lerp(
-      s.previousWheelDistance,
-      s.wheelDistance,
-      s.alpha,
-    );
     car.body.updateWorldMatrix(true, false);
     car.bodyUp.setFromMatrixColumn(car.body.matrixWorld, 1).normalize();
     for (const wheel of car.wheels) {
-      wheel.roll.rotation.z = (-distance / wheel.radius) % (Math.PI * 2);
-      wheel.steer.rotation.y = wheel.steering ? s.steer : 0;
+      const offset = wheel.pivot.z;
+      wheel.roll.rotation.z = (-s.wheelTravel(offset) / wheel.radius) % (Math.PI * 2);
+      wheel.steer.rotation.y = wheel.steering
+        ? frontWheelAngle(s.renderSteer, vehicleSpecs.porsche.wheelbase, offset)
+        : 0;
       const center = car.contactPoint
         .copy(wheel.pivot)
         .applyMatrix4(car.body.matrixWorld);
@@ -582,7 +596,7 @@ export function Exterior({
       // the average road plane. Compare the tire's loaded radius in world space.
       const travel =
         (pavement + wheel.radius - center.y) / Math.max(0.8, car.bodyUp.y);
-      wheel.steer.position.y = wheel.pivot.y + Math.max(-0.19, travel);
+      wheel.steer.position.y = wheel.pivot.y + T.MathUtils.clamp(travel, -0.19, 0.19);
     }
     const sceneKey = c.time + c.map;
     const now = clock.elapsedTime;

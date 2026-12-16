@@ -12,6 +12,7 @@ import {
   MAX_SPEED_KMH,
   chassisContact,
   groundHeight,
+  vehicleSpecs,
   Drive,
   type Car,
   type RoadMap,
@@ -19,6 +20,7 @@ import {
 import { CityLife } from "./CityLife";
 import { City } from "./City";
 import { PlayerVehicle } from "./PlayerVehicle";
+import { GarageCockpit, garageSeats } from "./GarageCockpit";
 import { OptionalAsset } from "./OptionalAsset";
 import { TireEffects } from "./TireEffects";
 import { FrameBudget } from "./FrameBudget";
@@ -52,6 +54,8 @@ export type Controls = {
   wipers: boolean;
   lights: boolean;
   interior: boolean;
+  dashNeon: boolean;
+  doorNeon: boolean;
   startUntil?: number;
   engine: boolean;
   map: RoadMap;
@@ -247,11 +251,13 @@ function DriveSceneImpl({
         dt,
       );
       const zoom = focus.current;
+      const garageSeat = car !== "porsche" && c.mode === "cockpit" ? garageSeats[car] : null;
       a.v.set(
         c.mode === "cockpit" ? -0.34 : 0,
-        c.mode === "cockpit" ? 0.333 : c.mode === "wide" ? 0.34 : 0.85,
+        c.mode === "cockpit" ? 0.333 : c.mode === "wide" ? 0.34 : vehicleSpecs[car].height * 0.42,
         c.mode === "cockpit" ? 0.31 : c.mode === "wide" ? 0.64 : -1.65,
       );
+      if (garageSeat) a.v.fromArray(garageSeat.eye);
       g.updateWorldMatrix(true, false);
       camera.position.copy(g.localToWorld(a.v));
       camera.quaternion
@@ -265,7 +271,7 @@ function DriveSceneImpl({
                   ? 0.14
                   : c.mode === "wide"
                     ? 0.24
-                    : 0),
+                    : -(garageSeat?.pitch ?? 0)),
               look.current.x * (1 - zoom) - 0.46 * zoom,
               0,
               "YXZ",
@@ -283,8 +289,9 @@ function DriveSceneImpl({
                 ? 0.74
                 : 0) +
           look.current.x;
+        const spec = vehicleSpecs[car];
         const radius =
-          (c.mode === "chase" ? 5.25 : 5.25) *
+          (3 + spec.halfLength) *
           Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
@@ -300,7 +307,7 @@ function DriveSceneImpl({
         );
         camera.lookAt(
           g.position.x,
-          g.position.y + (c.mode === "chase" ? 0.2 : 0.02),
+          g.position.y + spec.height * (c.mode === "chase" ? 0.16 : 0.06),
           g.position.z,
         );
       }
@@ -323,9 +330,9 @@ function DriveSceneImpl({
     }
     if (sun.current) {
       sun.current.position.set(
-        s.x + (time === "evening" ? -13 : 30),
-        time === "evening" ? 10 : 55,
-        s.z - (time === "evening" ? 55 : 25),
+        s.x + (time === "evening" ? -13 : 48),
+        groundHeight(map, s.x, s.z) + (time === "evening" ? 10 : 42),
+        s.z - (time === "evening" ? 55 : 77),
       );
       sun.current.target.position.set(s.x, groundHeight(map, s.x, s.z), s.z);
       sun.current.target.updateMatrixWorld();
@@ -372,13 +379,13 @@ function DriveSceneImpl({
         args={[
           time === "evening" ? "#c7d6ff" : "#eef2f3",
           time === "evening" ? "#886177" : "#8b847a",
-          time === "night" ? 0.55 : 1.02,
+          time === "night" ? 0.55 : time === "evening" ? 1.02 : 1.24,
         ]}
       />
       <directionalLight
         ref={sun}
-        position={[30, 55, -25]}
-        intensity={time === "night" ? 0.16 : time === "evening" ? 1.55 : 1.8}
+        position={[48, 42, -77]}
+        intensity={time === "night" ? 0.16 : time === "evening" ? 1.55 : 2.55}
         color={time === "evening" ? "#ffb475" : "#f7f2e8"}
         castShadow
         shadow-mapSize={[1024, 1024]}
@@ -393,6 +400,20 @@ function DriveSceneImpl({
           intensity={time === "night" ? 0.3 : 2}
           position={[0, 5, -4]}
           scale={[8, 4, 1]}
+        />
+        <Lightformer
+          intensity={time === "night" ? 0.15 : 0.9}
+          color="#dbeaff"
+          position={[-5, 1.9, 2]}
+          rotation-y={Math.PI / 2}
+          scale={[5, 1.6, 1]}
+        />
+        <Lightformer
+          intensity={time === "night" ? 0.12 : 0.6}
+          color="#fff0db"
+          position={[5, 2.4, -1]}
+          rotation-y={-Math.PI / 2}
+          scale={[6, 2.5, 1]}
         />
       </Environment>
       <City map={map} night={time !== "day"} sim={sim} />
@@ -412,9 +433,12 @@ function DriveSceneImpl({
             </group>
           </>
         ) : (
-          <OptionalAsset key={car}>
-            <PlayerVehicle id={car} controls={controls} sim={sim} />
-          </OptionalAsset>
+          <group key={car}>
+            <OptionalAsset>
+              <PlayerVehicle id={car} controls={controls} sim={sim} />
+            </OptionalAsset>
+            <GarageCockpit id={car} controls={controls} sim={sim} />
+          </group>
         )}
         <object3D ref={beamTarget} position={[0, -1.9, -25]} />
         <spotLight

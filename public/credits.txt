@@ -74,3 +74,6 @@ Extracted and optimized the terrain mesh as forest-ground.glb.
 https://creativecommons.org/licenses/by/4.0/
 
 The garage exports preserve the original skins and complete wheel assemblies. The Ferrari garage export is distributed under the same CC BY-NC-SA 4.0 terms above. The BMW and Toyota garage exports retain their CC BY 4.0 terms.
+
+Leafy Grass diffuse and tangent-space normals by Charlotte Baglioni, Poly Haven, CC0. Resized and compressed for runtime use.
+https://polyhaven.com/a/leafy_grass

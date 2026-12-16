@@ -6,7 +6,11 @@ import { Crowd, Junctions } from "./Population";
 import { useFrame } from "@react-three/fiber";
 
 import * as T from "three";
-import { type Drive, type RoadMap } from "./physics";
+import { cityBounds, elevation, type Drive, type RoadMap } from "./physics";
+const cityCenterZ = (cityBounds.north + cityBounds.south) / 2;
+const cityDepth = cityBounds.south - cityBounds.north;
+const southGrade = elevation(cityBounds.south);
+
 export function CityLife({
   map,
   night,
@@ -24,7 +28,7 @@ export function CityLife({
         const a = (i * Math.PI) / 16;
         return {
           x: Math.cos(a) * 410,
-          z: Math.sin(a) * 410,
+          z: cityCenterZ + Math.sin(a) * (cityDepth / 2 + 118),
           h: 12 + Math.sin(i * 17) ** 2 * 17,
         };
       }),
@@ -49,7 +53,7 @@ export function CityLife({
   return (
     <>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.08, 0]}>
-        <planeGeometry args={[850, 850]} />
+        <planeGeometry args={[1000, 1100]} />
         <meshStandardMaterial color="#637354" />
       </mesh>
       {hills.map((h, i) => (
@@ -69,17 +73,29 @@ export function CityLife({
       {map === "city" ? (
         <>
           {[-1, 1].map((s) => (
-            <group key={s}>
-              <mesh position={[s * 296, 3, 48]}>
-                <boxGeometry args={[1, 15, 500]} />
-                <meshStandardMaterial color="#696556" />
-              </mesh>
-              <mesh position={[0, 3, 48 + s * 248]}>
-                <boxGeometry args={[592, 15, 1]} />
-                <meshStandardMaterial color="#696556" />
-              </mesh>
-            </group>
+            <mesh key={s} position={[s * (cityBounds.east + 8), 3, cityCenterZ]}>
+              <boxGeometry args={[1, 15, cityDepth + 16]} />
+              <meshStandardMaterial color="#696556" />
+            </mesh>
           ))}
+          <mesh position={[0, 3, cityBounds.north - 8]}>
+            <boxGeometry args={[2 * (cityBounds.east + 8), 15, 1]} />
+            <meshStandardMaterial color="#696556" />
+          </mesh>
+          <mesh position={[0, southGrade + 0.31, cityBounds.south + 7]}>
+            <boxGeometry args={[2 * (cityBounds.east + 8), 0.62, 0.48]} />
+            <meshStandardMaterial color="#8c8a7e" roughness={0.92} />
+          </mesh>
+          <mesh
+            rotation={[-Math.PI / 2 + Math.atan2(southGrade, 48), 0, 0]}
+            position={[0, southGrade / 2 - 0.015, cityBounds.south + 36]}
+            receiveShadow
+          >
+            <planeGeometry
+              args={[2 * (cityBounds.east + 12), Math.hypot(48, southGrade)]}
+            />
+            <meshStandardMaterial color="#66774e" roughness={1} />
+          </mesh>
         </>
       ) : (
         <SignLabel position={[0, 4, -183]} height={1}>

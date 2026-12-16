@@ -5,13 +5,24 @@ import { TollywoodAssets } from "./TollywoodAssets";
 import { District } from "./District";
 
 import * as T from "three";
-import { elevation, slope, buildings, benchParts, type Drive } from "./physics";
+import {
+  elevation,
+  slope,
+  buildings,
+  benchParts,
+  cityBounds,
+  cityGrid,
+  type Drive,
+} from "./physics";
 import { asphaltTexture, facade, SignLabel } from "./Scenery";
 import { useSurfaceMaps } from "./SurfaceMaps";
 import { useRoadOcclusion } from "./useRoadOcclusion";
 import { roadOcclusionArea } from "./LookoutCorridor";
 import { RouteDetails } from "./RouteDetails";
 import { tollywoodLookout } from "./Navigation";
+const roadCenterZ = (cityBounds.north + cityBounds.south) / 2;
+const roadLength = cityBounds.south - cityBounds.north + 24;
+const roadWidth = cityBounds.east - cityBounds.west + 24;
 const lookoutBench = benchParts(0, -196.4, 2.4);
 function Lookout() {
   const { x, z } = tollywoodLookout;
@@ -91,7 +102,7 @@ export function City({
   const roadMaps = useSurfaceMaps(
     "road",
     map === "city" ? 250 : map === "highway" ? 7.5 : 3.75,
-    map === "city" ? 210 : 166.7,
+    map === "city" ? roadLength / 2.4 : 166.7,
   );
   const asphalt = useMemo(() => asphaltTexture(), []),
     wall = useMemo(() => facade(), []),
@@ -127,36 +138,38 @@ export function City({
   useLayoutEffect(() => {
     const o = new T.Object3D();
     let j = 0;
-    for (let i = -6; i <= 6; i++)
-      for (let k = -35; k <= 35; k++) {
-        if (k % 6 === 0 || Math.abs(k % 6) === 1 || Math.abs(k % 6) === 5)
-          continue;
-        if (k >= -24) {
-          o.position.set(i * 48, 0.032 + elevation(k * 8), k * 8);
-          o.rotation.x = -Math.atan(slope(k * 8));
-          o.rotation.y = 0;
-          o.updateMatrix();
-          marks.current?.setMatrixAt(j++, o.matrix);
-        }
-        if (i < -4) continue;
-        o.rotation.x = 0;
-        o.position.set(k * 8, 0.026 + elevation(i * 48), i * 48);
-        o.rotation.y = Math.PI / 2;
+    for (let i = cityGrid.west; i <= cityGrid.east; i++) {
+      for (let k = cityGrid.north * 6; k <= cityGrid.south * 6; k++) {
+        if (Math.abs(k % 6) % 5 < 2) continue;
+        const z = k * 8;
+        o.position.set(i * 48, 0.032 + elevation(z), z);
+        o.rotation.set(-Math.atan(slope(z)), 0, 0);
         o.updateMatrix();
         marks.current?.setMatrixAt(j++, o.matrix);
       }
+    }
+    for (let i = cityGrid.north; i <= cityGrid.south; i++) {
+      for (let k = cityGrid.west * 6; k <= cityGrid.east * 6; k++) {
+        if (Math.abs(k % 6) % 5 < 2) continue;
+        const z = i * 48;
+        o.position.set(k * 8, 0.026 + elevation(z), z);
+        o.rotation.set(0, Math.PI / 2, 0);
+        o.updateMatrix();
+        marks.current?.setMatrixAt(j++, o.matrix);
+      }
+    }
     if (marks.current) marks.current.count = j;
     for (const r of [marks])
       if (r.current) r.current.instanceMatrix.needsUpdate = true;
   }, [map]);
   const roads = useMemo(() => {
-    const g = new T.PlaneGeometry(600, 504, 1, 504);
+    const g = new T.PlaneGeometry(roadWidth, roadLength, 1, roadLength);
     const vertices = g.attributes.position;
     const wear = new Float32Array(vertices.count * 3);
     const occlusionUV = new Float32Array(vertices.count * 2);
     const { minX, maxX, minZ, maxZ } = roadOcclusionArea;
     for (let j = 0; j < vertices.count; j++) {
-      const z = 48 - vertices.getY(j);
+      const z = roadCenterZ - vertices.getY(j);
       vertices.setZ(j, elevation(z));
       occlusionUV.set(
         [(vertices.getX(j) - minX) / (maxX - minX), (maxZ - z) / (maxZ - minZ)],
@@ -176,7 +189,7 @@ export function City({
     <>
       {map === "city" && (
         <mesh
-          position={[0, 0, 48]}
+          position={[0, 0, roadCenterZ]}
           geometry={roads}
           rotation={[-Math.PI / 2, 0, 0]}
           receiveShadow
@@ -222,16 +235,7 @@ export function City({
         ))}
       {map !== "city" && (
         <>
-          <mesh
-            position={[0, 0.015, 0]}
-            rotation={[-Math.PI / 2, 0, 0]}
-            receiveShadow
-          >
-            <planeGeometry args={[400, 400]} />
-            <meshStandardMaterial
-              color={map === "country" ? "#52643d" : "#74776e"}
-            />
-          </mesh>
+          <RoadsideGround />
           <mesh
             position={[0, 0.021, 0]}
             rotation={[-Math.PI / 2, 0, 0]}
@@ -281,5 +285,21 @@ export function City({
       </instancedMesh>
       {night && <pointLight ref={lamp} distance={23} color="#ffe4bd" />}
     </>
+  );
+}
+
+function RoadsideGround() {
+  const grass = useSurfaceMaps("grass", 200, 200);
+  return (
+    <mesh position={[0, 0.015, 0]} rotation-x={-Math.PI / 2} receiveShadow>
+      <planeGeometry args={[400, 400]} />
+      <meshStandardMaterial
+        color={grass ? "#d0d8bf" : "#52643d"}
+        map={grass?.color}
+        normalMap={grass?.normal}
+        normalScale={[0.62, 0.62]}
+        roughness={0.96}
+      />
+    </mesh>
   );
 }

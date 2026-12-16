@@ -27,7 +27,7 @@ export function splitWheelGeometry(
 export function partitionFaces(
   source: T.BufferGeometry,
   groupCount: number,
-  classify: (center: T.Vector3) => number,
+  classify: (center: T.Vector3, faceOffset: number) => number,
 ) {
   const positions = source.getAttribute("position");
   const index = source.getIndex();
@@ -44,7 +44,7 @@ export function partitionFaces(
     center.add(point.fromBufferAttribute(positions, b));
     center.add(point.fromBufferAttribute(positions, c));
     center.multiplyScalar(1 / 3);
-    groups[classify(center)].push(a, b, c);
+    groups[classify(center, face)].push(a, b, c);
   }
 
   return groups.map((indices) => {

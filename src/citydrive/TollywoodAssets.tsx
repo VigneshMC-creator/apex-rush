@@ -1,4 +1,5 @@
 import { useGLTF } from "@react-three/drei";
+import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import { OptionalAsset } from "./OptionalAsset";
@@ -24,10 +25,12 @@ function ModelInstances({
   id,
   placements,
   castShadow,
+  sway = false,
 }: {
   id: string;
   placements: Placement[];
   castShadow?: boolean;
+  sway?: boolean;
 }) {
   const { scene } = useGLTF(`./tollywood/${id}.glb`);
   const models = useMemo(() => {
@@ -48,12 +51,16 @@ function ModelInstances({
     return { parts, size };
   }, [scene]);
   const batches = useRef<T.InstancedMesh[]>([]);
+  const applyWind = useRef<((time: number) => void) | undefined>(undefined);
+  useFrame(({ clock }) => applyWind.current?.(clock.elapsedTime));
   useLayoutEffect(() => {
     const transform = new T.Object3D();
     const instance = new T.Matrix4();
     const { size } = models;
-    models.parts.forEach(({ local }, index) => {
-      const batch = batches.current[index];
+    const breeze = sway
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+    const update = (time: number) => {
       for (const [i, at] of placements.entries()) {
         const scale = at.height / size.y;
         transform.position.set(at.x, at.y, at.z);
@@ -64,15 +71,36 @@ function ModelInstances({
           at.width === undefined ? scale : at.width / size.z,
         );
         transform.updateMatrix();
-        batch.setMatrixAt(
-          i,
-          instance.multiplyMatrices(transform.matrix, local),
-        );
+        if (breeze && !breeze.matches) {
+          const phase = at.x * 0.043 + at.z * 0.031;
+          const gust =
+            0.019 * Math.sin(time * 1.75 + phase) +
+            0.008 * Math.sin(time * 3.7 - phase * 1.3);
+          // Shear the asset from its ground pivot so the crown moves and the roots stay put.
+          transform.matrix.elements[4] = scale * gust;
+          transform.matrix.elements[6] =
+            scale * (gust * 0.45 + 0.005 * Math.sin(time * 1.4 - phase));
+        }
+        models.parts.forEach(({ local }, index) => {
+          batches.current[index].setMatrixAt(
+            i,
+            instance.multiplyMatrices(transform.matrix, local),
+          );
+        });
       }
-      batch.instanceMatrix.needsUpdate = true;
+      for (const batch of batches.current) batch.instanceMatrix.needsUpdate = true;
+    };
+    update(0);
+    for (const batch of batches.current) {
+      if (sway) batch.instanceMatrix.setUsage(T.DynamicDrawUsage);
       batch.computeBoundingSphere();
-    });
-  }, [models, placements]);
+      if (sway && batch.boundingSphere) batch.boundingSphere.radius += 0.25;
+    }
+    applyWind.current = sway ? update : undefined;
+    return () => {
+      applyWind.current = undefined;
+    };
+  }, [models, placements, sway]);
   return models.parts.map(({ mesh }, i) => (
     <instancedMesh
       key={mesh.uuid}
@@ -199,7 +227,11 @@ export function TollywoodAssets(look: BuildingLook) {
       ))}
       {decor.map(({ id, placements }) => (
         <OptionalAsset key={id}>
-          <ModelInstances id={id} placements={placements} />
+          <ModelInstances
+            id={id}
+            placements={placements}
+            sway={id === "park-tree" || id === "park-tree-2"}
+          />
         </OptionalAsset>
       ))}
     </>

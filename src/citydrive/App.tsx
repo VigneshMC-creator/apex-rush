@@ -48,6 +48,8 @@ export function App() {
       wipers: false,
       lights: false,
       interior: false,
+      dashNeon: true,
+      doorNeon: false,
       engine: false,
     }),
     hud = useRef<HTMLDivElement>(null),
@@ -62,7 +64,9 @@ export function App() {
     [running, setRunning] = useState(false),
     [ready, setReady] = useState(false),
     [menu, setMenu] = useState(false),
-    [mediaError, setMediaError] = useState("");
+    [mediaError, setMediaError] = useState(""),
+    [dashNeon, setDashNeon] = useState(true),
+    [doorNeon, setDoorNeon] = useState(false);
   useEffect(() => {
     save({ quality, car, temp, map, time });
   }, [quality, car, temp, map, time]);
@@ -138,6 +142,8 @@ export function App() {
       c.media = next;
     }
     if (key === "KeyI") c.interior = !c.interior;
+    if (key === "KeyX") setDashNeon((c.dashNeon = !c.dashNeon));
+    if (key === "KeyU") setDoorNeon((c.doorNeon = !c.doorNeon));
     if (key === "KeyH") horn();
   };
   const cameraView = (v: View) => {
@@ -315,10 +321,10 @@ export function App() {
             aria-label="Vehicle"
             onChange={(e) => {
               const next = e.target.value as Controls["car"];
+              const currentView = controls.current.mode;
               controls.current.car = next;
-              cameraView(next === "porsche" ? "cockpit" : "chase");
+              cameraView(vehicleCameras(next).includes(currentView) ? currentView : "cockpit");
               setCar(next);
-              controls.current.reset++;
             }}
           >
             <option value="porsche">Porsche 911</option>
@@ -425,6 +431,12 @@ export function App() {
         >
           <button onClick={() => accessory("KeyB")}>
             {running ? "Stop engine" : "Start engine"} (B)
+          </button>
+          <button aria-pressed={dashNeon} onClick={() => accessory("KeyX")}>
+            Dash neon (X)
+          </button>
+          <button aria-pressed={doorNeon} onClick={() => accessory("KeyU")}>
+            Door neon (U)
           </button>
           {[
             ["KeyQ", "◀"],
