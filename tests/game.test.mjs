@@ -18,6 +18,9 @@ import {
   elevation,
   groundHeight,
   frontWheelAngle,
+  indexScenery,
+  parkLinks,
+  linkCenter,
   tireContactHeight,
   chassisContact,
   cars,
@@ -65,7 +68,7 @@ test("traffic position and velocity match signals and collision pose", () => {
     }
 });
 test("session preferences are bounded and survive blocked storage", () => {
-  let data = '{"quality":"bad","temp":100}';
+  let data = '{"quality":"bad","temp":100,"neonColor":"broken"}';
   globalThis.sessionStorage = {
     getItem: () => data,
     setItem: (_, v) => (data = v),
@@ -73,6 +76,7 @@ test("session preferences are bounded and survive blocked storage", () => {
   const settings = restore(true);
   assert.equal(settings.quality, "low");
   assert.equal(settings.temp, 21);
+  assert.equal(settings.neonColor, "blue");
   data = '{"car":"amg"}';
   assert.equal(restore(false).car, "porsche");
   data = '{"car":"toyota-fortuner"}';
@@ -81,6 +85,7 @@ test("session preferences are bounded and survive blocked storage", () => {
   data = '{"car":"ferrari-laferrari"}';
   assert.equal(restore(false).car, "ferrari-laferrari");
   settings.temp = 24;
+  settings.neonColor = "rgb";
   save(settings);
   assert.deepEqual(restore(false), settings);
   delete globalThis.sessionStorage;
@@ -234,6 +239,34 @@ test("the inner tire steers further while the outer tire rolls further", () => {
   assert.ok(reverse.wheelTravel(left) < 0);
 });
 
+test("rain reduces grip and trees stop the vehicle near park routes", () => {
+  const dry = new Drive("highway");
+  const wet = new Drive("highway");
+  wet.wetness = 1;
+  dry.vz = wet.vz = -22;
+  for (let i = 0; i < 20; i++) {
+    dry.step({ ...input, gas: 0, turn: 1 }, "porsche", 1 / 120);
+    wet.step({ ...input, gas: 0, turn: 1 }, "porsche", 1 / 120);
+  }
+  assert.ok(dry.yawRate > wet.yawRate);
+
+  const drive = new Drive("city");
+  const xyz = { x: 4, z: 14 };
+  Object.assign(drive, { x: xyz.x, z: 18, vz: -12 });
+  drive.scenery = indexScenery([{ ...xyz, halfX: 0.19, halfZ: 0.19 }]);
+  let impact = 0;
+  for (let i = 0; i < 45; i++) {
+    drive.step(input, "porsche", 1 / 120);
+    impact = Math.max(impact, drive.impact);
+  }
+  assert.ok(drive.z >= 16.4 && impact > 0.4);
+  for (const link of parkLinks) {
+    const z = linkCenter(60, link);
+    assert.ok(Math.abs(z - link.z) > 5);
+    assert.equal(roadSurface("city", 60, z), "asphalt");
+  }
+});
+
 test("surface grip limits fast cornering and a released handbrake restores grip", () => {
   const held = { gas: 0, turn: 1, drift: false, boost: false };
   const build = (x, z) => {
@@ -286,6 +319,7 @@ test("city bridge piers stop a vehicle while the roadway under the span stays op
 test("tree collisions separate the car and register an impact", () => {
   const vehicle = new Drive("city");
   Object.assign(vehicle, { x: -34, z: -31, vz: -10 });
+  vehicle.scenery = indexScenery([{ x: -34, z: -34, halfX: 0.18, halfZ: 0.18 }]);
   for (let i = 0; i < 12; i++)
     vehicle.step({ ...input, gas: 0 }, "porsche", 1 / 120);
   assert.ok(vehicle.impact > 0);

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import { cityBounds, cityGrid, elevation } from "./physics";
+import { cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
 export type Point = { x: number; z: number; name?: string };
 const streets = [
   "Westgate",
@@ -47,6 +47,7 @@ export const places: Point[] = [
   { name: "Southbank", x: 96, z: 288 },
   { name: "Foundry District", x: -48, z: 336 },
   { name: "Skyline Park", x: 48, z: 384 },
+  ...parkLinks.map(link => ({ name: link.name, x: 72, z: link.z })),
   { name: "Highway exit", x: 288, z: 0 },
   { name: "Country exit", x: -288, z: 0 },
 ];
@@ -64,7 +65,17 @@ export function pin(x: number, z: number): Point {
   };
 }
 const inside = (p: Point) => p.x < -7 && p.x > -41 && p.z > 6 && p.z < 42;
-export function route(start: Point, end: Point) {
+export function route(start: Point, end: Point): Point[] {
+  const link = parkLinks.find((candidate) => end.name === candidate.name);
+  if (link) {
+    const entry = start.x < 72 ? 48 : 96;
+    const approach = route(start, { x: entry, z: link.z });
+    for (let n = 1; n <= 12; n++) {
+      const x = entry + (72 - entry) * n / 12;
+      approach.push({ x, z: linkCenter(x, link) });
+    }
+    return approach;
+  }
   const points = [start];
   let x = start.x,
     z = start.z;
@@ -101,6 +112,8 @@ export function route(start: Point, end: Point) {
 }
 function street(p: Point) {
   if (inside(p)) return "Central parking";
+  const link = parkLinkAt(p.x, p.z);
+  if (link) return link.name;
   return Math.abs(p.x - snap(p.x)) < Math.abs(p.z - snap(p.z))
     ? streets[
         clamp(Math.round(p.x / 48) - cityGrid.west, 0, streets.length - 1)
@@ -141,6 +154,10 @@ export function drawMap(
     for (let i = cityGrid.north; i <= cityGrid.south; i++) {
       ctx.moveTo(X(cityBounds.west), Z(i * 48));
       ctx.lineTo(X(cityBounds.east), Z(i * 48));
+    }
+    for (const link of parkLinks) {
+      ctx.moveTo(X(48), Z(link.z));
+      for (let x = 50; x <= 96; x += 2) ctx.lineTo(X(x), Z(linkCenter(x, link)));
     }
   }
   ctx.stroke();
@@ -254,6 +271,14 @@ export function Navigation({
               d={`M${cityBounds.west} ${(i + cityGrid.north) * 48}h${cityBounds.east - cityBounds.west}`}
             />
           ))}
+        {city && parkLinks.map(link => (
+          <path key={link.name} fill="none"
+            d={Array.from({ length: 25 }, (_, i) => {
+              const x = 48 + 2 * i;
+              return `${i ? "L" : "M"}${x} ${linkCenter(x, link)}`;
+            }).join("")}
+          />
+        ))}
         {c.destination && (
           <polyline
             fill="none"

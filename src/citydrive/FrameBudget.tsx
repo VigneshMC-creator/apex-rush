@@ -5,7 +5,7 @@ import { outside } from "./Vehicles";
 
 // Include the mirror passes in both the timer and renderer counters.
 export function FrameBudget({ controls }: { controls: { current: Controls } }) {
-  const { gl, setDpr } = useThree();
+  const { gl, setDpr, size } = useThree();
   const state = useMemo(
     () => ({
       pending: 0,
@@ -57,7 +57,7 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     gl.shadowMap.enabled =
       state.shadows &&
       (c.quality === "high" ||
-        (c.quality === "medium" && outside(c.mode)));
+        (c.quality === "medium" && c.weather === "clear" && outside(c.mode)));
     if (
       ext &&
       state.query &&
@@ -105,7 +105,10 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     const fps = state.frames / state.elapsed,
       dpr = gl.getPixelRatio(),
       quality = controls.current.quality;
-    const max = Math.min(
+    const { width, height } = size;
+    const max = controls.current.weather === "rain-4k"
+      ? Math.min(2, 3840 / width, 2160 / height)
+      : Math.min(
       devicePixelRatio,
       quality === "high" ? 2 : quality === "medium" ? 1.25 : 1,
     );

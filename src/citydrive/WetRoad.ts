@@ -1,0 +1,144 @@
+import * as T from "three";
+import { groundHeight, slope, type Drive } from "./physics";
+
+export function createRoadReflection() {
+  const target = new T.WebGLRenderTarget(512, 288);
+  const image: { value: T.Texture | null } = { value: target.texture };
+  const projection = { value: new T.Matrix4() };
+  const enabled = { value: 0 };
+  const ground = { value: new T.Vector4() };
+  const camera = new T.PerspectiveCamera();
+  const point = new T.Vector3(), normal = new T.Vector3(),
+    direction = new T.Vector3(), up = new T.Vector3();
+  const clip = new T.Plane();
+  const clipVector = new T.Vector4(), corner = new T.Vector4();
+  let next = 0;
+  function update(gl: T.WebGLRenderer, scene: T.Scene, view: T.Camera, drive: Drive, now: number) {
+    if (drive.wetness < 0.08 || !(view instanceof T.PerspectiveCamera)) {
+      enabled.value = 0;
+      return;
+    }
+    if (now < next) return;
+    next = now + (gl.getPixelRatio() < 0.75 ? 0.17 : 0.11);
+    point.set(drive.x, groundHeight(drive.map, drive.x, drive.z), drive.z);
+    normal.set(0, 1, drive.map === "city" ? -slope(drive.z) : 0).normalize();
+    clip.setFromNormalAndCoplanarPoint(normal, point);
+    ground.value.set(normal.x, normal.y, normal.z, clip.constant);
+    camera.position.copy(view.position).addScaledVector(normal, -2 * clip.distanceToPoint(view.position));
+    view.getWorldDirection(direction).reflect(normal);
+    up.setFromMatrixColumn(view.matrixWorld, 1).reflect(normal);
+    camera.up.copy(up);
+    camera.lookAt(direction.add(camera.position));
+    camera.updateMatrixWorld(true);
+    camera.projectionMatrix.copy(view.projectionMatrix);
+    projection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    // Move the reflected camera's near plane to the road without compiling
+    // a second globally clipped material for every object in the city.
+    clip.applyMatrix4(camera.matrixWorldInverse);
+    clipVector.set(clip.normal.x, clip.normal.y, clip.normal.z, clip.constant);
+    const e = camera.projectionMatrix.elements;
+    corner.set((Math.sign(clipVector.x) + e[8]) / e[0],
+      (Math.sign(clipVector.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+    clipVector.multiplyScalar(2 / clipVector.dot(corner));
+    e[2] = clipVector.x;
+    e[6] = clipVector.y;
+    e[10] = clipVector.z + 0.999;
+    e[14] = clipVector.w;
+    camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    const previous = gl.getRenderTarget(), previousFace = gl.getActiveCubeFace(),
+      previousMip = gl.getActiveMipmapLevel(), shadows = gl.shadowMap.autoUpdate,
+      xr = gl.xr.enabled;
+    enabled.value = 0;
+    image.value = null;
+    gl.shadowMap.autoUpdate = false;
+    gl.xr.enabled = false;
+    try {
+      gl.setRenderTarget(target);
+      gl.render(scene, camera);
+    } finally {
+      gl.setRenderTarget(previous, previousFace, previousMip);
+      gl.shadowMap.autoUpdate = shadows;
+      gl.xr.enabled = xr;
+      image.value = target.texture;
+    }
+    enabled.value = 1;
+  }
+  return { image, projection, enabled, ground, update, dispose: () => target.dispose() };
+}
+
+export function roadFinish(
+  time: { value: number },
+  wet: { value: number },
+  reflection: ReturnType<typeof createRoadReflection>,
+) {
+  return (shader: Parameters<T.Material["onBeforeCompile"]>[0]) => {
+    shader.uniforms.roadTime = time;
+    shader.uniforms.roadWetness = wet;
+    shader.uniforms.roadMirror = reflection.image;
+    shader.uniforms.roadProjection = reflection.projection;
+    shader.uniforms.roadMirrorReady = reflection.enabled;
+    shader.uniforms.roadPlane = reflection.ground;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 roadPoint;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nroadPoint = (modelMatrix * vec4(position, 1.)).xyz;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", `#include <common>
+        varying vec3 roadPoint;
+        uniform float roadTime, roadWetness, roadMirrorReady;
+        uniform sampler2D roadMirror;
+        uniform mat4 roadProjection;
+        uniform vec4 roadPlane;
+        float roadRandom(vec2 p) {
+          return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+        }
+        float roadNoise(vec2 p) {
+          vec2 cell = floor(p), f = fract(p);
+          f = f * f * (3. - 2. * f);
+          return mix(mix(roadRandom(cell), roadRandom(cell + vec2(1., 0.)), f.x),
+            mix(roadRandom(cell + vec2(0., 1.)), roadRandom(cell + vec2(1.)), f.x), f.y);
+        }`)
+      .replace(
+        "#include <roughnessmap_fragment>",
+        `#include <roughnessmap_fragment>
+        vec2 roadXZ = roadPoint.xz;
+        float roadWear = sin(roadXZ.x * .16) * cos(roadXZ.y * .21);
+        diffuseColor.rgb *= 0.96 + roadWear * .07;
+        float water = 0.;
+        float stream = 0.;
+        if (roadWetness > .01) {
+          // Low spots collect rain and the long streaks follow the street grade.
+          float pools = roadNoise(roadXZ * vec2(.62, .24)) * .72
+            + roadNoise(roadXZ * 2.2) * .28;
+          water = smoothstep(.43, .75, pools) * roadWetness;
+          stream = sin(roadXZ.x * 23. + sin(roadXZ.y * 4. - roadTime * 7.))
+            * cos(roadXZ.y * 3.4 - roadTime * 5.3);
+          diffuseColor.rgb *= 1. - .32 * roadWetness - water * .12;
+          roughnessFactor = mix(roughnessFactor, .45 - .22 * water + .017 * stream, roadWetness);
+        }`,
+      )
+      .replace(
+        "#include <normal_fragment_maps>",
+        `#include <normal_fragment_maps>
+        if (water > .01) {
+          vec2 ripples = vec2(sin(roadXZ.x * 31. + roadTime * 8.3), cos(roadXZ.y * 26. - roadTime * 7.4));
+          normal = normalize(normal + vec3(ripples * water * .028, 0.));
+        }`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `if (roadMirrorReady > 0.5 && water > .025) {
+          vec4 reflected = roadProjection * vec4(roadPoint, 1.);
+          vec2 mirrorUV = reflected.xy / max(reflected.w, .01) * .5 + .5;
+          mirrorUV += vec2(stream, sin(roadXZ.y * 27. + roadTime * 9.)) * .0035 * water;
+          float margin = min(min(mirrorUV.x, 1. - mirrorUV.x), min(mirrorUV.y, 1. - mirrorUV.y));
+          float fade = smoothstep(0., .075, margin)
+            * (1. - smoothstep(.20, .85, abs(dot(roadPlane, vec4(roadPoint, 1.)))))
+            * (1. - smoothstep(32., 78., length(vViewPosition)));
+          float fresnel = .13 + .51 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
+          vec3 mirrorColor = texture2D(roadMirror, clamp(mirrorUV, 0., 1.)).rgb;
+          outgoingLight = mix(outgoingLight, mirrorColor * .86, fade * water * fresnel);
+        }
+        #include <opaque_fragment>`,
+      );
+  };
+}

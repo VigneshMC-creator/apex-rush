@@ -1,11 +1,12 @@
-import { drawMap, pin } from "../citydrive/Navigation";
+import { drawCockpitDisplay, operateCockpitDisplay, resizeCockpitDisplay } from "../citydrive/CockpitDisplay";
+import { setCabinNeon } from "../citydrive/CabinNeon";
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as T from "three";
 
 import type { Controls } from "../citydrive/DriveScene";
-import { MAX_SPEED_KMH, type Drive } from "../citydrive/physics";
+import type { Drive } from "../citydrive/physics";
 import { badgeTexture } from "./Badge";
 import ranges from "./wheel.json";
 import {
@@ -585,165 +586,15 @@ export function Porsche({
     car.accent.intensity = c.dashNeon ? (c.interior ? 0.72 : 0.24) : 0;
     car.dashStrip.visible = c.dashNeon;
     for (const strip of car.doorStrips) strip.visible = c.doorNeon;
-    const neonHue = (clock.elapsedTime * 0.12) % 1;
-    car.stripMaterial.color.setHSL(neonHue, 0.96, c.interior ? 0.7 : 0.58);
-    car.accent.color.setHSL(neonHue, 0.9, 0.6);
+    setCabinNeon(car.stripMaterial.color, c.neonColor, clock.elapsedTime);
+    car.accent.color.copy(car.stripMaterial.color);
     car.wheel.quaternion.setFromAxisAngle(axis, s.renderSteeringWheel);
     const signal = !!c.signalOn;
     if (clock.elapsedTime >= car.next || signal !== car.signal) {
       car.signal = signal;
       car.next = clock.elapsedTime + 0.1;
-      const x = car.ctx;
-      x.fillStyle = "#080d14";
-      x.fillRect(0, 336, 1024, 176);
-      x.save();
-      const centerX = 285,
-        centerY = 425,
-        dialRadius = 75;
-      const start = 0.8 * Math.PI;
-      const span = 1.4 * Math.PI;
-      x.lineWidth = 2.5;
-      x.strokeStyle = "#536778";
-      x.beginPath();
-      x.arc(centerX, centerY, dialRadius + 1, start, start + span);
-      x.stroke();
-      x.textAlign = "center";
-      x.textBaseline = "middle";
-      x.font = "bold 13px Arial";
-      for (let tick = 0; tick <= MAX_SPEED_KMH; tick += 10) {
-        const angle = start + (tick / MAX_SPEED_KMH) * span;
-        const cos = Math.cos(angle),
-          sin = Math.sin(angle);
-        const major = tick % 50 === 0;
-        const inner = dialRadius - (major ? 10 : 5);
-        x.lineWidth = major ? 2.7 : 1.3;
-        x.strokeStyle = major ? "#e6f5ff" : "#8b9ba9";
-        x.beginPath();
-        x.moveTo(centerX + inner * cos, centerY + inner * sin);
-        x.lineTo(centerX + dialRadius * cos, centerY + dialRadius * sin);
-        x.stroke();
-        if (major) {
-          x.fillStyle = "#e6f5ff";
-          x.fillText(String(tick), centerX + 54 * cos, centerY + 54 * sin);
-        }
-      }
-      const angle = start + (s.speed / MAX_SPEED_KMH) * span;
-      x.strokeStyle = "#ff4a4a";
-      x.lineWidth = 3.5;
-      x.beginPath();
-      x.moveTo(centerX, centerY);
-      x.lineTo(centerX + 63 * Math.cos(angle), centerY + 63 * Math.sin(angle));
-      x.stroke();
-      x.fillStyle = "#f5f9ff";
-      x.beginPath();
-      x.arc(centerX, centerY, 5, 0, 2 * Math.PI);
-      x.fill();
-      x.font = "bold 24px Arial";
-      x.fillText(String(Math.round(s.speed)), centerX, 462);
-      x.font = "bold 14px Arial";
-      x.fillText("KM/H", centerX, 485);
-      x.font = "bold 65px Arial";
-      x.fillText(c.engine ? (s.gear < 0 ? "R" : "D" + s.gear) : "P", 739, 428);
-      x.font = "26px Arial";
-      x.fillStyle = "#9eb7cc";
-      x.fillText(
-        c.keys.has("Space") ? "HANDBRAKE" : c.lights ? "LIGHTS" : "GEAR",
-        739,
-        480,
-      );
-      x.restore();
-      x.textAlign = "start";
-      x.fillStyle = "#091420";
-      x.fillRect(0, 0, 1024, 336);
-      drawMap(x, c, s);
-      x.fillStyle = "#10151b";
-      x.fillRect(490, 0, 534, 336);
-      x.fillStyle = "white";
-      x.font = "bold 76px Arial";
-      x.fillText(Math.round(s.speed) + " km/h", 530, 107);
-      const track = c.apple.track;
-      x.font = track ? "34px Arial" : "44px Arial";
-      x.fillStyle = "#73dcff";
-      x.fillText(
-        (!c.engine ? "P" : s.gear < 0 ? "R" : "D" + s.gear) +
-          "    " +
-          c.temp +
-          "°C    " +
-          (track || !c.localTitle ? "" : c.music ? "▶" : "Ⅱ"),
-        530,
-        track ? 152 : 201,
-      );
-      if (track) {
-        x.fillStyle = "#fff";
-        x.font = "bold 36px Arial";
-        x.fillText(track.title, 530, 207, 457);
-      }
-      if (c.signalOn) {
-        x.fillStyle = "#6bff90";
-        x.fillText(c.left ? "◀" : "▶", 440, 315);
-      }
-      x.fillStyle = "#e73559";
-      x.fillRect(493, 229, 531, 107);
-      x.fillStyle = "white";
-      x.font = "bold 57px Arial";
-      x.fillText(track ? "♫ Now Playing" : "♫ Apple Music", 526, 302);
-      if (c.media) {
-        const grad = x.createLinearGradient(0, 0, 990, 330);
-        grad.addColorStop(0, "#451c35");
-        grad.addColorStop(1, "#100f1b");
-        x.fillStyle = grad;
-        x.fillRect(0, 0, 1024, 336);
-        x.fillStyle = "#fb3f65";
-        x.fillRect(0, 0, 18, 336);
-        x.font = "bold 51px Arial";
-        x.fillText("♫ Apple Music", 54, 66);
-        x.fillStyle = "#cad0db";
-        x.font = "40px Arial";
-        x.fillText("Audio", 526, 71);
-        x.fillText("Back", 729, 71);
-        x.fillStyle = "#fff";
-        x.font = "bold 54px Arial";
-        const localTitle =
-          !track && !c.apple.configured ? c.localTitle : undefined;
-        x.fillText(localTitle || c.apple.title, 78, 144, 760);
-        x.fillStyle = "#bbc2cd";
-        x.font = "35px Arial";
-        x.fillText(
-          localTitle
-            ? c.music
-              ? "Local audio · Playing"
-              : "Local audio · Paused"
-            : c.apple.subtitle,
-          78,
-          189,
-          855,
-        );
-        if (track?.source === "tab") {
-          x.fillStyle = "#fb7993";
-          x.font = "bold 35px Arial";
-          x.fillText("Playback in Apple Music tab", 78, 272, 820);
-        } else {
-          x.fillStyle = "#df2851";
-          x.fillRect(234, 205, 540, 109);
-          x.fillStyle = "#fff";
-          x.textAlign = "center";
-          x.font = "bold 55px Arial";
-          x.fillText(c.apple.label, 512, 280);
-          if (!c.apple.configured) {
-            x.font = "bold 36px Arial";
-            x.fillText(
-              c.localTitle ? (c.music ? "Pause" : "Play") : "Files",
-              147,
-              272,
-            );
-          }
-          if (c.apple.label === "Play" || c.apple.label === "Pause") {
-            x.fillText("◀◀", 123, 288);
-            x.fillText("▶▶", 900, 288);
-          }
-          x.textAlign = "start";
-        }
-      }
+      resizeCockpitDisplay(car.ctx, c);
+      drawCockpitDisplay(car.ctx, c, s);
       car.screen.needsUpdate = true;
     }
     const fps = c.renderFps ?? 60;
@@ -844,40 +695,8 @@ export function Porsche({
             s = sim.current,
             u = e.uv.x * 1024,
             v = (1 - e.uv.y) * 512;
-          if (c.media) {
-            if (v < 110 && u > 700) c.media = false;
-            else if (v < 110 && u > 460) c.openAudio?.();
-            else if (c.apple.showingTab) return;
-            else if (v > 200 && u < 235 && !c.apple.configured)
-              c.toggleMusic?.();
-            else if (v > 200)
-              c.appleAction?.(
-                u < 247 ? "previous" : u > 777 ? "next" : "toggle",
-              );
-            return;
-          }
-          if (u >= 490 && v >= 229) {
-            c.media = true;
-            return;
-          }
-          if (u < 490) {
-            const scale = c.destination
-              ? Math.min(
-                  2.25,
-                  193 / (Math.abs(s.x - c.destination.x) + 4),
-                  98 / (Math.abs(s.z - c.destination.z) + 4),
-                )
-              : 1.43;
-            c.destination =
-              c.map === "city"
-                ? pin(s.x + (u - 240) / scale, s.z + (v - 147) / scale)
-                : { x: 0, z: -183, name: "V City" };
-          } else if (u > 855) c.toggleMusic?.();
-          else
-            c.setTemp?.(
-              T.MathUtils.clamp(c.temp + (v < 170 ? 1 : -1), 16, 28),
-            );
-        }}
+          operateCockpitDisplay(c, s, u, v);
+      }}
         object={car.body}
       />
       <WindshieldEffects

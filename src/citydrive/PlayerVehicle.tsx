@@ -11,6 +11,7 @@ import {
 } from "./physics";
 import { outside, useShadow } from "./Vehicles";
 import { automotivePaint, exteriorGlass, rubberDetail } from "./VehicleFinish";
+import { createVehicleReflection } from "./VehicleReflection";
 import type { Controls } from "./DriveScene";
 import { partitionFaces } from "./PorscheWheels";
 import ferrariWheelFaces from "./ferrari-wheel.json";
@@ -85,9 +86,9 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
       object.material = tinted;
       const cabin = original.name === "Glasses" ? original.clone() : original;
       if (cabin !== original) {
-        cabin.color.set("#b6cbd4");
+        cabin.color.set("#c3d0d6");
         cabin.transparent = true;
-        cabin.opacity = 0.42;
+        cabin.opacity = 0.08;
         cabin.depthWrite = false;
         owned.add(cabin);
       }
@@ -114,7 +115,8 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
     }
   });
   if (steeringWheel.children.length) root.add(steeringWheel);
-  return { root, wheels, lamps, glazing, owned, steeringWheel };
+  const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
+  return { root, wheels, lamps, glazing, owned, steeringWheel, reflective };
 }
 
 export function PlayerVehicle({
@@ -132,13 +134,15 @@ export function PlayerVehicle({
   const up = useMemo(() => new T.Vector3(), []);
   const shadow = useShadow();
   const shade = useRef<T.Mesh>(null);
+  const reflection = useMemo(createVehicleReflection, []);
+  useEffect(() => reflection.dispose, [reflection]);
   useEffect(
     () => () => {
       for (const material of car.owned) material.dispose();
     },
     [car],
   );
-  useFrame(() => {
+  useFrame(({ gl, scene, clock }) => {
     const drive = sim.current;
     const mode = controls.current.mode;
     const insideFerrari = id === "ferrari-laferrari" && mode === "cockpit";
@@ -173,6 +177,8 @@ export function PlayerVehicle({
         rear && drive.braking
           ? 4
           : Number(controls.current.lights) * (rear ? 1.25 : 3);
+    if (exterior && shade.current)
+      reflection.update(gl, scene, clock.elapsedTime, controls.current, car.root, shade.current, car.reflective, vehicleSpecs[id].height);
   });
   const { halfWidth, halfLength } = vehicleSpecs[id];
   return (

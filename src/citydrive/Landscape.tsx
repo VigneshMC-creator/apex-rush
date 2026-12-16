@@ -8,6 +8,10 @@ import {
   isPark,
   parking,
   benchParts,
+  indexScenery,
+  parkLinkAt,
+  type Drive,
+  type SceneryCollider,
 } from "./physics";
 
 import { barkTexture, broadleafAtlas, crownTexture } from "./FoliageAtlas";
@@ -24,7 +28,7 @@ const foliageBend = {
   5: "mix(0.65, 1.15, position.y + 0.5)",
 };
 
-export function Landscape({ city }: { city: boolean }) {
+export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive } }) {
   const refs = useRef<T.InstancedMesh[]>([]);
   const bark = useMemo(barkTexture, []);
   const leaves = useMemo(crownTexture, []);
@@ -148,6 +152,7 @@ export function Landscape({ city }: { city: boolean }) {
     const m = refs.current,
       o = new T.Object3D(),
       col = new T.Color();
+    const scenery: SceneryCollider[] = [];
     for (const batch of m) batch.count = 0;
     m[5].layers.set(cityDetailLayer);
     function item(
@@ -172,10 +177,12 @@ export function Landscape({ city }: { city: boolean }) {
       b.setColorAt(b.count++, col.set(color));
     }
     function tree(x: number, z: number, id: number) {
+      if (city && parkLinkAt(x, z, 1.4)) return;
       const s = 0.75 + Math.sin(id * 37) ** 2 * 0.6;
       const realistic = city && onLookoutCorridor(x, z);
       const base = city ? groundHeight("city", x, z) - elevation(z) : 0;
       const random = seededRandom(1933 + Math.abs(id * 31 + Math.round(z)));
+      scenery.push({ x, z, halfX: 0.18 * s, halfZ: 0.18 * s });
       item(0, x, base + 1.76 * s, z, 0.18 * s, 3.58 * s, 0.18 * s, "#69503e");
       for (let j = 0; j < (realistic ? 5 : 7); j++) {
         const a = j * 2.39 + id,
@@ -242,6 +249,7 @@ export function Landscape({ city }: { city: boolean }) {
       const height = 5.1 + 1.7 * Math.sin(id * 6.8) ** 2;
       const base = city ? groundHeight("city", x, z) - elevation(z) : 0;
       const lean = Math.sin(id * 12.1) * 0.57;
+      scenery.push({ x, z, halfX: 0.2, halfZ: 0.2 });
       item(
         0,
         x + lean / 2,
@@ -273,6 +281,7 @@ export function Landscape({ city }: { city: boolean }) {
       }
     }
     function cycle(x: number, z: number, color: string) {
+      scenery.push({ x, z, halfX: 0.84, halfZ: 0.18 });
       for (const side of [-1, 1]) {
         item(3, x + 0.54 * side, 0.5, z, 1, 1, 1, "#22242a");
         for (let j = 0; j < 5; j++)
@@ -339,7 +348,8 @@ export function Landscape({ city }: { city: boolean }) {
         if (lookout) {
           for (const [j, planted] of lookoutParkTrees.entries()) {
             if (planted.kind === "broadleaf") tree(planted.x, planted.z, i + j);
-            if (planted.kind === "palm") palm(planted.x, planted.z, i + j);
+            else if (planted.kind === "palm") palm(planted.x, planted.z, i + j);
+            else scenery.push({ x: planted.x, z: planted.z, halfX: 0.18, halfZ: 0.18 });
           }
         }
         for (const side of [-1, 1]) {
@@ -348,7 +358,9 @@ export function Landscape({ city }: { city: boolean }) {
               tree(x + side * (9 + j * 1.8), z + j * 10 - 10, i + j + side);
           }
 
+          if (parkLinkAt(x + side * 7, z + 14, 2)) continue;
           const { seat, back, feet } = benchParts(x + side * 7, z + 14, 3);
+          scenery.push({ x: seat.x, z: seat.z, halfX: seat.width / 2, halfZ: 0.33 });
           for (const part of [seat, back, ...feet]) {
             item(
               2,
@@ -389,7 +401,12 @@ export function Landscape({ city }: { city: boolean }) {
       b.computeBoundingSphere();
       if (b.boundingSphere) b.boundingSphere.radius += 0.25;
     }
-  }, [city]);
+    const index = indexScenery(scenery);
+    sim.current.scenery = index;
+    return () => {
+      if (sim.current.scenery === index) sim.current.scenery = indexScenery([]);
+    };
+  }, [city, sim]);
   return (
     <>
       {[960, 3800, 2050, 160, 320, 3600].map((limit, k) => (

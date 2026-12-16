@@ -12,6 +12,9 @@ import {
   benchParts,
   cityBounds,
   cityGrid,
+  parkLinks,
+  linkCenter,
+  groundHeight,
   type Drive,
 } from "./physics";
 import { asphaltTexture, facade, SignLabel } from "./Scenery";
@@ -20,9 +23,39 @@ import { useRoadOcclusion } from "./useRoadOcclusion";
 import { roadOcclusionArea } from "./LookoutCorridor";
 import { RouteDetails } from "./RouteDetails";
 import { tollywoodLookout } from "./Navigation";
+import { createRoadReflection, roadFinish } from "./WetRoad";
+import type { Controls } from "./DriveScene";
 const roadCenterZ = (cityBounds.north + cityBounds.south) / 2;
 const roadLength = cityBounds.south - cityBounds.north + 24;
 const roadWidth = cityBounds.east - cityBounds.west + 24;
+function linkRibbon(
+  link: (typeof parkLinks)[number],
+  offsets: [number, number],
+  paint = false,
+) {
+  const position: number[] = [], uv: number[] = [], indices: number[] = [];
+  const count = 64, widths = paint ? 1 : 14;
+  for (let i = 0; i <= count; i++) {
+    const x = 48 + (48 * i) / count;
+    for (let j = 0; j <= widths; j++) {
+      const z = linkCenter(x, link) + T.MathUtils.lerp(offsets[0], offsets[1], j / widths);
+      position.push(x, groundHeight("city", x, z, false) + (paint ? 0.07 : 0.055), z);
+      uv.push(x / roadWidth, -z / roadLength);
+    }
+    if (i < count && (!paint || offsets[0] > 1 || offsets[1] < -1 || i % 8 < 4)) {
+      for (let j = 0; j < widths; j++) {
+        const n = i * (widths + 1) + j, next = n + widths + 1;
+        indices.push(n, n + 1, next, n + 1, next + 1, next);
+      }
+    }
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(position, 3));
+  geometry.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
 const lookoutBench = benchParts(0, -196.4, 2.4);
 function Lookout() {
   const { x, z } = tollywoodLookout;
@@ -79,13 +112,45 @@ export function City({
   map = "city",
   night = false,
   sim,
+  controls,
 }: {
   map?: "city" | "highway" | "country";
   night?: boolean;
   sim: { current: Drive };
+  controls: { current: Controls };
 }) {
   const lamp = useRef<T.PointLight>(null);
-  useFrame(() => {
+  const wet = useMemo(() => ({ value: 0 }), []);
+  const roadTime = useMemo(() => ({ value: 0 }), []);
+  const reflection = useMemo(createRoadReflection, []);
+  const reflectionView = useRef({ mode: "", resume: 0 });
+  useLayoutEffect(() => reflection.dispose, [reflection]);
+  const finish = useMemo(() => roadFinish(roadTime, wet, reflection), [roadTime, wet, reflection]);
+  const links = useMemo(() => parkLinks.map(link => ({
+    name: link.name,
+    asphalt: linkRibbon(link, [-3.25, 3.25]),
+    stripes: [[-2.94, -2.84], [-0.045, 0.045], [2.84, 2.94]].map(
+      ([a, b]) => linkRibbon(link, [a, b], true),
+    ),
+  })), []);
+  useLayoutEffect(() => () => {
+    for (const link of links) {
+      link.asphalt.dispose();
+      link.stripes.forEach(geometry => geometry.dispose());
+    }
+  }, [links]);
+  useFrame(({ clock, gl, scene, camera }) => {
+    wet.value = sim.current.wetness;
+    roadTime.value = clock.elapsedTime;
+    const { mode, renderFps } = controls.current;
+    if (reflectionView.current.mode !== mode) {
+      reflectionView.current.mode = mode;
+      reflectionView.current.resume = clock.elapsedTime + 0.85;
+      reflection.enabled.value = 0;
+    }
+    if (clock.elapsedTime >= reflectionView.current.resume && (renderFps ?? 60) >= 35)
+      reflection.update(gl, scene, camera, sim.current, clock.elapsedTime);
+    else reflection.enabled.value = 0;
     if (!lamp.current) return;
     const { x, z } = sim.current;
     const laneX = Math.sign(x || 1) * (map === "city" ? 9.5 : 6);
@@ -204,6 +269,7 @@ export function City({
             bumpMap={roadMaps ? null : asphalt}
             bumpScale={0.005}
             vertexColors={!!roadMaps}
+            onBeforeCompile={finish}
           />
         </mesh>
       )}
@@ -213,6 +279,21 @@ export function City({
           <Lookout />
           <RouteDetails dusk={night} />
           <TollywoodAssets wall={wall} lights={lights} night={night} />
+          {links.map(link => (
+            <group key={link.name}>
+              <mesh geometry={link.asphalt} receiveShadow>
+                <meshStandardMaterial color={roadMaps ? new T.Color(2.8, 2.8, 2.8) : "#a9aaa4"} map={roadMaps?.color ?? asphalt}
+                  normalMap={roadMaps?.normal} normalScale={[0.42, 0.42]} roughness={0.88}
+                  onBeforeCompile={finish}
+                />
+              </mesh>
+              {link.stripes.map((geometry, i) => (
+                <mesh key={i} geometry={geometry} receiveShadow>
+                  <meshStandardMaterial color={i === 1 ? "#e4b959" : "#e5e4dc"} roughness={0.9} />
+                </mesh>
+              ))}
+            </group>
+          ))}
         </>
       )}
       {map === "city" &&
@@ -252,6 +333,7 @@ export function City({
               normalScale={[0.42, 0.42]}
               bumpMap={roadMaps ? null : asphalt}
               bumpScale={0.005}
+              onBeforeCompile={finish}
             />
           </mesh>
           {[-1, 1].map((side) => (
@@ -273,7 +355,7 @@ export function City({
         <boxGeometry args={[0.12, 0.012, 3]} />
         <meshStandardMaterial color="#e5e1c7" />
       </instancedMesh>
-      <Landscape city={map === "city"} />{" "}
+      <Landscape city={map === "city"} sim={sim} />
       <instancedMesh ref={poles} args={[undefined, undefined, 24]}>
         <cylinderGeometry args={[0.065, 0.11, 6, 8]} />
         <meshStandardMaterial color="#606970" />

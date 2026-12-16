@@ -171,20 +171,35 @@ function cityBlock(x: number, z: number) {
   return { x: centerX, z: centerZ };
 }
 
+export const parkLinks = [
+  { name: "Garden Bend", z: 72, swing: 8.5 },
+  { name: "Skyline Drive", z: 360, swing: -10.5 },
+] as const;
+export function linkCenter(x: number, link: (typeof parkLinks)[number]) {
+  return link.z + link.swing * Math.sin(((x - 48) / 48) * Math.PI * 2);
+}
+export function parkLinkAt(x: number, z: number, clearance = 0) {
+  if (x < 48 || x > 96) return undefined;
+  return parkLinks.find((link) => Math.abs(z - link.z) < 17 &&
+    Math.abs(z - linkCenter(x, link)) < 3.25 + clearance);
+}
+
 export function roadSurface(map: RoadMap, x: number, z: number) {
   if (map !== "city")
     return Math.abs(x) <= (map === "highway" ? 9 : 4.5) ? "asphalt" : "grass";
   const block = cityBlock(x, z);
+  if (parkLinkAt(x, z)) return "asphalt";
   if (!block || (block.x === parking.x && block.z === parking.z))
     return "asphalt";
   return isPark(block) && Math.abs(x - block.x) > 1.5 ? "grass" : "concrete";
 }
 
-export function groundHeight(map: RoadMap, x: number, z: number) {
+export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
   if (map !== "city")
     return roadSurface(map, x, z) === "asphalt" ? 0.021 : 0.015;
   const block = cityBlock(x, z);
-  if (!block) return elevation(z);
+  const overlay = includeParkRoad && parkLinkAt(x, z) ? 0.045 : 0;
+  if (!block) return elevation(z) + overlay;
   if (block.x === parking.x && block.z === parking.z) {
     // The line and arrow paint are flat. The yellow rails and outer curbs
     // sit above the asphalt and carry the wheel if driven over.
@@ -198,7 +213,7 @@ export function groundHeight(map: RoadMap, x: number, z: number) {
   const strip = Math.min(sidewalkStrips - 1, Math.floor(fraction));
   const [low, high] = sidewalkStrip(block.z, strip);
   const extra = isPark(block) && Math.abs(x - block.x) <= 1.5 ? 0.0125 : 0;
-  return low + (high - low) * (fraction - strip) + sidewalkHeight + extra;
+  return low + (high - low) * (fraction - strip) + sidewalkHeight + extra + overlay;
 }
 
 export function benchParts(x: number, z: number, width = 1.7) {
@@ -311,56 +326,6 @@ export function chassisContact(
   );
 }
 
-type WorldObstacle = { x: number; z: number; radius: number };
-const cityObstacles: WorldObstacle[] = [];
-const roadsideObstacles: WorldObstacle[] = [];
-function addTree(x: number, z: number, id: number, palm = false) {
-  const scale = 0.75 + Math.sin(id * 37) ** 2 * 0.6;
-  cityObstacles.push({ x, z, radius: palm ? 0.2 : 0.18 * scale });
-}
-for (const [index, block] of buildings.entries()) {
-  if (block === parking) continue;
-  if (isPark(block)) {
-    if (block.x === -24 && block.z === -24) {
-      for (const [x, z] of [
-        [-34, -34],
-        [-35, -23],
-        [-36, -11],
-        [-13, -35],
-        [-13, -23],
-        [-13, -12],
-      ])
-        addTree(x, z, index);
-    } else {
-      for (const side of [-1, 1])
-        for (let j = 0; j < 3; j++)
-          addTree(block.x + side * (9 + j * 1.8), block.z + j * 10 - 10, index + j + side);
-    }
-    for (const side of [-1, 1]) {
-      cityObstacles.push({ x: block.x + side * 7, z: block.z + 14, radius: 1.55 });
-      cityObstacles.push({ x: block.x + side * 4, z: block.z + 15, radius: 0.52 });
-    }
-  } else {
-    addTree(block.x + (index % 2 ? 14 : -14), block.z + 11, index);
-    if (index % 3 === 0) addTree(block.x - 13, block.z - 12, index + 1);
-  }
-}
-for (let i = 0; i < 24; i++) {
-  const side = i % 2 ? 1 : -1;
-  const z = ((Math.floor(i / 2) % 8) - 3.5) * 48 + (i >= 16 ? 8 : 0);
-  cityObstacles.push({ x: side * 9.5, z, radius: 0.16 });
-}
-for (const [index, block] of buildings.entries()) {
-  if (Math.abs(block.x) !== 24) continue;
-  const side = Math.sign(block.x);
-  for (const offset of [-14, 0, 14]) {
-    const x = side * (13.2 + 3 * Math.sin(index + offset));
-    if ((index + offset) % 3 !== 0)
-      roadsideObstacles.push({ x, z: block.z + offset, radius: 0.18 });
-    else roadsideObstacles.push({ x, z: block.z + offset, radius: 0.2 });
-  }
-}
-
 export const parked = [
   [-33, 29],
   [-30, 29],
@@ -371,6 +336,20 @@ export const parked = [
 ];
 export const vehicles = 16 + parked.length;
 const steeringRatio = 5;
+const sceneryCell = 12;
+export type SceneryCollider = { x: number; z: number; halfX: number; halfZ: number };
+const sceneryKey = (x: number, z: number) => x * 4096 + z;
+
+export function indexScenery(colliders: SceneryCollider[]) {
+  const cells = new Map<number, SceneryCollider[]>();
+  for (const prop of colliders) {
+    const cell = sceneryKey(Math.floor(prop.x / sceneryCell), Math.floor(prop.z / sceneryCell));
+    const entries = cells.get(cell);
+    if (entries) entries.push(prop);
+    else cells.set(cell, [prop]);
+  }
+  return cells;
+}
 
 export function frontWheelAngle(steer: number, wheelbase: number, offset: number) {
   const tangent = Math.tan(steer);
@@ -404,6 +383,8 @@ export class Drive {
   previousWheelDistance = 0;
   wheelDistance = 0;
   braking = false;
+  wetness = 0;
+  scenery = indexScenery([]);
   tireSlip = 0;
   pitch = 0;
   roll = 0;
@@ -420,7 +401,7 @@ export class Drive {
     }
   }
   reset(map = this.map) {
-    Object.assign(this, new Drive(map));
+    Object.assign(this, new Drive(map), { scenery: this.scenery, wetness: this.wetness });
   }
   step(input: Input, car: Car, delta: number) {
     this.acc += Math.min(delta, 0.05);
@@ -492,52 +473,6 @@ export class Drive {
     }
   }
 
-  private contactObstacle(
-    obstacle: WorldObstacle,
-    halfWidth: number,
-    halfLength: number,
-  ) {
-    const sin = Math.sin(this.yaw);
-    const cos = Math.cos(this.yaw);
-    const dx = obstacle.x - this.x;
-    const dz = obstacle.z - this.z;
-    const lateral = dx * cos - dz * sin;
-    const forward = -dx * sin - dz * cos;
-    const closestLateral = Math.max(-halfWidth, Math.min(halfWidth, lateral));
-    const closestForward = Math.max(-halfLength, Math.min(halfLength, forward));
-    let nx = closestLateral - lateral;
-    let nz = closestForward - forward;
-    let distance = Math.hypot(nx, nz);
-    if (distance >= obstacle.radius) return;
-    if (distance < 1e-6) {
-      const sideGap = halfWidth - Math.abs(lateral);
-      const endGap = halfLength - Math.abs(forward);
-      if (sideGap < endGap) {
-        nx = -Math.sign(lateral || 1);
-        nz = 0;
-        distance = -sideGap;
-      } else {
-        nx = 0;
-        nz = -Math.sign(forward || 1);
-        distance = -endGap;
-      }
-    }
-    const magnitude = Math.hypot(nx, nz);
-    nx /= magnitude;
-    nz /= magnitude;
-    const penetration = obstacle.radius - Math.max(0, distance);
-    const worldX = nx * cos - nz * sin;
-    const worldZ = nx * -sin - nz * cos;
-    const inward = this.vx * worldX + this.vz * worldZ;
-    this.x += worldX * penetration;
-    this.z += worldZ * penetration;
-    if (inward < 0) {
-      this.impact = Math.max(this.impact, Math.min(1, -inward / 15));
-      this.vx -= 1.15 * inward * worldX;
-      this.vz -= 1.15 * inward * worldZ;
-    }
-  }
-
   tick(k: Input, car: Car, dt: number) {
     const spec = vehicleSpecs[car],
       sin = Math.sin(this.yaw),
@@ -546,7 +481,8 @@ export class Drive {
       l = cos * this.vx - sin * this.vz;
     const old = f;
     const surface = roadSurface(this.map, this.x, this.z);
-    const grip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.42 : 1;
+    const baseGrip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.42 : 1;
+    const grip = baseGrip * (1 - this.wetness * (surface === "concrete" ? 0.32 : 0.24));
     const rollingResistance =
       surface === "concrete" ? 0.18 : surface === "grass" ? 0.62 : 0.12;
     const roadWheelLock = spec.steer;
@@ -624,8 +560,18 @@ export class Drive {
         );
       }
     }
-    for (const obstacle of this.map === "city" ? cityObstacles : roadsideObstacles)
-      this.contactObstacle(obstacle, spec.halfWidth, spec.halfLength);
+    const cx = Math.floor(this.x / sceneryCell);
+    const cz = Math.floor(this.z / sceneryCell);
+    const extentX = Math.abs(c) * spec.halfWidth + Math.abs(s) * spec.halfLength;
+    const extentZ = Math.abs(s) * spec.halfWidth + Math.abs(c) * spec.halfLength;
+    for (let row = cz - 1; row <= cz + 1; row++) {
+      for (let col = cx - 1; col <= cx + 1; col++) {
+        const props = this.scenery.get(sceneryKey(col, row));
+        if (!props) continue;
+        for (const prop of props)
+          this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
+      }
+    }
     const edge =
       this.map === "city"
         ? cityBounds.east + 5

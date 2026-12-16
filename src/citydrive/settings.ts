@@ -1,10 +1,24 @@
 import type { Car, RoadMap } from "./physics";
+export const weatherOptions = { clear: "Clear", rain: "Rain", "rain-4k": "4K rain" } as const;
+export type Weather = keyof typeof weatherOptions;
+export const neonColors = {
+  blue: "Ice blue",
+  red: "Red",
+  green: "Green",
+  purple: "Purple",
+  amber: "Amber",
+  white: "White",
+  rgb: "RGB cycle",
+} as const;
+export type NeonColor = keyof typeof neonColors;
 export type Settings = {
   quality: "low" | "medium" | "high";
   car: Car;
   map: RoadMap;
   time: "day" | "evening" | "night";
   temp: number;
+  neonColor: NeonColor;
+  weather: Weather;
 };
 const key = "apex.settings.v11";
 export function restore(low: boolean): Settings {
@@ -14,14 +28,18 @@ export function restore(low: boolean): Settings {
     map: "city",
     time: "day",
     temp: 21,
+    neonColor: "blue",
+    weather: "clear",
   };
   try {
     const s = JSON.parse(sessionStorage.getItem(key) ?? "{}");
     for (const [k, values] of Object.entries({
       quality: ["low", "medium", "high"],
-      car: ["porsche", "bmw-e30", "ferrari-laferrari"],
+      car: ["porsche", "bmw-e30", "ferrari-laferrari"] satisfies Car[],
+      weather: Object.keys(weatherOptions),
       map: ["city", "country", "highway"],
       time: ["day", "evening", "night"],
+      neonColor: Object.keys(neonColors),
     })) {
       if (values.includes(s[k])) Object.assign(defaults, { [k]: s[k] });
     }

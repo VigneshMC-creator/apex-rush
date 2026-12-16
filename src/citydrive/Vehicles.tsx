@@ -19,6 +19,7 @@ import type { Controls } from "./DriveScene";
 import { OptionalAsset } from "./OptionalAsset";
 import { radiatorTexture } from "./Scenery";
 import { automotivePaint, exteriorGlass, rubberDetail } from "./VehicleFinish";
+import { createVehicleReflection } from "./VehicleReflection";
 import {
   partitionFaces,
   splitWheelGeometry,
@@ -411,11 +412,7 @@ export function Exterior({
     const paints = new Set<T.MeshStandardMaterial>(),
       owned = new Set<T.MeshStandardMaterial>();
     owned.add(grilleMaterial);
-    const target = new T.WebGLCubeRenderTarget(128, {
-      generateMipmaps: true,
-      minFilter: T.LinearMipmapLinearFilter,
-    });
-    const probe = new T.CubeCamera(0.3, 380, target);
+    const reflection = createVehicleReflection();
     const lamps: T.MeshStandardMaterial[] = [],
       tail: T.MeshStandardMaterial[] = [],
       signals: [T.MeshStandardMaterial[], T.MeshStandardMaterial[]] = [[], []];
@@ -465,7 +462,7 @@ export function Exterior({
       if (name === "windows" || name === "body_main") {
         reflective.push(m);
         m.envMap = null;
-        m.envMapIntensity = name === "windows" ? 1.05 : 0.98;
+        m.envMapIntensity = name === "windows" ? 1.12 : 1.17;
       }
     });
     if (signalMesh) {
@@ -542,9 +539,8 @@ export function Exterior({
     return {
       body,
       paints,
-      probe,
+      reflection,
       owned,
-      target,
       grilleMap,
       lamps,
       tail,
@@ -552,16 +548,13 @@ export function Exterior({
       wheels,
       indices,
       reflective,
-      sceneKey: "",
-      nextProbe: 0,
-      captureFace: 6,
       contactPoint: new T.Vector3(),
       bodyUp: new T.Vector3(),
     };
   }, [file, intake]);
   useEffect(
     () => () => {
-      car.target.dispose();
+      car.reflection.dispose();
       car.grilleMap.dispose();
       car.owned.forEach((m) => m.dispose());
       car.indices.forEach((geometry) => geometry.dispose());
@@ -598,58 +591,8 @@ export function Exterior({
         (pavement + wheel.radius - center.y) / Math.max(0.8, car.bodyUp.y);
       wheel.steer.position.y = wheel.pivot.y + T.MathUtils.clamp(travel, -0.19, 0.19);
     }
-    const sceneKey = c.time + c.map;
-    const now = clock.elapsedTime;
-    const moved =
-      (s.x - car.probe.position.x) ** 2 + (s.z - car.probe.position.z) ** 2;
-    if (
-      sceneKey !== car.sceneKey ||
-      (car.captureFace === 6 &&
-        c.quality !== "low" &&
-        now >= car.nextProbe &&
-        moved > 18 ** 2)
-    ) {
-      car.sceneKey = sceneKey;
-      car.nextProbe = now + (c.quality === "high" ? 1.8 : 3);
-      car.body.parent!.getWorldPosition(car.probe.position);
-      car.probe.position.y += 0.85;
-      if (car.probe.coordinateSystem !== gl.coordinateSystem) {
-        car.probe.coordinateSystem = gl.coordinateSystem;
-        car.probe.updateCoordinateSystem();
-      }
-      car.probe.updateMatrixWorld(true);
-      car.captureFace = 0;
-    }
-    if (car.captureFace < 6) {
-      // Capture one face per frame to avoid six full-city passes in one frame.
-      // Publish the prefiltered environment only after all faces are ready.
-      const face = car.captureFace++;
-      const previousTarget = gl.getRenderTarget();
-      const previousFace = gl.getActiveCubeFace();
-      const previousMip = gl.getActiveMipmapLevel();
-      const auto = gl.shadowMap.autoUpdate;
-      const xr = gl.xr.enabled;
-      car.body.visible = shade.current!.visible = false;
-      gl.shadowMap.autoUpdate = false;
-      gl.xr.enabled = false;
-      car.target.texture.generateMipmaps = face === 5;
-      try {
-        gl.setRenderTarget(car.target, face);
-        gl.render(scene, car.probe.children[face] as T.Camera);
-        if (face === 5) {
-          car.target.texture.needsPMREMUpdate = true;
-          for (const material of car.reflective) {
-            if (material.envMap) continue;
-            material.envMap = car.target.texture;
-            material.needsUpdate = true;
-          }
-        }
-      } finally {
-        gl.setRenderTarget(previousTarget, previousFace, previousMip);
-        gl.shadowMap.autoUpdate = auto;
-        gl.xr.enabled = xr;
-        car.body.visible = shade.current!.visible = true;
-      }
+    if (shade.current) {
+      car.reflection.update(gl, scene, clock.elapsedTime, c, car.body, shade.current, car.reflective, vehicleSpecs.porsche.height);
     }
     for (const m of car.paints) m.color.set(c.paint || "#e8e9e5");
     for (const material of car.lamps) {

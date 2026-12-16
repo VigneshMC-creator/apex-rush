@@ -181,9 +181,9 @@ export function WindshieldEffects({
 
   useFrame(({ clock }, dt) => {
     const c = controls.current;
-    const inCockpit = c.mode === "cockpit";
+    const inCockpit = c.mode === "cockpit" || c.mode === "wide";
     const wiping = inCockpit && c.wipers;
-    if (rainSurface.current) rainSurface.current.visible = inCockpit;
+    if (rainSurface.current) rainSurface.current.visible = inCockpit && c.weather !== "clear";
     if (sweep.current) sweep.current.visible = wiping;
     if (wiping && !state.wasWiping) {
       state.wipeStartedAt = clock.elapsedTime;
@@ -199,6 +199,7 @@ export function WindshieldEffects({
         0.72
       : 0;
     if (sweep.current) sweep.current.rotation.x = angle;
+    if (c.weather === "clear") return;
     if (clock.elapsedTime < state.nextDraw) return;
     const elapsed = Math.min(
       Math.max(dt, clock.elapsedTime - state.lastDraw),
@@ -289,6 +290,7 @@ export function WindshieldEffects({
     <>
       <mesh
         ref={rainSurface}
+        name="Porsche windshield droplets"
         geometry={surface.geometry}
         renderOrder={12}
         frustumCulled={false}
@@ -303,7 +305,7 @@ export function WindshieldEffects({
         />
       </mesh>
       <group position={wiper.pivot} quaternion={wiper.orientation}>
-        <group ref={sweep} visible={false}>
+        <group ref={sweep} name="Porsche windshield wiper" visible={false}>
           <mesh geometry={wiper.arm} renderOrder={13}>
             <meshStandardMaterial
               color="#343a3d"

@@ -28,7 +28,7 @@ import { Canvas } from "@react-three/fiber";
 import { useProgress } from "@react-three/drei";
 import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
-import { restore, save, type Settings } from "./settings";
+import { neonColors, weatherOptions, restore, save, type Settings } from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 export function App() {
   const [apple] = useState(() => new ApplePlayer());
@@ -72,6 +72,8 @@ export function App() {
     [mediaError, setMediaError] = useState(""),
     [dashNeon, setDashNeon] = useState(true),
     [doorNeon, setDoorNeon] = useState(false),
+    [neonColor, setNeonColor] = useState(initial.neonColor),
+    [weather, setWeather] = useState(initial.weather),
     [wipers, setWipers] = useState(false);
   const [initialAssetsReady, setInitialAssetsReady] = useState(false);
   useEffect(() => {
@@ -88,8 +90,8 @@ export function App() {
       setInitialAssetsReady(true);
   }, [assetsLoading, displayProgress, ready]);
   useEffect(() => {
-    save({ quality, car, temp, map, time });
-  }, [quality, car, temp, map, time]);
+    save({ quality, car, temp, map, time, neonColor, weather });
+  }, [quality, car, temp, map, time, neonColor, weather]);
   const music = useRef<HTMLAudioElement>(null),
     fileUrl = useRef("");
   useEffect(
@@ -159,7 +161,7 @@ export function App() {
       setWipers(c.wipers);
     }
     if (key === "KeyO" && c.car === "porsche" && !c.engine) c.door = !c.door;
-    if (key === "KeyM" && c.car === "porsche") {
+    if (key === "KeyM") {
       const next = !c.media;
       cameraView("cockpit");
       c.media = next;
@@ -226,7 +228,10 @@ export function App() {
   return (
     <main className="game">
       <Canvas
-        shadows={quality === "high" || (quality === "medium" && outside(mode))}
+        shadows={
+          quality === "high" ||
+          (quality === "medium" && weather === "clear" && outside(mode))
+        }
         dpr={Math.min(
           devicePixelRatio,
           initial.quality === "high" ? 1.25 : 0.85,
@@ -248,19 +253,18 @@ export function App() {
           speedMotion={speedMotion}
           map={map}
           time={time}
+          weather={weather}
           onReady={onReady}
         />
       </Canvas>
       <div className="speed-motion" ref={speedMotion} aria-hidden="true" />
-      {car === "porsche" && (
-        <button
-          className="music-switch"
-          aria-label="Apple Music"
-          onClick={() => accessory("KeyM")}
-        >
-          ♫
-        </button>
-      )}
+      <button
+        className="music-switch"
+        aria-label="Apple Music"
+        onClick={() => accessory("KeyM")}
+      >
+        ♫
+      </button>
       <button
         className="recenter"
         aria-label="Center camera"
@@ -427,6 +431,32 @@ export function App() {
           )}
           <button onClick={() => controls.current.reset++}>Reset (R)</button>
           <select
+            aria-label="Weather"
+            value={weather}
+            onChange={(event) => {
+              const next = event.target.value as Settings["weather"];
+              controls.current.weather = next;
+              setWeather(next);
+            }}
+          >
+            {Object.entries(weatherOptions).map(([value, label]) => (
+              <option key={value} value={value}>{label}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Neon color"
+            value={neonColor}
+            onChange={(e) => {
+              const color = e.target.value as Settings["neonColor"];
+              controls.current.neonColor = color;
+              setNeonColor(color);
+            }}
+          >
+            {Object.entries(neonColors).map(([value, label]) => (
+              <option key={value} value={value}>Neon · {label}</option>
+            ))}
+          </select>
+          <select
             aria-label="Cabin temperature"
             value={temp}
             onChange={(e) => {
@@ -448,11 +478,11 @@ export function App() {
               controls.current.destination = tollywoodLookout;
               controls.current.time = "evening";
               setTime("evening");
-              if (controls.current.car === "porsche") cameraView("cockpit");
+              cameraView("cockpit");
               setMenu(false);
             }}
             close={() => {
-              if (controls.current.car === "porsche") cameraView("cockpit");
+              cameraView("cockpit");
               setMenu(false);
             }}
           />
@@ -505,7 +535,6 @@ export function App() {
               setMode("cockpit");
               setMenu(false);
             }}
-            hidden={car !== "porsche"}
           >
             Apple Music (M)
           </button>

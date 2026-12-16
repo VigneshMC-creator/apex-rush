@@ -25,6 +25,8 @@ import { OptionalAsset } from "./OptionalAsset";
 import { TireEffects } from "./TireEffects";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
+import type { NeonColor, Weather } from "./settings";
+import { Rainfall, WindshieldRain } from "./Rain";
 export type Controls = {
   apple: import("./apple").ApplePlayer;
   media?: boolean;
@@ -56,6 +58,8 @@ export type Controls = {
   interior: boolean;
   dashNeon: boolean;
   doorNeon: boolean;
+  neonColor: NeonColor;
+  weather: Weather;
   startUntil?: number;
   engine: boolean;
   map: RoadMap;
@@ -69,12 +73,14 @@ function DriveSceneImpl({
   speedMotion,
   map,
   time,
+  weather,
   onReady,
   car,
   loadPorscheExterior,
 }: {
   map: RoadMap;
   time: Controls["time"];
+  weather: Weather;
   car: Car;
   loadPorscheExterior: boolean;
   onReady: () => void;
@@ -183,6 +189,7 @@ function DriveSceneImpl({
       last.current = c.reset;
     }
     s.map = c.map;
+    s.wetness = T.MathUtils.damp(s.wetness, c.weather === "clear" ? 0 : 1, 1.5, Math.min(dt, 0.05));
     const gas =
         Number(k.has("KeyW") || k.has("ArrowUp")) -
         Number(k.has("KeyS") || k.has("ArrowDown")),
@@ -247,7 +254,7 @@ function DriveSceneImpl({
       look.current.y = T.MathUtils.damp(look.current.y, head.current.y, 16, dt);
       focus.current = T.MathUtils.damp(
         focus.current,
-        c.media && c.mode === "cockpit" && car === "porsche" && s.speed < 1
+        c.media && c.mode === "cockpit" && s.speed < 1
           ? 1
           : 0,
         7,
@@ -281,7 +288,8 @@ function DriveSceneImpl({
                   : c.mode === "wide"
                     ? 0.24
                     : -(garageSeat?.pitch ?? 0)),
-              look.current.x * (1 - zoom) - 0.46 * zoom,
+              look.current.x * (1 - zoom) +
+                (garageSeat ? Math.sign(garageSeat.eye[0]) * 0.57 : -0.46) * zoom,
               0,
               "YXZ",
             ),
@@ -328,9 +336,8 @@ function DriveSceneImpl({
       const fov = T.MathUtils.damp(
         camera.fov,
         (c.mode === "cockpit"
-          ? car === "porsche"
-            ? 64 - Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
-            : 62
+          ? (car === "porsche" ? 64 : 66) -
+            Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
             ? 47
             : 65) + Math.min(10, s.speed / 25),
@@ -375,31 +382,33 @@ function DriveSceneImpl({
       {time === "night" ? (
         <color attach="background" args={["#101b30"]} />
       ) : (
-        <DrivingSky sunset={time === "evening"} />
+        <DrivingSky sunset={time === "evening"} overcast={weather !== "clear"} />
       )}
       <fog
         attach="fog"
         args={[
-          time === "night"
+          weather !== "clear" && time !== "night"
+            ? "#a0b1bf"
+            : time === "night"
             ? "#101b30"
             : time === "evening"
               ? "#c79b79"
               : "#b4bec3",
-          78,
-          415,
+          weather === "clear" ? 78 : 48,
+          weather === "clear" ? 415 : 260,
         ]}
       />
       <hemisphereLight
         args={[
-          time === "evening" ? "#c7d6ff" : "#eef2f3",
-          time === "evening" ? "#886177" : "#8b847a",
-          time === "night" ? 0.55 : time === "evening" ? 1.02 : 1.24,
+          time === "evening" ? "#c7d6ff" : "#e6f2ff",
+          time === "evening" ? "#886177" : "#898278",
+          time === "night" ? 0.55 : time === "evening" ? 1.02 : 1.32,
         ]}
       />
       <directionalLight
         ref={sun}
         position={[48, 42, -77]}
-        intensity={time === "night" ? 0.16 : time === "evening" ? 1.55 : 2.55}
+        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? 1.55 : 2.85}
         color={time === "evening" ? "#ffb475" : "#f7f2e8"}
         castShadow
         shadow-mapSize={[1024, 1024]}
@@ -411,7 +420,7 @@ function DriveSceneImpl({
       />
       <Environment resolution={64}>
         <Lightformer
-          intensity={time === "night" ? 0.3 : 2}
+          intensity={time === "night" ? 0.3 : time === "day" ? 2.3 : 2}
           position={[0, 5, -4]}
           scale={[8, 4, 1]}
         />
@@ -430,11 +439,13 @@ function DriveSceneImpl({
           scale={[6, 2.5, 1]}
         />
       </Environment>
-      <City map={map} night={time !== "day"} sim={sim} />
+      <City map={map} night={time !== "day"} sim={sim} controls={controls} />
       <CityLife key={map} sim={sim} map={map} night={time !== "day"} />
+      <Rainfall controls={controls} sim={sim} />
       <FrameBudget controls={controls} />
       <TireEffects sim={sim} controls={controls} />
       <group ref={rig}>
+        {car !== "porsche" && <WindshieldRain car={car} controls={controls} sim={sim} />}
         {car === "porsche" ? (
           <>
             {loadPorscheExterior && (

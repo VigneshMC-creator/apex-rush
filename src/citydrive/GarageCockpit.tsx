@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import { MAX_SPEED_KMH, type Drive, type ExteriorCar } from "./physics";
+import type { Drive, ExteriorCar } from "./physics";
+import { drawCockpitDisplay, operateCockpitDisplay, resizeCockpitDisplay } from "./CockpitDisplay";
+import { setCabinNeon } from "./CabinNeon";
 import { seededRandom } from "./LookoutCorridor";
 
 export const garageSeats = {
@@ -11,66 +13,12 @@ export const garageSeats = {
   "ferrari-laferrari": { eye: [-0.30, 0.14, 0.12], pitch: -0.07, dialY: 0.035 },
 } as const;
 
-function drawCluster(
-  ctx: CanvasRenderingContext2D,
-  car: ExteriorCar,
-  drive: Drive,
-  running: boolean,
-) {
-  const ferrari = car === "ferrari-laferrari";
-  const accent = ferrari ? "#ffbc48" : "#ff9668";
-  const speed = Math.round(drive.speed);
-  const gear = running ? (drive.gear < 0 ? "R" : "D" + drive.gear) : "P";
-  ctx.fillStyle = "#100f10";
-  ctx.fillRect(0, 0, 512, 192);
-  ctx.lineWidth = 2;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  function dial(x: number, value: number, max: number, label: string) {
-    const start = Math.PI * 0.77;
-    const span = Math.PI * 1.46;
-    const radius = 68;
-    ctx.strokeStyle = "#4a555e";
-    ctx.beginPath();
-    ctx.arc(x, 91, radius, start, start + span);
-    ctx.stroke();
-    for (let i = 0; i <= 10; i++) {
-      const angle = start + (i * span) / 10;
-      const dx = Math.cos(angle), dy = Math.sin(angle);
-      ctx.strokeStyle = i % 2 === 0 ? "#d4dbe5" : "#838891";
-      ctx.beginPath();
-      ctx.moveTo(x + (radius - 8) * dx, 91 + (radius - 8) * dy);
-      ctx.lineTo(x + radius * dx, 91 + radius * dy);
-      ctx.stroke();
-    }
-    const needle = start + span * Math.min(1, value / max);
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(x, 91);
-    ctx.lineTo(x + Math.cos(needle) * 54, 91 + Math.sin(needle) * 54);
-    ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.font = "18px system-ui";
-    ctx.fillStyle = "#e6e8ee";
-    ctx.fillText(label, x, 161);
-  }
-  if (!ferrari) {
-    dial(100, speed, MAX_SPEED_KMH, "km/h");
-    dial(412, running ? (drive.speed % 35) + 8 : 0, 44, "RPM");
-  } else {
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 7;
-    ctx.strokeRect(21, 24, 470, 9);
-    ctx.fillStyle = accent;
-    ctx.fillRect(21, 24, 470 * Math.min(speed / MAX_SPEED_KMH, 1), 9);
-  }
-  ctx.fillStyle = "#f6f7fa";
-  ctx.font = ferrari ? "bold italic 76px system-ui" : "bold 65px system-ui";
-  ctx.fillText(String(speed), 256, 91);
-  ctx.font = "23px system-ui";
-  ctx.fillStyle = accent;
-  ctx.fillText(ferrari ? `${gear}   km/h` : gear, 256, 147);
+function screenRegion(bottom: number, top: number, left = 0, right = 1) {
+  const geometry = new T.PlaneGeometry();
+  const uv = geometry.getAttribute("uv");
+  for (let i = 0; i < uv.count; i++)
+    uv.setXY(i, T.MathUtils.lerp(left, right, uv.getX(i)), T.MathUtils.lerp(bottom, top, uv.getY(i)));
+  return geometry;
 }
 
 export function GarageCockpit({
@@ -87,6 +35,9 @@ export function GarageCockpit({
   const dash = useRef<T.Mesh>(null);
   const doors = useRef<T.Group>(null);
   const nextDraw = useRef(0);
+  const neon = useMemo(() => new T.MeshBasicMaterial({ toneMapped: false }), []);
+  const instruments = useMemo(() => screenRegion(0, 176 / 512, 0.16, 0.84), []);
+  const infotainment = useMemo(() => screenRegion(176 / 512, 1), []);
   const grain = useMemo(() => {
     const size = 128;
     const random = seededRandom(992);
@@ -106,8 +57,8 @@ export function GarageCockpit({
   }, []);
   const { ctx, screen } = useMemo(() => {
     const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 192;
+    canvas.width = 1024;
+    canvas.height = 512;
     const screen = new T.CanvasTexture(canvas);
     screen.colorSpace = T.SRGBColorSpace;
     screen.generateMipmaps = false;
@@ -117,7 +68,10 @@ export function GarageCockpit({
   useEffect(() => () => {
     screen.dispose();
     grain.dispose();
-  }, [grain, screen]);
+    neon.dispose();
+    instruments.dispose();
+    infotainment.dispose();
+  }, [grain, screen, neon, instruments, infotainment]);
   useFrame(({ clock }) => {
     const c = controls.current;
     if (shell.current) shell.current.visible = c.mode === "cockpit";
@@ -125,17 +79,30 @@ export function GarageCockpit({
     if (wheel.current) wheel.current.rotation.z = sim.current.renderSteeringWheel;
     if (dash.current) dash.current.visible = c.dashNeon;
     if (doors.current) doors.current.visible = c.doorNeon;
+    setCabinNeon(neon.color, c.neonColor, clock.elapsedTime);
     if (clock.elapsedTime < nextDraw.current) return;
     nextDraw.current = clock.elapsedTime + 1 / 12;
-    drawCluster(ctx, id, sim.current, c.engine);
+    resizeCockpitDisplay(ctx, c);
+    drawCockpitDisplay(ctx, c, sim.current);
     screen.needsUpdate = true;
   });
   const ferrari = id === "ferrari-laferrari";
   const { eye, dialY } = garageSeats[id];
   const x = eye[0];
-  const accent = ferrari ? "#faad59" : "#ff9464";
   const upholstery = "#242222";
-  const panelHeight = dialY - 0.23;
+  const centerX = 0.12;
+  const centerY = ferrari ? dialY - 0.024 : dialY;
+  const centerZ = ferrari ? -0.57 : -0.449;
+  const screenWidth = ferrari ? 0.36 : 0.45;
+  const clickScreen = (event: ThreeEvent<MouseEvent>) => {
+    if (controls.current.mode !== "cockpit" || event.delta > 5 || !event.uv) return;
+    operateCockpitDisplay(
+      controls.current,
+      sim.current,
+      event.uv.x * 1024,
+      (1 - event.uv.y) * 512,
+    );
+  };
   return (
     <group ref={shell} visible={false}>
       {!ferrari && (
@@ -156,37 +123,11 @@ export function GarageCockpit({
             <boxGeometry args={[1.4, 0.04, 1.44]} />
             <meshStandardMaterial color="#161718" roughness={1} />
           </mesh>
-          <group position={[0.12, panelHeight, -0.405]}>
-            <RoundedBox args={[0.285, 0.13, 0.046]} radius={0.014} smoothness={2}>
-              <meshStandardMaterial color="#222325" roughness={0.65} />
-            </RoundedBox>
-            <mesh position={[0, -0.013, 0.025]}>
-              <planeGeometry args={[0.215, 0.037]} />
-              <meshStandardMaterial
-                color="#23160c"
-                emissive="#7f3c12"
-                emissiveIntensity={0.34}
-                roughness={0.45}
-              />
-            </mesh>
-            {[-1, 1].map((side) => (
-              <mesh key={side} rotation-x={Math.PI / 2} position={[side * 0.109, -0.055, 0.032]}>
-                <cylinderGeometry args={[0.013, 0.013, 0.014, 12]} />
-                <meshStandardMaterial color="#74706b" roughness={0.54} />
-              </mesh>
-            ))}
-            {[0.019, 0.032, 0.045].map((y) => (
-              <mesh key={y} position={[0, y, 0.028]}>
-                <boxGeometry args={[0.208, 0.0035, 0.007]} />
-                <meshStandardMaterial color="#101114" roughness={0.8} />
-              </mesh>
-            ))}
-          </group>
           <RoundedBox
-            args={[0.47, 0.19, 0.14]}
-            radius={0.035}
+            args={[Math.abs(centerX - x) + 0.459, 0.178, 0.065]}
+            radius={0.022}
             smoothness={2}
-            position={[x, dialY, -0.525]}
+            position={[(centerX + x) / 2, dialY, -0.484]}
           >
             <meshStandardMaterial color="#1b1c20" roughness={0.78} />
           </RoundedBox>
@@ -197,7 +138,7 @@ export function GarageCockpit({
             </mesh>
             <mesh>
               <boxGeometry args={[0.29, 0.035, 0.024]} />
-              <meshStandardMaterial color="#302f31" roughness={0.62} />
+              <meshStandardMaterial color={"#302f31"} roughness={0.62} />
             </mesh>
             <mesh position={[0, -0.052, 0]}>
               <boxGeometry args={[0.041, 0.14, 0.025]} />
@@ -216,7 +157,7 @@ export function GarageCockpit({
             <meshStandardMaterial color="#39393c" roughness={0.94} />
           </RoundedBox>
           {[-1, 1].map((side) => (
-            <group key={side} position-x={side * 0.71}>
+            <group key={side} position-x={side * (0.71)}>
               <RoundedBox
                 args={[0.126, 0.32, 1.3]}
                 position={[0, dialY - 0.25, -0.01]}
@@ -232,11 +173,11 @@ export function GarageCockpit({
                 radius={0.024}
                 smoothness={2}
               >
-                <meshStandardMaterial color="#363537" roughness={0.92} />
+                <meshStandardMaterial color={"#363537"} roughness={0.92} />
               </RoundedBox>
               <mesh position={[-side * 0.07, dialY - 0.196, 0.02]}>
                 <boxGeometry args={[0.011, 0.022, 0.63]} />
-                <meshStandardMaterial color="#3a3636" roughness={0.5} />
+                <meshStandardMaterial color={"#3a3636"} roughness={0.5} />
               </mesh>
             </group>
           ))}
@@ -244,19 +185,41 @@ export function GarageCockpit({
         </>
       )}
       {ferrari && <pointLight position={[-0.24, 0.18, 0.02]} intensity={0.5} distance={1.15} />}
-      <mesh position={[x, dialY, ferrari ? -0.50 : -0.449]}>
-        <planeGeometry args={ferrari ? [0.22, 0.083] : [0.393, 0.148]} />
+      <mesh
+        geometry={instruments}
+        position={[x, dialY, ferrari ? -0.50 : -0.449]}
+        scale={ferrari ? [0.25, 0.064, 1] : [0.393, 0.10, 1]}
+      >
+        <meshBasicMaterial map={screen} toneMapped={false} />
+      </mesh>
+      {ferrari && (
+        <RoundedBox
+          args={[screenWidth + 0.032, 0.158, 0.04]}
+          radius={0.012}
+          smoothness={2}
+          position={[centerX, centerY, centerZ - 0.022]}
+        >
+          <meshStandardMaterial color="#171a1e" roughness={0.55} />
+        </RoundedBox>
+      )}
+      <mesh
+        name="Garage cockpit navigation display"
+        geometry={infotainment}
+        position={[centerX, centerY, centerZ + 0.002]}
+        scale={[screenWidth, 0.145, 1]}
+        onClick={clickScreen}
+      >
         <meshBasicMaterial map={screen} toneMapped={false} />
       </mesh>
       <mesh ref={dash} position={[0, dialY - 0.13, ferrari ? -0.59 : -0.422]}>
         <boxGeometry args={[1.27, 0.004, 0.006]} />
-        <meshBasicMaterial color={accent} toneMapped={false} />
+        <primitive object={neon} attach="material" />
       </mesh>
       <group ref={doors}>
         {[-1, 1].map((side) => (
-          <mesh key={side} position={[side * 0.655, dialY - 0.128, -0.012]}>
+          <mesh key={side} position={[side * (0.655), dialY - 0.128, -0.012]}>
             <boxGeometry args={[0.006, 0.004, 1.22]} />
-            <meshBasicMaterial color={accent} toneMapped={false} />
+            <primitive object={neon} attach="material" />
           </mesh>
         ))}
       </group>

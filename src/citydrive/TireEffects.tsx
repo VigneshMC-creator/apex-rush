@@ -118,6 +118,7 @@ export function TireEffects({
       darkness: new Float32Array(segmentLimit),
       puffs: Array.from({ length: puffLimit }, () => ({
         life: 0,
+        duration: 1.9,
         opacity: 0,
         vx: 0,
         vz: 0,
@@ -156,8 +157,9 @@ export function TireEffects({
     }
 
     const slip = s.tireSlip;
+    const spray = s.wetness * T.MathUtils.smoothstep(s.speed, 14, 75);
     const emit = now >= e.nextEmission;
-    if (slip > 0.1) {
+    if (slip > 0.1 || spray > 0.1) {
       const x = T.MathUtils.lerp(s.previousX, s.x, s.alpha);
       const z = T.MathUtils.lerp(s.previousZ, s.z, s.alpha);
       const yaw = T.MathUtils.lerp(s.previousYaw, s.yaw, s.alpha);
@@ -172,7 +174,7 @@ export function TireEffects({
           dz = tireZ - last.z;
         const distance = Math.hypot(dx, dz);
         const paved = roadSurface(s.map, tireX, tireZ) !== "grass";
-        if (last.valid && paved && distance >= 0.22 && distance < 3.5) {
+        if (slip > 0.1 && last.valid && paved && distance >= 0.22 && distance < 3.5) {
           const slot = e.nextMark++ % segmentLimit;
           const edgeX = (dz / distance) * 0.118,
             edgeZ = (-dx / distance) * 0.118;
@@ -191,7 +193,7 @@ export function TireEffects({
         }
         if (!last.valid || !paved || distance >= 0.22)
           Object.assign(last, { x: tireX, z: tireZ, valid: paved });
-        if (emit && slip > 0.22 && paved) {
+        if (emit && (slip > 0.22 || spray > 0.1) && paved) {
           const slot = e.nextPuff++ % puffLimit;
           const puff = e.puffs[slot];
           e.puffPosition.setXYZ(
@@ -200,8 +202,9 @@ export function TireEffects({
             groundHeight(s.map, tireX, tireZ) + 0.008 + 0.16,
             tireZ,
           );
-          puff.life = 1.9;
-          puff.opacity = 0.23 + slip * 0.32;
+          puff.duration = spray > 0.1 ? 0.72 : 1.9;
+          puff.life = puff.duration;
+          puff.opacity = spray > 0.1 ? 0.12 + spray * 0.26 : 0.23 + slip * 0.32;
           puff.vx = s.vx * 0.095 + (Math.random() - 0.5) * 0.28;
           puff.vz = s.vz * 0.095 + (Math.random() - 0.5) * 0.28;
         }
@@ -222,14 +225,14 @@ export function TireEffects({
       e.markOpacity.needsUpdate = true;
       e.marks.visible = visible;
     }
-    if (e.cloud.visible || slip > 0.22) {
+    if (e.cloud.visible || slip > 0.22 || spray > 0.1) {
       let visible = false;
       for (let i = 0; i < puffLimit; i++) {
         const puff = e.puffs[i];
         if (puff.life <= 0) continue;
         puff.life = Math.max(0, puff.life - dt);
-        e.puffOpacity.setX(i, puff.opacity * (puff.life / 1.9) ** 1.3);
-        e.spread.setX(i, 0.52 + (1.9 - puff.life) * 1.08);
+        e.puffOpacity.setX(i, puff.opacity * (puff.life / puff.duration) ** 1.3);
+        e.spread.setX(i, 0.52 + (puff.duration - puff.life) * 1.08);
         e.puffPosition.setXYZ(
           i,
           e.puffPosition.getX(i) + puff.vx * dt,

@@ -23,13 +23,13 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
 
 export function exteriorGlass(source: T.MeshStandardMaterial) {
   const glass = source.clone();
-  glass.color.set("#b6cbd4");
+  glass.color.set("#253849");
   glass.map = source.transparent ? null : source.map;
-  glass.transparent = true;
-  glass.opacity = 0.58;
+  glass.transparent = false;
+  glass.opacity = 1;
   glass.alphaTest = 0;
   glass.alphaMap = null;
-  glass.depthWrite = false;
+  glass.depthWrite = true;
   glass.roughness = 0.1;
   glass.metalness = 0.08;
   glass.side = T.DoubleSide;

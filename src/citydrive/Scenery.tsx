@@ -253,7 +253,7 @@ export function Ridge({ dusk }: { dusk: boolean }) {
     </group>
   );
 }
-export function DrivingSky({ sunset }: { sunset: boolean }) {
+export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; overcast?: boolean }) {
   const clouds = useMemo(() => {
     const size = 128;
     const random = rng(492);
@@ -271,11 +271,16 @@ export function DrivingSky({ sunset }: { sunset: boolean }) {
   useEffect(() => () => clouds.dispose(), [clouds]);
   const uniforms = useMemo(
     () => ({
-      evening: { value: sunset },
+      evening: { value: false },
+      overcast: { value: false },
       noiseMap: { value: clouds },
     }),
-    [clouds, sunset],
+    [clouds],
   );
+  useEffect(() => {
+    uniforms.evening.value = sunset;
+    uniforms.overcast.value = overcast;
+  }, [uniforms, sunset, overcast]);
   return (
     <mesh renderOrder={-1000} frustumCulled={false}>
       <sphereGeometry args={[1, 40, 24]} />
@@ -292,6 +297,7 @@ export function DrivingSky({ sunset }: { sunset: boolean }) {
           varying vec3 direction;
           uniform bool evening;
           uniform sampler2D noiseMap;
+          uniform bool overcast;
           void main() {
             vec3 d = normalize(direction);
             float y = max(d.y, 0.0);
@@ -324,6 +330,10 @@ export function DrivingSky({ sunset }: { sunset: boolean }) {
               float ray = streaks * smoothstep(.012, .035, dist)
                 * exp(-dist * 9.5) * smoothstep(.03, .25, y) * step(0., dot(d, sun));
               col += vec3(1., .90, .65) * (ray * .82 + exp(-dist * 15.) * .22);
+            }
+            if (overcast) {
+              vec3 low = mix(vec3(.32, .42, .52), vec3(.67, .76, .82), 1. - y);
+              col = low * (.76 + .36 * smoothstep(.22, .73, cloud));
             }
             gl_FragColor = vec4(col, 1.);
             #include <colorspace_fragment>
