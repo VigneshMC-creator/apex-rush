@@ -1,6 +1,7 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useMemo } from "react";
 import type { Controls } from "./DriveScene";
+import { outside } from "./Vehicles";
 
 // Include the mirror passes in both the timer and renderer counters.
 export function FrameBudget({ controls }: { controls: { current: Controls } }) {
@@ -19,6 +20,7 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
       active: false,
       nextShadow: 0,
       shadowScene: "",
+      shadows: gl.shadowMap.enabled,
     }),
     [],
   );
@@ -47,6 +49,15 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     }
     state.start = performance.now();
     gl.info.reset();
+    const c = controls.current;
+    const fps = c.renderFps ?? 60;
+    const shadowFloor = 44;
+    if (state.shadows && fps < shadowFloor) state.shadows = false;
+    else if (!state.shadows && fps >= shadowFloor + 10) state.shadows = true;
+    gl.shadowMap.enabled =
+      state.shadows &&
+      (c.quality === "high" ||
+        (c.quality === "medium" && outside(c.mode)));
     if (
       ext &&
       state.query &&

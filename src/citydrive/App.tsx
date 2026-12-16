@@ -25,6 +25,7 @@ function horn() {
 import { unlockAudio, ignition } from "./audio";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Canvas } from "@react-three/fiber";
+import { useProgress } from "@react-three/drei";
 import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import { restore, save, type Settings } from "./settings";
@@ -32,6 +33,7 @@ import { ApplePlayer, libraryUrl } from "./apple";
 export function App() {
   const [apple] = useState(() => new ApplePlayer());
   useEffect(() => apple.listenForTab(), [apple]);
+  const { progress, active: assetsLoading } = useProgress();
   const [initial] = useState(() =>
     restore(matchMedia("(pointer:coarse)").matches),
   );
@@ -67,6 +69,10 @@ export function App() {
     [mediaError, setMediaError] = useState(""),
     [dashNeon, setDashNeon] = useState(true),
     [doorNeon, setDoorNeon] = useState(false);
+  const [initialAssetsReady, setInitialAssetsReady] = useState(false);
+  useEffect(() => {
+    if (ready && !assetsLoading && progress >= 100) setInitialAssetsReady(true);
+  }, [assetsLoading, progress, ready]);
   useEffect(() => {
     save({ quality, car, temp, map, time });
   }, [quality, car, temp, map, time]);
@@ -553,13 +559,22 @@ export function App() {
           Model credits
         </a>
       </aside>
-      {!ready && (
+      {!initialAssetsReady && (
         <div className="loading-drive">
           <strong>
             APEX <em>RUSH</em>
           </strong>
-          <div className="loading-spinner" />
-          <span>Loading streets and cockpit…</span>
+          <div
+            className="loading-progress"
+            role="progressbar"
+            aria-label="Loading game"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progress)}
+          >
+            <span style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} />
+          </div>
+          <span>Loading streets and cockpit… {Math.round(progress)}%</span>
         </div>
       )}
       <div className="help">
