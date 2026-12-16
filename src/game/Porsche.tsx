@@ -140,12 +140,13 @@ function prepare(file: { scene: T.Group }) {
     let mat = o.material as T.MeshStandardMaterial;
     if (mat.name === "windows_dots") {
       const glass = mat.clone();
-      glass.color.set("#b6cbd4");
+      glass.color.set("#9eb8c5");
       glass.transparent = true;
-      glass.opacity = 0.28;
+      glass.opacity = 0.38;
       glass.depthWrite = false;
-      glass.roughness = 0.11;
-      glass.metalness = 0.06;
+      glass.roughness = 0.095;
+      glass.metalness = 0.08;
+      glass.side = T.DoubleSide;
       mat = glass;
       o.material = glass;
       owned.add(glass);

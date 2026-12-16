@@ -88,6 +88,11 @@ try {
   await key.press("j");
   await page.waitForTimeout(500);
   await shot("cockpit-wipers");
+  await menu();
+  const wipers = page.getByRole("button", { name: "Wipers on (J)" });
+  await wipers.waitFor({ state: "visible" });
+  assert.equal(await wipers.getAttribute("aria-pressed"), "true");
+  await menu();
   await key.press("j");
   await page.mouse.click(926, 466);
   await page.waitForTimeout(1450);

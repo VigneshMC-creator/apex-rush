@@ -67,6 +67,7 @@ function DriveSceneImpl({
   hud,
   hudSpeed,
   hudState,
+  speedMotion,
   map,
   time,
   onReady,
@@ -82,6 +83,7 @@ function DriveSceneImpl({
   hud: { current: HTMLDivElement | null };
   hudSpeed: { current: HTMLElement | null };
   hudState: { current: HTMLSpanElement | null };
+  speedMotion: { current: HTMLDivElement | null };
 }) {
   const sim = useRef(new Drive(map)),
     cabin = useRef<T.Group>(null),
@@ -256,8 +258,14 @@ function DriveSceneImpl({
       const garageSeat = car !== "porsche" && c.mode === "cockpit" ? garageSeats[car] : null;
       a.v.set(
         c.mode === "cockpit" ? -0.34 : 0,
-        c.mode === "cockpit" ? 0.333 : c.mode === "wide" ? 0.34 : vehicleSpecs[car].height * 0.42,
-        c.mode === "cockpit" ? 0.31 : c.mode === "wide" ? 0.64 : -1.65,
+        c.mode === "cockpit"
+          ? car === "porsche"
+            ? 0.4
+            : 0.333
+          : c.mode === "wide"
+            ? 0.34
+            : vehicleSpecs[car].height * 0.42,
+        c.mode === "cockpit" ? (car === "porsche" ? 0.24 : 0.31) : c.mode === "wide" ? 0.64 : -1.65,
       );
       if (garageSeat) a.v.fromArray(garageSeat.eye);
       g.updateWorldMatrix(true, false);
@@ -314,11 +322,16 @@ function DriveSceneImpl({
         );
       }
     }
+    const motion =
+      c.mode === "cockpit" ? Math.min(0.3, s.speed / 450) : 0;
+    speedMotion.current?.style.setProperty("opacity", motion.toFixed(3));
     if (camera instanceof T.PerspectiveCamera) {
       const fov = T.MathUtils.damp(
         camera.fov,
-        (car === "porsche" && c.mode === "cockpit"
-          ? 69 - Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
+        (c.mode === "cockpit"
+          ? car === "porsche"
+            ? 64 - Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
+            : 62
           : outside(c.mode)
             ? 47
             : 65) + Math.min(10, s.speed / 25),

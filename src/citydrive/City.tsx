@@ -226,7 +226,10 @@ export function City({
                   b.z + b.w / 2 + 0.08,
                 ]}
                 height={0.65}
-                color="#e8d9bb"
+                color={
+                  i === 0 ? "#52efff" : i === 8 ? "#ff63d3" : "#e8d9bb"
+                }
+                glow={i === 0 || i === 8}
               >
                 {`VIGNESH ${i % 3 === 0 ? "VILLAS" : "RESIDENCY"}`}
               </SignLabel>

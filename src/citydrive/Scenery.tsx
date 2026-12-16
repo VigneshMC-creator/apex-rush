@@ -339,12 +339,14 @@ export function SignLabel({
   rotation,
   height,
   color = "#fff",
+  glow = false,
 }: {
   children: string;
   position: [number, number, number];
   rotation?: [number, number, number];
   height: number;
   color?: string;
+  glow?: boolean;
 }) {
   const art = useMemo(() => {
     const canvas = document.createElement("canvas");
@@ -356,6 +358,8 @@ export function SignLabel({
     canvas.height = 72;
     ctx.font = font;
     ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = glow ? 14 : 0;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillText(children, width / 2, 37);
@@ -363,7 +367,7 @@ export function SignLabel({
     texture.colorSpace = T.SRGBColorSpace;
     texture.anisotropy = 4;
     return { texture, aspect: width / 72 };
-  }, [children, color]);
+  }, [children, color, glow]);
   useEffect(() => () => art.texture.dispose(), [art]);
   return (
     <mesh position={position} rotation={rotation}>

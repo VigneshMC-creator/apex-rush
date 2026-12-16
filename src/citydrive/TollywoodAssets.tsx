@@ -3,7 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import { OptionalAsset } from "./OptionalAsset";
-import { buildings, elevation, groundHeight } from "./physics";
+import { buildings, elevation, groundHeight, isPark } from "./physics";
 import { lookoutParkTrees, modelBuildingsOnRoute } from "./LookoutCorridor";
 
 export const modelBuildingBlocks = new Set(
@@ -127,6 +127,12 @@ const atGround = (
   height,
   yaw,
 });
+const parkFlowers = buildings
+  .filter((block) => isPark(block) && !(block.x === -24 && block.z === -24))
+  .flatMap((block, index) => [
+    atGround(block.x - 6, block.z - 6, 0.44, index * 0.8),
+    atGround(block.x + 6, block.z + 5, 0.4, Math.PI + index * 0.6),
+  ]);
 const decor = [
   ...(["park-tree", "park-tree-2"] as const).map((id) => ({
     id,
@@ -140,6 +146,7 @@ const decor = [
       atGround(-28.5, -11, 0.44),
       atGround(-19, -11, 0.44, Math.PI),
       atGround(-27.7, -36, 0.4, 1.2),
+      ...parkFlowers,
     ],
   },
   {

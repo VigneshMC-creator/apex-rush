@@ -56,7 +56,8 @@ export function App() {
     }),
     hud = useRef<HTMLDivElement>(null),
     hudSpeed = useRef<HTMLElement>(null),
-    hudState = useRef<HTMLSpanElement>(null);
+    hudState = useRef<HTMLSpanElement>(null),
+    speedMotion = useRef<HTMLDivElement>(null);
   const [car, setCar] = useState<Controls["car"]>(initial.car);
   const [mode, setMode] = useState<View>(controls.current.mode),
     [quality, setQuality] = useState(initial.quality);
@@ -68,7 +69,8 @@ export function App() {
     [menu, setMenu] = useState(false),
     [mediaError, setMediaError] = useState(""),
     [dashNeon, setDashNeon] = useState(true),
-    [doorNeon, setDoorNeon] = useState(false);
+    [doorNeon, setDoorNeon] = useState(false),
+    [wipers, setWipers] = useState(false);
   const [initialAssetsReady, setInitialAssetsReady] = useState(false);
   useEffect(() => {
     if (progress >= 100 || (ready && !assetsLoading && progress >= 99))
@@ -141,7 +143,10 @@ export function App() {
       c.left = false;
     }
     if (key === "KeyL") c.lights = !c.lights;
-    if (key === "KeyJ") c.wipers = !c.wipers;
+    if (key === "KeyJ") {
+      c.wipers = !c.wipers;
+      setWipers(c.wipers);
+    }
     if (key === "KeyO" && c.car === "porsche" && !c.engine) c.door = !c.door;
     if (key === "KeyM" && c.car === "porsche") {
       const next = !c.media;
@@ -229,11 +234,13 @@ export function App() {
           hud={hud}
           hudSpeed={hudSpeed}
           hudState={hudState}
+          speedMotion={speedMotion}
           map={map}
           time={time}
           onReady={onReady}
         />
       </Canvas>
+      <div className="speed-motion" ref={speedMotion} aria-hidden="true" />
       {car === "porsche" && (
         <button
           className="music-switch"
@@ -459,8 +466,12 @@ export function App() {
                 : k !== "KeyI" || car === "porsche",
             )
             .map(([k, l]) => (
-              <button key={k} onClick={() => accessory(k)}>
-                {l}
+              <button
+                key={k}
+                aria-pressed={k === "KeyJ" ? wipers : undefined}
+                onClick={() => accessory(k)}
+              >
+                {k === "KeyJ" ? (wipers ? "Wipers on (J)" : "Wipers (J)") : l}
               </button>
             ))}
         </div>
@@ -579,7 +590,7 @@ export function App() {
         </div>
       )}
       <div className="help">
-        B ignition · WASD drive · Space handbrake · C camera · M music
+        B ignition · WASD drive · Space handbrake · J wipers · O Porsche door · C camera
       </div>
       <div className="touch-drive">
         {[
