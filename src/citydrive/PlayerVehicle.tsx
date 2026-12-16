@@ -85,8 +85,9 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
       object.material = tinted;
       const cabin = original.name === "Glasses" ? original.clone() : original;
       if (cabin !== original) {
-        cabin.color.set("#c3d0d6");
-        cabin.opacity = 0.16;
+        cabin.color.set("#b6cbd4");
+        cabin.transparent = true;
+        cabin.opacity = 0.42;
         cabin.depthWrite = false;
         owned.add(cabin);
       }

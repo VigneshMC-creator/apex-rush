@@ -1,7 +1,6 @@
 export const cars = [
   "porsche",
   "bmw-e30",
-  "toyota-fortuner",
   "ferrari-laferrari",
 ] as const;
 export const MAX_SPEED_KMH = 250;
@@ -36,20 +35,6 @@ export const vehicleSpecs = {
     track: 0.73,
     radius: 0.28,
     height: 1.36,
-  },
-  "toyota-fortuner": {
-    steer: 0.56,
-    traction: 9.7,
-    acceleration: 5.5,
-    lateral: 7,
-    wheelbase: 2.73,
-    halfWidth: 1.01,
-    halfLength: 2.4,
-    front: 1.36,
-    rear: -1.37,
-    track: 0.754,
-    radius: 0.378,
-    height: 1.865,
   },
   "ferrari-laferrari": {
     steer: 0.55,
@@ -326,6 +311,56 @@ export function chassisContact(
   );
 }
 
+type WorldObstacle = { x: number; z: number; radius: number };
+const cityObstacles: WorldObstacle[] = [];
+const roadsideObstacles: WorldObstacle[] = [];
+function addTree(x: number, z: number, id: number, palm = false) {
+  const scale = 0.75 + Math.sin(id * 37) ** 2 * 0.6;
+  cityObstacles.push({ x, z, radius: palm ? 0.2 : 0.18 * scale });
+}
+for (const [index, block] of buildings.entries()) {
+  if (block === parking) continue;
+  if (isPark(block)) {
+    if (block.x === -24 && block.z === -24) {
+      for (const [x, z] of [
+        [-34, -34],
+        [-35, -23],
+        [-36, -11],
+        [-13, -35],
+        [-13, -23],
+        [-13, -12],
+      ])
+        addTree(x, z, index);
+    } else {
+      for (const side of [-1, 1])
+        for (let j = 0; j < 3; j++)
+          addTree(block.x + side * (9 + j * 1.8), block.z + j * 10 - 10, index + j + side);
+    }
+    for (const side of [-1, 1]) {
+      cityObstacles.push({ x: block.x + side * 7, z: block.z + 14, radius: 1.55 });
+      cityObstacles.push({ x: block.x + side * 4, z: block.z + 15, radius: 0.52 });
+    }
+  } else {
+    addTree(block.x + (index % 2 ? 14 : -14), block.z + 11, index);
+    if (index % 3 === 0) addTree(block.x - 13, block.z - 12, index + 1);
+  }
+}
+for (let i = 0; i < 24; i++) {
+  const side = i % 2 ? 1 : -1;
+  const z = ((Math.floor(i / 2) % 8) - 3.5) * 48 + (i >= 16 ? 8 : 0);
+  cityObstacles.push({ x: side * 9.5, z, radius: 0.16 });
+}
+for (const [index, block] of buildings.entries()) {
+  if (Math.abs(block.x) !== 24) continue;
+  const side = Math.sign(block.x);
+  for (const offset of [-14, 0, 14]) {
+    const x = side * (13.2 + 3 * Math.sin(index + offset));
+    if ((index + offset) % 3 !== 0)
+      roadsideObstacles.push({ x, z: block.z + offset, radius: 0.18 });
+    else roadsideObstacles.push({ x, z: block.z + offset, radius: 0.2 });
+  }
+}
+
 export const parked = [
   [-33, 29],
   [-30, 29],
@@ -457,6 +492,52 @@ export class Drive {
     }
   }
 
+  private contactObstacle(
+    obstacle: WorldObstacle,
+    halfWidth: number,
+    halfLength: number,
+  ) {
+    const sin = Math.sin(this.yaw);
+    const cos = Math.cos(this.yaw);
+    const dx = obstacle.x - this.x;
+    const dz = obstacle.z - this.z;
+    const lateral = dx * cos - dz * sin;
+    const forward = -dx * sin - dz * cos;
+    const closestLateral = Math.max(-halfWidth, Math.min(halfWidth, lateral));
+    const closestForward = Math.max(-halfLength, Math.min(halfLength, forward));
+    let nx = closestLateral - lateral;
+    let nz = closestForward - forward;
+    let distance = Math.hypot(nx, nz);
+    if (distance >= obstacle.radius) return;
+    if (distance < 1e-6) {
+      const sideGap = halfWidth - Math.abs(lateral);
+      const endGap = halfLength - Math.abs(forward);
+      if (sideGap < endGap) {
+        nx = -Math.sign(lateral || 1);
+        nz = 0;
+        distance = -sideGap;
+      } else {
+        nx = 0;
+        nz = -Math.sign(forward || 1);
+        distance = -endGap;
+      }
+    }
+    const magnitude = Math.hypot(nx, nz);
+    nx /= magnitude;
+    nz /= magnitude;
+    const penetration = obstacle.radius - Math.max(0, distance);
+    const worldX = nx * cos - nz * sin;
+    const worldZ = nx * -sin - nz * cos;
+    const inward = this.vx * worldX + this.vz * worldZ;
+    this.x += worldX * penetration;
+    this.z += worldZ * penetration;
+    if (inward < 0) {
+      this.impact = Math.max(this.impact, Math.min(1, -inward / 15));
+      this.vx -= 1.15 * inward * worldX;
+      this.vz -= 1.15 * inward * worldZ;
+    }
+  }
+
   tick(k: Input, car: Car, dt: number) {
     const spec = vehicleSpecs[car],
       sin = Math.sin(this.yaw),
@@ -543,6 +624,8 @@ export class Drive {
         );
       }
     }
+    for (const obstacle of this.map === "city" ? cityObstacles : roadsideObstacles)
+      this.contactObstacle(obstacle, spec.halfWidth, spec.halfLength);
     const edge =
       this.map === "city"
         ? cityBounds.east + 5

@@ -20,6 +20,7 @@ import {
   frontWheelAngle,
   tireContactHeight,
   chassisContact,
+  cars,
   roadSurface,
   sidewalkHeight,
 } from "../src/citydrive/physics.ts";
@@ -74,6 +75,9 @@ test("session preferences are bounded and survive blocked storage", () => {
   assert.equal(settings.temp, 21);
   data = '{"car":"amg"}';
   assert.equal(restore(false).car, "porsche");
+  data = '{"car":"toyota-fortuner"}';
+  assert.equal(restore(false).car, "porsche");
+  assert.deepEqual(cars, ["porsche", "bmw-e30", "ferrari-laferrari"]);
   data = '{"car":"ferrari-laferrari"}';
   assert.equal(restore(false).car, "ferrari-laferrari");
   settings.temp = 24;
@@ -199,7 +203,6 @@ test("cockpit steering uses the original five-to-one visual ratio and recenters"
   for (const [car, roadLock] of [
     ["porsche", 0.59],
     ["bmw-e30", 0.55],
-    ["toyota-fortuner", 0.56],
     ["ferrari-laferrari", 0.55],
   ]) {
     const d = new Drive();
@@ -269,7 +272,7 @@ test("city bridge piers stop a vehicle while the roadway under the span stays op
   vehicle.x = 9.6;
   vehicle.z = corridorBridgeCenter + 2;
   vehicle.vz = -10;
-  for (let i = 0; i < 12; i++) vehicle.step(input, "toyota-fortuner", 1 / 120);
+  for (let i = 0; i < 12; i++) vehicle.step(input, "bmw-e30", 1 / 120);
   assert.ok(vehicle.z > corridorBridgeCenter + 1.8);
   assert.ok(vehicle.impact > 0.2);
   const lane = new Drive("city");
@@ -278,6 +281,16 @@ test("city bridge piers stop a vehicle while the roadway under the span stays op
   lane.vz = -18;
   for (let i = 0; i < 25; i++) lane.step(input, "ferrari-laferrari", 1 / 120);
   assert.ok(lane.z < corridorBridgeCenter);
+});
+
+test("tree collisions separate the car and register an impact", () => {
+  const vehicle = new Drive("city");
+  Object.assign(vehicle, { x: -34, z: -31, vz: -10 });
+  for (let i = 0; i < 12; i++)
+    vehicle.step({ ...input, gas: 0 }, "porsche", 1 / 120);
+  assert.ok(vehicle.impact > 0);
+  assert.ok(vehicle.vz > 0);
+  assert.ok(vehicle.z > -32);
 });
 
 test("garage exports keep four measured wheel assemblies and preserve the chassis geometry", () => {
@@ -295,7 +308,7 @@ test("garage exports keep four measured wheel assemblies and preserve the chassi
         ),
       0,
     );
-  for (const car of ["bmw-e30", "toyota-fortuner", "ferrari-laferrari"]) {
+  for (const car of ["bmw-e30", "ferrari-laferrari"]) {
     const assembled = glb(`public/garage/${car}.glb`);
     const source = glb(`public/traffic-variants/${car}.glb`);
     assert.equal(faces(assembled), faces(source));
@@ -322,7 +335,7 @@ test("the handbrake holds at rest, slows a moving car, and releases", () => {
   const moving = new Drive("highway");
   moving.vz = -20;
   for (let i = 0; i < 120; i++)
-    moving.step({ ...input, gas: 0, drift: true }, "toyota-fortuner", 1 / 120);
+    moving.step({ ...input, gas: 0, drift: true }, "bmw-e30", 1 / 120);
   assert.ok(moving.speed < 60);
 });
 

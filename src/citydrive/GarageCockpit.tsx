@@ -8,7 +8,6 @@ import { seededRandom } from "./LookoutCorridor";
 
 export const garageSeats = {
   "bmw-e30": { eye: [-0.35, 0.45, 0.29], pitch: -0.13, dialY: 0.23 },
-  "toyota-fortuner": { eye: [0.36, 0.81, 0.22], pitch: -0.15, dialY: 0.57 },
   "ferrari-laferrari": { eye: [-0.30, 0.14, 0.12], pitch: -0.07, dialY: 0.035 },
 } as const;
 
@@ -18,12 +17,11 @@ function drawCluster(
   drive: Drive,
   running: boolean,
 ) {
-  const suv = car === "toyota-fortuner";
   const ferrari = car === "ferrari-laferrari";
-  const accent = suv ? "#85c7ff" : ferrari ? "#ffbc48" : "#ff9668";
+  const accent = ferrari ? "#ffbc48" : "#ff9668";
   const speed = Math.round(drive.speed);
   const gear = running ? (drive.gear < 0 ? "R" : "D" + drive.gear) : "P";
-  ctx.fillStyle = suv ? "#0a1728" : "#100f10";
+  ctx.fillStyle = "#100f10";
   ctx.fillRect(0, 0, 512, 192);
   ctx.lineWidth = 2;
   ctx.textAlign = "center";
@@ -132,19 +130,18 @@ export function GarageCockpit({
     drawCluster(ctx, id, sim.current, c.engine);
     screen.needsUpdate = true;
   });
-  const suv = id === "toyota-fortuner";
   const ferrari = id === "ferrari-laferrari";
   const { eye, dialY } = garageSeats[id];
   const x = eye[0];
-  const accent = suv ? "#6cbcff" : ferrari ? "#faad59" : "#ff9464";
-  const upholstery = suv ? "#26292d" : "#242222";
+  const accent = ferrari ? "#faad59" : "#ff9464";
+  const upholstery = "#242222";
   const panelHeight = dialY - 0.23;
   return (
     <group ref={shell} visible={false}>
       {!ferrari && (
         <>
           <RoundedBox
-            args={[suv ? 1.68 : 1.48, 0.26, 0.49]}
+            args={[1.48, 0.26, 0.49]}
             radius={0.045}
             smoothness={2}
             position={[0, dialY - 0.20, -0.68]}
@@ -152,22 +149,22 @@ export function GarageCockpit({
             <meshStandardMaterial color={upholstery} roughness={0.83} bumpMap={grain} bumpScale={0.002} />
           </RoundedBox>
           <mesh position={[0, dialY - 0.44, -0.87]}>
-            <boxGeometry args={[suv ? 1.65 : 1.44, 0.45, 0.11]} />
+            <boxGeometry args={[1.44, 0.45, 0.11]} />
             <meshStandardMaterial color="#1d1e21" roughness={0.96} />
           </mesh>
           <mesh position={[0, dialY - 0.58, -0.2]}>
-            <boxGeometry args={[suv ? 1.58 : 1.4, 0.04, 1.44]} />
+            <boxGeometry args={[1.4, 0.04, 1.44]} />
             <meshStandardMaterial color="#161718" roughness={1} />
           </mesh>
-          <group position={[suv ? -0.10 : 0.12, panelHeight, -0.405]}>
-            <RoundedBox args={[0.285, suv ? 0.176 : 0.13, 0.046]} radius={0.014} smoothness={2}>
-              <meshStandardMaterial color={suv ? "#424951" : "#222325"} roughness={0.65} />
+          <group position={[0.12, panelHeight, -0.405]}>
+            <RoundedBox args={[0.285, 0.13, 0.046]} radius={0.014} smoothness={2}>
+              <meshStandardMaterial color="#222325" roughness={0.65} />
             </RoundedBox>
-            <mesh position={[0, suv ? 0.016 : -0.013, 0.025]}>
-              <planeGeometry args={[0.215, suv ? 0.091 : 0.037]} />
+            <mesh position={[0, -0.013, 0.025]}>
+              <planeGeometry args={[0.215, 0.037]} />
               <meshStandardMaterial
-                color={suv ? "#152c40" : "#23160c"}
-                emissive={suv ? "#204c71" : "#7f3c12"}
+                color="#23160c"
+                emissive="#7f3c12"
                 emissiveIntensity={0.34}
                 roughness={0.45}
               />
@@ -175,10 +172,10 @@ export function GarageCockpit({
             {[-1, 1].map((side) => (
               <mesh key={side} rotation-x={Math.PI / 2} position={[side * 0.109, -0.055, 0.032]}>
                 <cylinderGeometry args={[0.013, 0.013, 0.014, 12]} />
-                <meshStandardMaterial color={suv ? "#838a92" : "#74706b"} roughness={0.54} />
+                <meshStandardMaterial color="#74706b" roughness={0.54} />
               </mesh>
             ))}
-            {!suv && [0.019, 0.032, 0.045].map((y) => (
+            {[0.019, 0.032, 0.045].map((y) => (
               <mesh key={y} position={[0, y, 0.028]}>
                 <boxGeometry args={[0.208, 0.0035, 0.007]} />
                 <meshStandardMaterial color="#101114" roughness={0.8} />
@@ -195,12 +192,12 @@ export function GarageCockpit({
           </RoundedBox>
           <group ref={wheel} position={[x, dialY - 0.15, -0.33]}>
             <mesh>
-              <torusGeometry args={[suv ? 0.162 : 0.155, 0.018, 8, 44]} />
+              <torusGeometry args={[0.155, 0.018, 8, 44]} />
               <meshStandardMaterial color="#232428" roughness={0.8} bumpMap={grain} bumpScale={0.0015} />
             </mesh>
             <mesh>
               <boxGeometry args={[0.29, 0.035, 0.024]} />
-              <meshStandardMaterial color={suv ? "#686e74" : "#302f31"} roughness={0.62} />
+              <meshStandardMaterial color="#302f31" roughness={0.62} />
             </mesh>
             <mesh position={[0, -0.052, 0]}>
               <boxGeometry args={[0.041, 0.14, 0.025]} />
@@ -211,7 +208,7 @@ export function GarageCockpit({
             </RoundedBox>
           </group>
           <RoundedBox
-            args={[suv ? 1.42 : 1.29, 0.062, 1.34]}
+            args={[1.29, 0.062, 1.34]}
             position={[0, dialY + 0.404, 0.27]}
             radius={0.025}
             smoothness={2}
@@ -219,7 +216,7 @@ export function GarageCockpit({
             <meshStandardMaterial color="#39393c" roughness={0.94} />
           </RoundedBox>
           {[-1, 1].map((side) => (
-            <group key={side} position-x={side * (suv ? 0.78 : 0.71)}>
+            <group key={side} position-x={side * 0.71}>
               <RoundedBox
                 args={[0.126, 0.32, 1.3]}
                 position={[0, dialY - 0.25, -0.01]}
@@ -235,11 +232,11 @@ export function GarageCockpit({
                 radius={0.024}
                 smoothness={2}
               >
-                <meshStandardMaterial color={suv ? "#4a4c4f" : "#363537"} roughness={0.92} />
+                <meshStandardMaterial color="#363537" roughness={0.92} />
               </RoundedBox>
               <mesh position={[-side * 0.07, dialY - 0.196, 0.02]}>
                 <boxGeometry args={[0.011, 0.022, 0.63]} />
-                <meshStandardMaterial color={suv ? "#596068" : "#3a3636"} roughness={0.5} />
+                <meshStandardMaterial color="#3a3636" roughness={0.5} />
               </mesh>
             </group>
           ))}
@@ -252,12 +249,12 @@ export function GarageCockpit({
         <meshBasicMaterial map={screen} toneMapped={false} />
       </mesh>
       <mesh ref={dash} position={[0, dialY - 0.13, ferrari ? -0.59 : -0.422]}>
-        <boxGeometry args={[suv ? 1.49 : 1.27, 0.004, 0.006]} />
+        <boxGeometry args={[1.27, 0.004, 0.006]} />
         <meshBasicMaterial color={accent} toneMapped={false} />
       </mesh>
       <group ref={doors}>
         {[-1, 1].map((side) => (
-          <mesh key={side} position={[side * (suv ? 0.72 : 0.655), dialY - 0.128, -0.012]}>
+          <mesh key={side} position={[side * 0.655, dialY - 0.128, -0.012]}>
             <boxGeometry args={[0.006, 0.004, 1.22]} />
             <meshBasicMaterial color={accent} toneMapped={false} />
           </mesh>

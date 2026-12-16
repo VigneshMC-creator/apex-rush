@@ -329,7 +329,6 @@ export function App() {
           >
             <option value="porsche">Porsche 911</option>
             <option value="bmw-e30">BMW E30</option>
-            <option value="toyota-fortuner">Toyota Fortuner</option>
             <option value="ferrari-laferrari">Ferrari LaFerrari</option>
           </select>
           <select
@@ -450,7 +449,7 @@ export function App() {
             .filter(([k]) =>
               k === "KeyO"
                 ? car === "porsche" && !running
-                : (k !== "KeyI" && k !== "KeyJ") || car === "porsche",
+                : k !== "KeyI" || car === "porsche",
             )
             .map(([k, l]) => (
               <button key={k} onClick={() => accessory(k)}>

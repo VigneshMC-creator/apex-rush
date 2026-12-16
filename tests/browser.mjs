@@ -81,6 +81,10 @@ try {
   await ready();
   assert.ok(loaded);
   await shot("cockpit");
+  await key.press("j");
+  await page.waitForTimeout(500);
+  await shot("cockpit-wipers");
+  await key.press("j");
   await page.mouse.click(926, 466);
   await page.waitForTimeout(1450);
   await shot("apple");
@@ -168,6 +172,10 @@ try {
   await shot("passenger");
   await page.mouse.dblclick(500, 200);
   await menu();
+  assert.deepEqual(
+    await page.locator('[aria-label="Vehicle"] option').allTextContents(),
+    ["Porsche 911", "BMW E30", "Ferrari LaFerrari"],
+  );
   await select("Cabin temperature", "24");
   await select("Graphics", "high");
   await menu();

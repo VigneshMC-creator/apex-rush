@@ -137,7 +137,19 @@ function prepare(file: { scene: T.Group }) {
     if (!(o instanceof T.Mesh)) return;
     const id = o.userData.sourceMesh;
 
-    const mat = o.material as T.MeshStandardMaterial;
+    let mat = o.material as T.MeshStandardMaterial;
+    if (mat.name === "windows_dots") {
+      const glass = mat.clone();
+      glass.color.set("#b6cbd4");
+      glass.transparent = true;
+      glass.opacity = 0.28;
+      glass.depthWrite = false;
+      glass.roughness = 0.11;
+      glass.metalness = 0.06;
+      mat = glass;
+      o.material = glass;
+      owned.add(glass);
+    }
     for (const t of [mat.map, mat.normalMap, mat.roughnessMap])
       if (t && t.anisotropy < 4) {
         t.anisotropy = 4;

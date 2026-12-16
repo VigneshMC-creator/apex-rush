@@ -5,7 +5,7 @@ https://creativecommons.org/licenses/by/4.0/
 Runtime changes include mesh selection, wheel articulation, mirror feeds and instrument graphics.
 Trademarks belong to their respective owners. No endorsement is implied.
 The packaged GLB omits unused exterior components and their textures. Original interior texture resolutions are preserved.
-Exterior and instanced traffic derivatives use the same credited model, with the door closed, repainted trim, opaque glass and simplified geometry for distant cars.
+Exterior and instanced traffic derivatives use the same credited model, with the door closed, repainted trim, transparent glass and simplified geometry for distant cars.
 The front intake backing is extracted from the original model’s lower bumper housing.
 
 Road and sidewalk PBR scans by Dimitrios Savva / Poly Haven (CC0).
@@ -17,11 +17,6 @@ BMW E30 (1985), by ROH3D (source asset credits tedpermana). CC BY 4.0.
 https://sketchfab.com/3d-models/low-poly-car-bmw-e30-1985-white-9dea494b447e442fafbddfc7eccbf158
 https://creativecommons.org/licenses/by/4.0/
 Flattened and scaled for instanced traffic. Simplified geometry and reduced texture resolution.
-
-2020 Toyota Fortuner Legender, by David Holiday. CC BY 4.0.
-https://sketchfab.com/3d-models/2020-toyota-fortuner-legender-3d9701bc2610466198f2cea996bd0fdc
-https://creativecommons.org/licenses/by/4.0/
-Flattened and scaled for the playable garage. Packed the mesh and baked material colors into vertex colors.
 
 Tollywood route assets from the supplied background_factory archive
 All entries in this section are CC BY 4.0. https://creativecommons.org/licenses/by/4.0/
@@ -73,7 +68,7 @@ https://sketchfab.com/3d-models/landscape-forest-mountains-94809d21d7aa4cfe9b658
 Extracted and optimized the terrain mesh as forest-ground.glb.
 https://creativecommons.org/licenses/by/4.0/
 
-The garage exports preserve the original skins and complete wheel assemblies. The Ferrari garage export is distributed under the same CC BY-NC-SA 4.0 terms above. The BMW and Toyota garage exports retain their CC BY 4.0 terms.
+The garage exports preserve the original skins and complete wheel assemblies. The Ferrari garage export is distributed under the same CC BY-NC-SA 4.0 terms above. The BMW garage export retains its CC BY 4.0 terms.
 
 Leafy Grass diffuse and tangent-space normals by Charlotte Baglioni, Poly Haven, CC0. Resized and compressed for runtime use.
 https://polyhaven.com/a/leafy_grass

@@ -19,7 +19,7 @@ export function restore(low: boolean): Settings {
     const s = JSON.parse(sessionStorage.getItem(key) ?? "{}");
     for (const [k, values] of Object.entries({
       quality: ["low", "medium", "high"],
-      car: ["porsche", "bmw-e30", "toyota-fortuner", "ferrari-laferrari"],
+      car: ["porsche", "bmw-e30", "ferrari-laferrari"],
       map: ["city", "country", "highway"],
       time: ["day", "evening", "night"],
     })) {
