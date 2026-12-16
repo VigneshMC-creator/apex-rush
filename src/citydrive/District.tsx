@@ -12,9 +12,8 @@ import {
   sidewalkStrips,
   benchParts,
 } from "./physics";
-import { useSurfaceMaps } from "./SurfaceMaps";
+import { parkGrassUV, useSurfaceMaps } from "./SurfaceMaps";
 import { modelBuildingBlocks } from "./TollywoodAssets";
-import { seededRandom } from "./LookoutCorridor";
 import { concreteTexture } from "./Scenery";
 
 // Batch the static street geometry by material while retaining per-instance colors.
@@ -34,43 +33,8 @@ export function District({
     parkGround = useRef<T.InstancedMesh>(null);
   const concrete = useMemo(concreteTexture, []);
   const pavementMaps = useSurfaceMaps("concrete", 17, 1.7);
-  const grass = useMemo(() => {
-    const random = seededRandom(228);
-    const data = new Uint8Array(128 * 128 * 4);
-    for (let j = 0; j < 128; j++) {
-      for (let i = 0; i < 128; i++) {
-        const broad =
-          Math.sin((i * Math.PI) / 16) * Math.cos((j * Math.PI) / 16);
-        const grain = random() * 29;
-        const offset = (j * 128 + i) * 4;
-        data.set(
-          [
-            140 + broad * 14 + grain,
-            160 + broad * 13 + grain,
-            112 + broad * 16 + grain,
-            255,
-          ],
-          offset,
-        );
-      }
-    }
-    const map = new T.DataTexture(data, 128, 128);
-    map.colorSpace = T.SRGBColorSpace;
-    map.wrapS = map.wrapT = T.RepeatWrapping;
-    map.minFilter = T.LinearMipmapLinearFilter;
-    map.magFilter = T.LinearFilter;
-    map.generateMipmaps = true;
-    map.repeat.set(11, 2);
-    map.needsUpdate = true;
-    return map;
-  }, []);
-  useEffect(
-    () => () => {
-      concrete.dispose();
-      grass.dispose();
-    },
-    [concrete, grass],
-  );
+  const grass = useSurfaceMaps("grass", 1, 1);
+  useEffect(() => () => concrete.dispose(), [concrete]);
   useLayoutEffect(() => {
     const o = new T.Object3D(),
       color = new T.Color();
@@ -141,7 +105,8 @@ export function District({
           );
         return;
       }
-      const villa = i % 3 === 0;
+      const skyline = z > 288;
+      const villa = i % 3 === 0 && (!skyline || h < 18);
       const park = isPark(buildings[i]);
       const slabDepth = 0.38;
       for (let k = 0; k < sidewalkStrips; k++) {
@@ -156,7 +121,7 @@ export function District({
           blockHalfWidth * 2,
           slabDepth,
           sidewalkStripLength,
-          park ? (k % 3 === 0 ? "#82985f" : "#899d62") : "#b0ada6",
+          park ? "#d5dfc5" : "#b0ada6",
           kind,
         );
         o.matrix.elements[9] = hi - lo;
@@ -185,10 +150,29 @@ export function District({
         w,
         h,
         w,
-        villa ? "#eadbc1" : i % 2 ? "#cad8de" : "#f4ece0",
+        villa
+          ? "#eadbc1"
+          : skyline
+            ? ["#c4d9dc", "#e6d9bf", "#aabcc7"][i % 3]
+            : i % 2
+              ? "#cad8de"
+              : "#f4ece0",
         villa ? 0 : 1,
       );
       box(x, h + 0.36, z, w + 0.6, 0.4, w + 0.6, "#46505a");
+      if (skyline && !villa && h > 23) {
+        const width = w * (i % 2 === 0 ? 0.68 : 0.53);
+        box(x + w * 0.08, h + 2.58, z, width, 4.4, width, "#a6bbc4", 1);
+        box(
+          x + w * 0.08,
+          h + 4.95,
+          z,
+          width + 0.42,
+          0.3,
+          width + 0.42,
+          "#637079",
+        );
+      }
       for (let side = 0; side < 4; side++) {
         const a = (side * Math.PI) / 2,
           s = Math.sin(a),
@@ -280,7 +264,7 @@ export function District({
       </instancedMesh>
       <instancedMesh
         ref={tower}
-        args={[undefined, undefined, 125]}
+        args={[undefined, undefined, buildings.length * 2]}
         castShadow
         receiveShadow
       >
@@ -294,7 +278,7 @@ export function District({
       </instancedMesh>
       <instancedMesh
         ref={paving}
-        args={[undefined, undefined, 1250]}
+        args={[undefined, undefined, buildings.length * sidewalkStrips]}
         receiveShadow
       >
         <boxGeometry />
@@ -311,7 +295,14 @@ export function District({
         receiveShadow
       >
         <boxGeometry />
-        <meshStandardMaterial map={grass} roughness={0.98} />
+        <meshStandardMaterial
+          map={grass?.color}
+          normalMap={grass?.normal}
+          normalScale={[0.62, 0.62]}
+          color={grass ? "#accb94" : "#566b37"}
+          roughness={0.96}
+          onBeforeCompile={parkGrassUV}
+        />
       </instancedMesh>
       <instancedMesh ref={glass} args={[undefined, undefined, 980]}>
         <boxGeometry />

@@ -1,6 +1,70 @@
 import * as T from "three";
 import { seededRandom } from "./LookoutCorridor";
 
+export function barkTexture() {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const image = ctx.createImageData(size, size);
+  const random = seededRandom(238);
+  for (let y = 0; y < size; y++) {
+    const along = (y / size) * Math.PI * 2;
+    for (let x = 0; x < size; x++) {
+      const around = (x / size) * Math.PI * 2;
+      const bend = 0.72 * Math.sin(along + 3 * around) + 0.3 * Math.sin(3 * along);
+      const grain = 12 * around + bend + Math.sin(5 * around);
+      const fissure = Math.pow(0.5 + 0.5 * Math.cos(grain), 12);
+      const flake = Math.sin(24 * around + 6 * along + bend);
+      const value = 200 - 65 * fissure + 24 * flake + 18 * (random() - 0.5);
+      const pixel = (y * size + x) * 4;
+      image.data[pixel] = value;
+      image.data[pixel + 1] = value * 0.95;
+      image.data[pixel + 2] = value * 0.87;
+      image.data[pixel + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  texture.repeat.set(1, 2);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+export function crownTexture() {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  const random = seededRandom(512);
+  ctx.fillStyle = "#6f735c";
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 980; i++) {
+    const x = random() * size;
+    const y = random() * size;
+    const length = 3 + random() * 9;
+    const angle = random() * Math.PI;
+    const tint = Math.round(138 + 115 * random());
+    ctx.fillStyle = `rgb(${tint * 0.96},${tint},${tint * 0.88})`;
+    const wrapX = x < length ? size : x > size - length ? -size : 0;
+    const wrapY = y < length ? size : y > size - length ? -size : 0;
+    for (const dx of wrapX ? [0, wrapX] : [0]) {
+      for (const dy of wrapY ? [0, wrapY] : [0]) {
+        ctx.beginPath();
+        ctx.ellipse(x + dx, y + dy, length, length * 0.36, angle, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = T.RepeatWrapping;
+  texture.anisotropy = 4;
+  return texture;
+}
+
 export function broadleafAtlas() {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 512;
@@ -44,6 +108,17 @@ export function broadleafAtlas() {
     ctx.moveTo(1, 0);
     ctx.quadraticCurveTo(length * 0.49, -width * 0.21, length * 0.91, 0);
     ctx.stroke();
+    ctx.lineWidth = 0.35;
+    ctx.strokeStyle = "#d9d69955";
+    ctx.beginPath();
+    for (let j = 2; j <= 5; j++) {
+      for (const side of [-1, 1]) {
+        const t = j / 8;
+        ctx.moveTo(length * t, -width * 0.08);
+        ctx.lineTo(length * (t + 0.13), side * width * Math.sin(t * Math.PI) * 0.49);
+      }
+    }
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -75,5 +150,6 @@ export function broadleafAtlas() {
   }
   const texture = new T.CanvasTexture(canvas);
   texture.colorSpace = T.SRGBColorSpace;
+  texture.anisotropy = 4;
   return texture;
 }

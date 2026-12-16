@@ -6,6 +6,9 @@ import {
   MAX_SPEED_KMH,
   benchParts,
   buildings,
+  cityBounds,
+  cityJunctions,
+  isPark,
   slope,
   exitAt,
   trafficPose,
@@ -14,6 +17,7 @@ import {
   corridorBridgeCenter,
   elevation,
   groundHeight,
+  frontWheelAngle,
   tireContactHeight,
   chassisContact,
   roadSurface,
@@ -125,11 +129,11 @@ test("starter has a distinct crank, ignition flare and smooth fade without clipp
   assert.ok(rms(2.15, 2.2) < 0.005);
 });
 test("expanded city grades meet intersections and parking at level surfaces", () => {
-  assert.equal(new Set(buildings.map((b) => [b.x, b.z].join())).size, 120);
-  for (let i = -4; i <= 6; i++) assert.equal(slope(i * 48), 0);
+  assert.equal(new Set(buildings.map((b) => [b.x, b.z].join())).size, 144);
+  for (let i = -4; i <= 8; i++) assert.equal(slope(i * 48), 0);
   assert.equal(elevation(29), 0);
   assert.ok(elevation(-96) > elevation(-192) && elevation(-96) > elevation(0));
-  for (let z = -195; z <= 295; z++) assert.ok(Math.abs(slope(z)) <= 0.201);
+  for (let z = -195; z <= 391; z++) assert.ok(Math.abs(slope(z)) <= 0.201);
 });
 test("city gateways require the correct approach", () => {
   assert.equal(exitAt("city", 286, 1), "highway");
@@ -191,7 +195,7 @@ test("street and park bench feet sit on the terrain under the supports", () => {
   }
 });
 
-test("each cockpit wheel reaches 2.5 turns per side while tire lock stays unchanged", () => {
+test("cockpit steering uses the original five-to-one visual ratio and recenters", () => {
   for (const [car, roadLock] of [
     ["porsche", 0.59],
     ["bmw-e30", 0.55],
@@ -205,12 +209,26 @@ test("each cockpit wheel reaches 2.5 turns per side while tire lock stays unchan
     };
     for (const side of [-1, 1]) {
       hold(side);
-      assert.ok(Math.abs(d.renderSteeringWheel - side * 5 * Math.PI) < 1e-6);
+      assert.ok(Math.abs(d.renderSteeringWheel - side * roadLock * 5) < 1e-6);
       assert.ok(Math.abs(d.steer - side * roadLock) < 1e-6);
     }
     hold(0);
     assert.ok(Math.abs(d.renderSteeringWheel) < 1e-6);
   }
+});
+
+test("the inner tire steers further while the outer tire rolls further", () => {
+  const left = -0.78;
+  const right = 0.78;
+  assert.ok(frontWheelAngle(0.45, 2.46, left) > frontWheelAngle(0.45, 2.46, right));
+  assert.ok(frontWheelAngle(-0.45, 2.46, left) > frontWheelAngle(-0.45, 2.46, right));
+  const drive = new Drive("highway");
+  drive.vz = -8;
+  for (let i = 0; i < 25; i++) drive.step({ ...input, turn: 1 }, "porsche", 1 / 120);
+  assert.ok(drive.wheelTravel(right) > drive.wheelTravel(left));
+  const reverse = new Drive("highway");
+  for (let i = 0; i < 30; i++) reverse.step({ ...input, gas: -1 }, "porsche", 1 / 120);
+  assert.ok(reverse.wheelTravel(left) < 0);
 });
 
 test("surface grip limits fast cornering and a released handbrake restores grip", () => {
@@ -314,4 +332,24 @@ test("speed is capped at the 250 km/h instrument limit", () => {
   vehicle.step(input, "ferrari-laferrari", 1 / 120);
   assert.ok(vehicle.speed <= MAX_SPEED_KMH);
   assert.ok(vehicle.speed > 240);
+});
+
+test("the southern district connects to the existing street grid and terrain", () => {
+  assert.equal(cityBounds.south, 384);
+  assert.ok(
+    cityJunctions.some(({ x, z }) => x === 48 && z === cityBounds.south),
+  );
+  assert.equal(buildings.filter(({ z }) => z > 288).length, 24);
+  assert.equal(
+    buildings.filter((block) => block.z > 288 && isPark(block)).length,
+    1,
+  );
+  assert.equal(roadSurface("city", 48, 360), "asphalt");
+  assert.equal(roadSurface("city", 65, 360), "grass");
+  assert.equal(roadSurface("city", 24, 360), "concrete");
+  assert.ok(Math.abs(slope(cityBounds.south)) < 0.03);
+  const sim = new Drive("city");
+  Object.assign(sim, { x: 1, z: 285, yaw: Math.PI, vz: 12 });
+  for (let i = 0; i < 90; i++) sim.step(input, "porsche", 1 / 120);
+  assert.ok(sim.z > 293);
 });

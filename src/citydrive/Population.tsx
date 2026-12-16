@@ -1,7 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
-import { elevation, buildings, signalPhase, type Drive } from "./physics";
+import {
+  elevation,
+  buildings,
+  cityJunctions,
+  signalPhase,
+  type Drive,
+} from "./physics";
+
+const signalCount = cityJunctions.length * 4;
 
 export function Junctions({ sim }: { sim: { current: Drive } }) {
   const stripe = useMemo(
@@ -22,12 +30,11 @@ export function Junctions({ sim }: { sim: { current: Drive } }) {
   );
   useLayoutEffect(() => {
     const o = new T.Object3D();
-    for (let i = 0; i < 572; i++) {
+    for (let i = 0; i < signalCount; i++) {
       const a = ((i % 4) * Math.PI) / 2,
         c = Math.cos(a),
         s = Math.sin(a),
-        x = ((Math.floor(i / 4) % 13) - 6) * 48,
-        z = (Math.floor(i / 52) - 4) * 48;
+        { x, z } = cityJunctions[Math.floor(i / 4)];
       const grade = elevation(z);
       o.rotation.y = a;
       for (let j = 0; j < 7; j++) {
@@ -66,7 +73,7 @@ export function Junctions({ sim }: { sim: { current: Drive } }) {
     const code = phases[0] * 3 + phases[1];
     if (prior.current === code) return;
     prior.current = code;
-    for (let i = 0; i < 572; i++) {
+    for (let i = 0; i < signalCount; i++) {
       for (let lamp = 0; lamp < 3; lamp++) {
         const palette =
           lamp === phases[i % 2] ? colors.active : colors.inactive;
@@ -77,18 +84,18 @@ export function Junctions({ sim }: { sim: { current: Drive } }) {
   });
   return (
     <>
-      <instancedMesh ref={zebra} args={[stripe, undefined, 4004]}>
+      <instancedMesh ref={zebra} args={[stripe, undefined, signalCount * 7]}>
         <meshStandardMaterial color="#f3f1e8" />
       </instancedMesh>
-      <instancedMesh ref={posts} args={[undefined, undefined, 572]}>
+      <instancedMesh ref={posts} args={[undefined, undefined, signalCount]}>
         <boxGeometry args={[0.12, 3.1, 0.12]} />
         <meshStandardMaterial color="#4e585c" roughness={0.68} />
       </instancedMesh>
-      <instancedMesh ref={housings} args={[undefined, undefined, 572]}>
+      <instancedMesh ref={housings} args={[undefined, undefined, signalCount]}>
         <boxGeometry args={[0.31, 0.87, 0.23]} />
         <meshStandardMaterial color="#222729" roughness={0.76} />
       </instancedMesh>
-      <instancedMesh ref={lamps} args={[undefined, undefined, 1716]}>
+      <instancedMesh ref={lamps} args={[undefined, undefined, signalCount * 3]}>
         <circleGeometry args={[0.096, 12]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>

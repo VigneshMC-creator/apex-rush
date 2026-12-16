@@ -73,6 +73,27 @@ export type Input = {
   drift: boolean;
   boost: boolean;
 };
+export const cityGrid = {
+  west: -6,
+  east: 6,
+  north: -4,
+  south: 8,
+  block: 48,
+} as const;
+export const cityBounds = {
+  west: cityGrid.west * cityGrid.block,
+  east: cityGrid.east * cityGrid.block,
+  north: cityGrid.north * cityGrid.block,
+  south: cityGrid.south * cityGrid.block,
+};
+export const cityJunctions = Array.from(
+  { length: cityGrid.south - cityGrid.north + 1 },
+  (_, row) =>
+    Array.from({ length: cityGrid.east - cityGrid.west + 1 }, (_, col) => ({
+      x: (cityGrid.west + col) * cityGrid.block,
+      z: (cityGrid.north + row) * cityGrid.block,
+    })),
+).flat();
 export const buildings = Array.from({ length: 64 }, (_, i) => ({
   x: ((i % 8) - 3.5) * 48,
   z: (Math.floor(i / 8) - 3.5) * 48,
@@ -80,14 +101,19 @@ export const buildings = Array.from({ length: 64 }, (_, i) => ({
   w: 15 + (i % 3) * 2,
 }));
 // Keep the original 64 block IDs stable, then add the west, east and south districts.
-for (let row = -4; row < 6; row++)
-  for (let col = -6; col < 6; col++) {
+for (let row = cityGrid.north; row < cityGrid.south; row++)
+  for (let col = cityGrid.west; col < cityGrid.east; col++) {
     if (row < 4 && col >= -4 && col < 4) continue;
     const i = buildings.length;
     buildings.push({
       x: col * 48 + 24,
       z: row * 48 + 24,
-      h: i % 3 === 0 ? 6 : 10 + ((i * 7) % 19),
+      h:
+        row >= 6
+          ? 9 + ((col * col * 7 + row * 11 + i) % 30)
+          : i % 3 === 0
+            ? 6
+            : 10 + ((i * 7) % 19),
       w: 15 + (i % 3) * 2,
     });
   }
@@ -95,10 +121,16 @@ const buildingsByCenter = new Map(
   buildings.map((block) => [block.x * 1024 + block.z, block]),
 );
 export const corridorBridgeCenter = -77;
-const levels = [1, 5, 8, 4, 0, 0, 4, 8, 5, 1, 4];
+const levels = [1, 5, 8, 4, 0, 0, 4, 8, 5, 1, 4, 7, 3];
 export function elevation(z: number) {
-  const cell = Math.max(0, Math.min(9, Math.floor(z / 48) + 4));
-  const t = Math.min(1, Math.max(0, (z - (cell - 4) * 48 - 9) / 30));
+  const cell = Math.max(
+    0,
+    Math.min(levels.length - 2, Math.floor(z / 48) - cityGrid.north),
+  );
+  const t = Math.min(
+    1,
+    Math.max(0, (z - (cell + cityGrid.north) * 48 - 9) / 30),
+  );
   return levels[cell] + (levels[cell + 1] - levels[cell]) * t * t * (3 - 2 * t);
 }
 export function slope(z: number) {
@@ -110,13 +142,14 @@ export function exitAt(
   z: number,
 ): RoadMap | undefined {
   if (map !== "city") return z < -182 ? "city" : undefined;
-  if (Math.abs(z) < 6 && Math.abs(x) > 284)
+  if (Math.abs(z) < 6 && Math.abs(x) > cityBounds.east - 4)
     return x > 0 ? "highway" : "country";
 }
 export const isPark = (b: { x: number; z: number }) =>
   (b.x === -24 && b.z === -24) ||
   (b.x === 72 && b.z === 72) ||
-  (b.x === -168 && b.z === 120);
+  (b.x === -168 && b.z === 120) ||
+  (b.x === 72 && b.z === 360);
 export const parking = buildings[35];
 export const blockHalfWidth = 17;
 export const sidewalkHeight = 0.16;
@@ -136,7 +169,13 @@ export function sidewalkStrip(z: number, strip: number) {
 function cityBlock(x: number, z: number) {
   const col = Math.floor(x / 48);
   const row = Math.floor(z / 48);
-  if (col < -6 || col >= 6 || row < -4 || row >= 6) return;
+  if (
+    col < cityGrid.west ||
+    col >= cityGrid.east ||
+    row < cityGrid.north ||
+    row >= cityGrid.south
+  )
+    return;
   const centerX = col * 48 + 24;
   const centerZ = row * 48 + 24;
   if (
@@ -296,8 +335,12 @@ export const parked = [
   [-15, 14],
 ];
 export const vehicles = 16 + parked.length;
-const steeringWheelLock = 2.5 * 2 * Math.PI;
-const steeringWheelSpeed = 3.5 * 2 * Math.PI;
+const steeringRatio = 5;
+
+export function frontWheelAngle(steer: number, wheelbase: number, offset: number) {
+  const tangent = Math.tan(steer);
+  return Math.atan2(wheelbase * tangent, wheelbase + offset * tangent);
+}
 
 export class Drive {
   previousX = 0;
@@ -322,8 +365,7 @@ export class Drive {
   vx = 0;
   vz = 0;
   steer = 0;
-  private steeringWheel = 0;
-  private previousSteeringWheel = 0;
+  private previousSteer = 0;
   previousWheelDistance = 0;
   wheelDistance = 0;
   braking = false;
@@ -354,7 +396,7 @@ export class Drive {
       this.previousPitch = this.pitch;
       this.previousRoll = this.roll;
       this.previousWheelDistance = this.wheelDistance;
-      this.previousSteeringWheel = this.steeringWheel;
+      this.previousSteer = this.steer;
       this.trafficTime += 1 / 120;
       this.tick(input, car, 1 / 120);
       this.acc -= 1 / 120;
@@ -364,10 +406,16 @@ export class Drive {
     return Math.max(0, Math.min(1, this.acc * 120));
   }
   get renderSteeringWheel() {
-    return (
-      this.previousSteeringWheel +
-      (this.steeringWheel - this.previousSteeringWheel) * this.alpha
-    );
+    return this.renderSteer * steeringRatio;
+  }
+  get renderSteer() {
+    return this.previousSteer + (this.steer - this.previousSteer) * this.alpha;
+  }
+  wheelTravel(offset: number) {
+    const distance =
+      this.previousWheelDistance + (this.wheelDistance - this.previousWheelDistance) * this.alpha;
+    const yaw = this.previousYaw + (this.yaw - this.previousYaw) * this.alpha;
+    return distance + yaw * offset;
   }
   get renderTime() {
     return Math.max(0, this.trafficTime - (1 - this.alpha) / 120);
@@ -421,17 +469,11 @@ export class Drive {
     const rollingResistance =
       surface === "concrete" ? 0.18 : surface === "grass" ? 0.62 : 0.12;
     const roadWheelLock = spec.steer;
-    const target =
-      ((k.turn - (k.drift ? Math.max(-0.22, Math.min(0.22, l * 0.035)) : 0)) *
-        roadWheelLock) /
-      (1 + Math.abs(f) * 0.065);
-    this.steer += (target - this.steer) * (1 - Math.exp(-9 * dt));
-    const wheelTarget = (this.steer / roadWheelLock) * steeringWheelLock;
-    const wheelTravel = steeringWheelSpeed * dt;
-    this.steeringWheel += Math.max(
-      -wheelTravel,
-      Math.min(wheelTravel, wheelTarget - this.steeringWheel),
-    );
+    const correction = k.drift ? Math.max(-0.22, Math.min(0.22, l * 0.035)) : 0;
+    const input = Math.max(-1, Math.min(1, k.turn - correction));
+    const target = (input * roadWheelLock) / (1 + Math.abs(f) * 0.065);
+    const response = target === 0 ? 13 : 9;
+    this.steer += (target - this.steer) * (1 - Math.exp(-response * dt));
     const braking = k.gas * f < -0.5;
     this.handbrake +=
       (Number(k.drift) - this.handbrake) *
@@ -501,12 +543,22 @@ export class Drive {
         );
       }
     }
-    const edge = this.map === "city" ? 293 : this.map === "highway" ? 8 : 4;
+    const edge =
+      this.map === "city"
+        ? cityBounds.east + 5
+        : this.map === "highway"
+          ? 8
+          : 4;
     if (Math.abs(this.x) > edge) {
       this.x = Math.sign(this.x) * edge;
       if (this.x * this.vx > 0) this.vx *= -0.2;
     }
-    const end = this.map === "city" ? (this.z > 0 ? 293 : 197) : 191;
+    const end =
+      this.map === "city"
+        ? this.z > 0
+          ? cityBounds.south + 5
+          : -cityBounds.north + 5
+        : 191;
     if (Math.abs(this.z) > end) {
       this.z = Math.sign(this.z) * end;
       if (this.z * this.vz > 0) this.vz *= -0.2;
@@ -599,13 +651,16 @@ export function trafficPose(
     speed = (48 * 6 * u * (1 - u)) / 7;
     v =
       ((Math.floor(local / 16) + i * 3 + u * u * (3 - 2 * u) + 0.75) %
-        (horizontal ? 12 : 10)) *
+        (horizontal
+          ? cityGrid.east - cityGrid.west
+          : cityGrid.south - cityGrid.north)) *
         48 -
-      (horizontal ? 288 : 192);
+      (horizontal ? -cityBounds.west : -cityBounds.north);
     lane += ((Math.floor(i / 2) % 5) - 2) * 48;
   }
   v *= sign;
-  if (map === "city" && !horizontal && sign < 0) v += 96;
+  if (map === "city" && !horizontal && sign < 0)
+    v += cityBounds.south + cityBounds.north;
   speed *= sign;
   out.x = horizontal ? v : lane;
   out.z = horizontal ? lane : v;

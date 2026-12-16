@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import { elevation } from "./physics";
+import { cityBounds, cityGrid, elevation } from "./physics";
 export type Point = { x: number; z: number; name?: string };
 const streets = [
   "Westgate",
@@ -30,6 +30,8 @@ const avenues = [
   "Hill",
   "Maple",
   "Southbank",
+  "Foundry",
+  "Skyline",
 ];
 const snap = (n: number) => Math.round(n / 48) * 48;
 const clamp = (v: number, lo: number, hi: number) =>
@@ -43,14 +45,23 @@ export const places: Point[] = [
   { name: "Sunset Park", x: -48, z: 0 },
   { name: "Ridge Road", x: -48, z: -144 },
   { name: "Southbank", x: 96, z: 288 },
+  { name: "Foundry District", x: -48, z: 336 },
+  { name: "Skyline Park", x: 48, z: 384 },
   { name: "Highway exit", x: 288, z: 0 },
   { name: "Country exit", x: -288, z: 0 },
 ];
 const returns = [{ x: 0, z: -183, name: "Return to V City" }];
 export function pin(x: number, z: number): Point {
-  x = clamp(snap(x), -288, 288);
-  z = clamp(snap(z), -192, 288);
-  return { x, z, name: streets[x / 48 + 6] + " / " + avenues[z / 48 + 4] };
+  x = clamp(snap(x), cityBounds.west, cityBounds.east);
+  z = clamp(snap(z), cityBounds.north, cityBounds.south);
+  return {
+    x,
+    z,
+    name:
+      streets[x / 48 - cityGrid.west] +
+      " / " +
+      avenues[z / 48 - cityGrid.north],
+  };
 }
 const inside = (p: Point) => p.x < -7 && p.x > -41 && p.z > 6 && p.z < 42;
 export function route(start: Point, end: Point) {
@@ -91,8 +102,12 @@ export function route(start: Point, end: Point) {
 function street(p: Point) {
   if (inside(p)) return "Central parking";
   return Math.abs(p.x - snap(p.x)) < Math.abs(p.z - snap(p.z))
-    ? streets[clamp(Math.round(p.x / 48) + 6, 0, 12)] + " St"
-    : avenues[clamp(Math.round(p.z / 48) + 4, 0, 10)] + " Rd";
+    ? streets[
+        clamp(Math.round(p.x / 48) - cityGrid.west, 0, streets.length - 1)
+      ] + " St"
+    : avenues[
+        clamp(Math.round(p.z / 48) - cityGrid.north, 0, avenues.length - 1)
+      ] + " Rd";
 }
 export function drawMap(
   ctx: CanvasRenderingContext2D,
@@ -117,13 +132,15 @@ export function drawMap(
   ctx.lineWidth = city ? Math.max(3, zoom * 6) : 20;
   ctx.strokeStyle = "#31455a";
   ctx.beginPath();
-  for (let i = -6; i <= 6; i++) {
+  for (let i: number = cityGrid.west; i <= cityGrid.east; i++) {
     if (!city && i !== 0) continue;
-    ctx.moveTo(X(i * 48), Z(-192));
-    ctx.lineTo(X(i * 48), Z(288));
-    if (city && i >= -4) {
-      ctx.moveTo(X(-288), Z(i * 48));
-      ctx.lineTo(X(288), Z(i * 48));
+    ctx.moveTo(X(i * 48), Z(cityBounds.north));
+    ctx.lineTo(X(i * 48), Z(city ? cityBounds.south : 192));
+  }
+  if (city) {
+    for (let i = cityGrid.north; i <= cityGrid.south; i++) {
+      ctx.moveTo(X(cityBounds.west), Z(i * 48));
+      ctx.lineTo(X(cityBounds.east), Z(i * 48));
     }
   }
   ctx.stroke();
@@ -206,7 +223,11 @@ export function Navigation({
       <strong>Navigation</strong>
       <small>{city ? street(here) : c.map}</small>
       <svg
-        viewBox="-311 -211 622 522"
+        viewBox={
+          city
+            ? `${cityBounds.west - 23} ${cityBounds.north - 19} ${cityBounds.east - cityBounds.west + 46} ${cityBounds.south - cityBounds.north + 42}`
+            : "-100 -211 200 422"
+        }
         aria-label="Destination map"
         onClick={(e) => {
           const m = e.currentTarget.getScreenCTM();
@@ -219,13 +240,19 @@ export function Navigation({
         }}
       >
         {streets.map((_, i) =>
-          city || i === 6 ? (
-            <path key={i} d={"M" + (i - 6) * 48 + " -192v480"} />
+          city || i === -cityGrid.west ? (
+            <path
+              key={i}
+              d={`M${(i + cityGrid.west) * 48} ${cityBounds.north}v${(city ? cityBounds.south : 192) - cityBounds.north}`}
+            />
           ) : null,
         )}
         {city &&
           avenues.map((_, i) => (
-            <path key={i} d={"M-288 " + (i - 4) * 48 + "h576"} />
+            <path
+              key={i}
+              d={`M${cityBounds.west} ${(i + cityGrid.north) * 48}h${cityBounds.east - cityBounds.west}`}
+            />
           ))}
         {c.destination && (
           <polyline
@@ -296,6 +323,7 @@ export function StreetSigns() {
     const canvas = document.createElement("canvas");
     canvas.width = 512;
     canvas.height = 2048;
+    const rowHeight = 72;
     const ctx = canvas.getContext("2d")!;
     ctx.font = "bold 52px Arial";
     ctx.textAlign = "center";
@@ -306,10 +334,11 @@ export function StreetSigns() {
       "COUNTRY EXIT",
     ];
     labels.forEach((label, i) => {
-      ctx.fillStyle = i >= 24 ? "#bd5623" : "#135658";
-      ctx.fillRect(0, i * 76, 512, 76);
+      ctx.fillStyle =
+        i >= streets.length + avenues.length ? "#bd5623" : "#135658";
+      ctx.fillRect(0, i * rowHeight, 512, rowHeight);
       ctx.fillStyle = "#fff";
-      ctx.fillText(label, 256, i * 76 + 57, 484);
+      ctx.fillText(label, 256, i * rowHeight + 55, 484);
     });
     const map = new T.CanvasTexture(canvas);
     map.colorSpace = T.SRGBColorSpace;
@@ -337,13 +366,13 @@ export function StreetSigns() {
           y + v * w * 0.15,
           z - Math.sin(a) * (u - 0.5) * w,
         );
-        uv.push(0.004 + 0.992 * u, 1 - (76 * i + 74 - 72 * v) / 2048);
+        uv.push(0.004 + 0.992 * u, 1 - (rowHeight * (i + 1) - 2 - (rowHeight - 4) * v) / canvas.height);
       }
     }
-    for (let j = 0; j < 11; j++)
-      for (let i = 0; i < 13; i++) {
-        const x = (i - 6) * 48,
-          z = (j - 4) * 48,
+    for (let j = 0; j < avenues.length; j++)
+      for (let i = 0; i < streets.length; i++) {
+        const x = (i + cityGrid.west) * 48,
+          z = (j + cityGrid.north) * 48,
           h = elevation(z) + 2.56;
         for (let k = 0; k < 4; k++) {
           const a = (k * Math.PI) / 2;
@@ -352,12 +381,12 @@ export function StreetSigns() {
             h,
             z - 6 * Math.sin(a) + 8.12 * Math.cos(a),
             a,
-            k % 2 ? i : 13 + j,
+            k % 2 ? i : streets.length + j,
           );
         }
       }
-    sign(282, 4, 0, -Math.PI / 2, 24, 8);
-    sign(-282, 4, 0, Math.PI / 2, 25, 8);
+    sign(282, 4, 0, -Math.PI / 2, streets.length + avenues.length, 8);
+    sign(-282, 4, 0, Math.PI / 2, streets.length + avenues.length + 1, 8);
     const g = new T.BufferGeometry();
     g.setAttribute("position", new T.Float32BufferAttribute(pos, 3));
     g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));

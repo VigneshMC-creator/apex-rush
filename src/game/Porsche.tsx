@@ -102,6 +102,26 @@ function prepare(file: { scene: T.Group }) {
   const { x, z } = left.position;
   hinge.position.set((x + half * z) * 0.005, 0, (z - half * x) * 0.005);
   body.add(hinge);
+  const doorStrips = [-1, 1].map((side) => {
+    const curve = new T.CatmullRomCurve3([
+      new T.Vector3(-2.0, 0.59, side * 0.666),
+      new T.Vector3(-2.115, 0.59, side * 0.669),
+      new T.Vector3(-2.23, 0.59, side * 0.674),
+      new T.Vector3(-2.46, 0.59, side * 0.675),
+      new T.Vector3(-2.575, 0.59, side * 0.669),
+      new T.Vector3(-2.69, 0.59, side * 0.66),
+    ]);
+    const tube = new T.TubeGeometry(curve, 22, 0.0032, 5, false);
+    owned.add(tube);
+    const strip = new T.Mesh(tube, stripMaterial);
+    strip.name = side < 0 ? "Driver door neon" : "Passenger door neon";
+    strip.visible = false;
+    if (side < 0) {
+      hinge.add(strip);
+      strip.position.sub(hinge.position);
+    } else body.add(strip);
+    return strip;
+  });
   left.position.copy(right.position);
   left.quaternion.copy(right.quaternion);
   source.updateMatrixWorld(true);
@@ -259,6 +279,7 @@ function prepare(file: { scene: T.Group }) {
   return {
     accent,
     dashStrip,
+    doorStrips,
     stripMaterial,
     hinge,
     displayMesh,
@@ -309,8 +330,9 @@ export function Porsche({
           ? 0.73
           : 0.94;
     car.fill.color.setHex(c.time === "evening" ? 0xffce9e : 0xfff4e7);
-    car.accent.intensity = c.interior ? 0.24 : c.engine ? 0.065 : 0;
-    car.dashStrip.visible = c.engine || c.interior;
+    car.accent.intensity = c.dashNeon ? (c.interior ? 0.24 : 0.065) : 0;
+    car.dashStrip.visible = c.dashNeon;
+    for (const strip of car.doorStrips) strip.visible = c.doorNeon;
     car.stripMaterial.color.setHex(c.interior ? 0x9cefff : 0x5199e6);
     car.wheel.quaternion.setFromAxisAngle(axis, s.renderSteeringWheel);
     const signal = !!c.signalOn;
