@@ -25,7 +25,6 @@ import { OptionalAsset } from "./OptionalAsset";
 import { TireEffects } from "./TireEffects";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
-import { WindshieldEffects } from "./WindshieldEffects";
 export type Controls = {
   apple: import("./apple").ApplePlayer;
   media?: boolean;
@@ -477,7 +476,6 @@ function DriveSceneImpl({
           color="#e6f3ff"
         />
       </group>
-      <WindshieldEffects controls={controls} />
     </>
   );
 }

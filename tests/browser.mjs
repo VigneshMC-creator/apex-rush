@@ -77,11 +77,40 @@ try {
       return start.apply(this, args);
     };
   });
+  await page.addInitScript(() => {
+    window.loadingProgressValues = [];
+    const record = () => {
+      const progress = document.querySelector(
+        '[role="progressbar"][aria-label="Loading game"]',
+      );
+      if (!progress) return;
+      const value = Number(progress.getAttribute("aria-valuenow"));
+      if (
+        Number.isInteger(value) &&
+        window.loadingProgressValues.at(-1) !== value
+      )
+        window.loadingProgressValues.push(value);
+    };
+    new MutationObserver(record).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["aria-valuenow"],
+    });
+    record();
+  });
   await page.goto(url);
-  const loadingProgress = page.getByRole("progressbar", { name: "Loading game" });
-  await loadingProgress.waitFor({ state: "visible" });
-  const initialProgress = Number(await loadingProgress.getAttribute("aria-valuenow"));
+  await page.waitForSelector("canvas");
+  await page.waitForSelector(".loading-drive", { state: "hidden" });
+  const progressValues = await page.evaluate(
+    () => window.loadingProgressValues,
+  );
+  const initialProgress = progressValues[0];
   assert.ok(Number.isInteger(initialProgress) && initialProgress >= 0 && initialProgress <= 100);
+  assert.ok(
+    progressValues.every((value, i) => i === 0 || value >= progressValues[i - 1]),
+    `Loading progress moved backwards: ${progressValues.join(", ")}`,
+  );
   await ready();
   assert.ok(loaded);
   await shot("cockpit");
@@ -187,6 +216,10 @@ try {
   );
   await select("Cabin temperature", "24");
   await select("Graphics", "high");
+  const saveGraphics = page.getByRole("button", { name: "Save graphics" });
+  assert.equal(await saveGraphics.isEnabled(), true);
+  await saveGraphics.click();
+  assert.equal(await saveGraphics.isDisabled(), true);
   await menu();
   await page.reload();
   await ready();
@@ -215,6 +248,7 @@ try {
   await select("Map", "country");
   await select("Vehicle", "porsche");
   await select("Graphics", "low");
+  await page.getByRole("button", { name: "Save graphics" }).click();
   await select("Map", "city");
   await select("Time", "day");
   await menu();

@@ -34,6 +34,7 @@ export function App() {
   const [apple] = useState(() => new ApplePlayer());
   useEffect(() => apple.listenForTab(), [apple]);
   const { progress, active: assetsLoading } = useProgress();
+  const [displayProgress, setDisplayProgress] = useState(0);
   const [initial] = useState(() =>
     restore(matchMedia("(pointer:coarse)").matches),
   );
@@ -60,7 +61,8 @@ export function App() {
     speedMotion = useRef<HTMLDivElement>(null);
   const [car, setCar] = useState<Controls["car"]>(initial.car);
   const [mode, setMode] = useState<View>(controls.current.mode),
-    [quality, setQuality] = useState(initial.quality);
+    [quality, setQuality] = useState(initial.quality),
+    [pendingQuality, setPendingQuality] = useState(initial.quality);
   const [porscheExteriorReady, setPorscheExteriorReady] = useState(false);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
@@ -73,9 +75,18 @@ export function App() {
     [wipers, setWipers] = useState(false);
   const [initialAssetsReady, setInitialAssetsReady] = useState(false);
   useEffect(() => {
-    if (progress >= 100 || (ready && !assetsLoading && progress >= 99))
+    const next = Number.isFinite(progress)
+      ? Math.min(100, Math.max(0, progress))
+      : 0;
+    setDisplayProgress((current) => Math.max(current, next));
+  }, [progress]);
+  useEffect(() => {
+    if (
+      displayProgress >= 100 ||
+      (ready && !assetsLoading && displayProgress >= 99)
+    )
       setInitialAssetsReady(true);
-  }, [assetsLoading, progress, ready]);
+  }, [assetsLoading, displayProgress, ready]);
   useEffect(() => {
     save({ quality, car, temp, map, time });
   }, [quality, car, temp, map, time]);
@@ -372,16 +383,25 @@ export function App() {
           </select>
           <select
             aria-label="Graphics"
-            value={quality}
+            value={pendingQuality}
             onChange={(e) => {
-              controls.current.quality = e.target.value;
-              setQuality(e.target.value as Settings["quality"]);
+              setPendingQuality(e.target.value as Settings["quality"]);
             }}
           >
             <option value="low">Low</option>
             <option value="medium">Medium</option>
             <option value="high">High</option>
           </select>
+          <button
+            className="graphics-save"
+            disabled={pendingQuality === quality}
+            onClick={() => {
+              controls.current.quality = pendingQuality;
+              setQuality(pendingQuality);
+            }}
+          >
+            Save graphics
+          </button>
           <select
             value={mode}
             aria-label="Camera"
@@ -582,11 +602,13 @@ export function App() {
             aria-label="Loading game"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={Math.round(progress)}
+            aria-valuenow={Math.round(displayProgress)}
           >
-            <span style={{ width: `${Math.min(100, Math.max(0, progress))}%` }} />
+            <span style={{ width: `${displayProgress}%` }} />
           </div>
-          <span>Loading streets and cockpit… {Math.round(progress)}%</span>
+          <span>
+            Loading streets and cockpit… {Math.round(displayProgress)}%
+          </span>
         </div>
       )}
       <div className="help">

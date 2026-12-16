@@ -485,6 +485,16 @@ body {
 .mobile-ignition:hover {
   background: #34455d;
 }
+.game aside .graphics-save {
+  grid-column: 1 / -1;
+  border-color: #57c8ff90;
+  background: #123849;
+  font-weight: 700;
+}
+.game aside .graphics-save:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
 .game aside a,
 .game aside summary {
   color: #aad7ff;

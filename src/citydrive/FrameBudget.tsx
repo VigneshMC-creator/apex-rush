@@ -107,7 +107,7 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
       quality = controls.current.quality;
     const max = Math.min(
       devicePixelRatio,
-      quality === "high" ? 1.5 : quality === "medium" ? 1.25 : 1,
+      quality === "high" ? 2 : quality === "medium" ? 1.25 : 1,
     );
     controls.current.renderFps = fps;
     state.samples.sort((a, b) => a - b);

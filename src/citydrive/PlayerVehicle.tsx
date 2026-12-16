@@ -72,8 +72,8 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
       }
     }
     for (const map of [original.map, original.normalMap, original.roughnessMap]) {
-      if (map && map.anisotropy < 4) {
-        map.anisotropy = 4;
+      if (map && map.anisotropy < 8) {
+        map.anisotropy = 8;
         map.needsUpdate = true;
       }
     }

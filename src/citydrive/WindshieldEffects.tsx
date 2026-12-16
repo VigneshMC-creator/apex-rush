@@ -1,234 +1,298 @@
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
+import type { Drive } from "./physics";
 import { seededRandom } from "./LookoutCorridor";
 
-function rainCanvas(canvas: HTMLCanvasElement, seed: number) {
-  const ctx = canvas.getContext("2d")!;
-  const random = seededRandom(seed);
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "rgba(190, 218, 228, 0.012)";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  for (let i = 0; i < 600; i++) {
-    const x = random() * canvas.width;
-    const y = random() * canvas.height;
-    const radius = 0.5 + random() ** 2 * 2.3;
-    const drop = ctx.createRadialGradient(
-      x - radius * 0.35,
-      y - radius * 0.4,
-      radius * 0.1,
-      x,
-      y,
-      radius * 1.55,
-    );
-    drop.addColorStop(0, "rgba(250, 254, 255, 0.82)");
-    drop.addColorStop(0.42, "rgba(203, 226, 238, 0.4)");
-    drop.addColorStop(1, "rgba(106, 137, 153, 0.04)");
-    ctx.fillStyle = drop;
-    ctx.beginPath();
-    ctx.ellipse(x, y, radius * 0.72, radius * 1.28, -0.14, 0, Math.PI * 2);
-    ctx.fill();
-    if (radius > 1.1) {
-      ctx.strokeStyle = "rgba(247, 252, 255, 0.45)";
-      ctx.lineWidth = 0.5;
-      ctx.beginPath();
-      ctx.moveTo(x - radius * 0.24, y - radius * 0.35);
-      ctx.lineTo(x + radius * 0.05, y - radius * 0.72);
-      ctx.stroke();
-    }
+export type WindshieldSurface = {
+  geometry: T.BufferGeometry;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+  pointAt: (y: number, z: number) => T.Vector3;
+};
+
+type Drop = {
+  u: number;
+  v: number;
+  radius: number;
+  drift: number;
+  active: boolean;
+  respawn: number;
+};
+
+function tube(points: T.Vector3[], radius: number) {
+  return new T.TubeGeometry(
+    new T.CatmullRomCurve3(points),
+    28,
+    radius,
+    6,
+    false,
+  );
+}
+
+function createWiper(surface: WindshieldSurface) {
+  const width = surface.maxZ - surface.minZ;
+  const height = surface.maxY - surface.minY;
+  const pivotY = surface.minY + height * 0.045;
+  const pivotZ = surface.minZ + width * 0.27;
+  const pivot = surface.pointAt(pivotY, pivotZ);
+  const up = surface
+    .pointAt(surface.minY + height * 0.78, pivotZ)
+    .sub(pivot)
+    .normalize();
+  const lateral = new T.Vector3(0, 0, 1);
+  const normal = up.clone().cross(lateral).normalize();
+  const basis = new T.Matrix4().makeBasis(normal, up, lateral);
+  const orientation = new T.Quaternion().setFromRotationMatrix(basis);
+  const length = width * 0.72;
+  const arm = tube(
+    [
+      new T.Vector3(0.006, 0, 0),
+      new T.Vector3(0.006, 0.014, length * 0.12),
+      new T.Vector3(0.006, 0.025, length * 0.32),
+      new T.Vector3(0.006, 0.021, length * 0.43),
+    ],
+    0.0045,
+  );
+  const bladePoints: T.Vector3[] = [];
+  const spinePoints: T.Vector3[] = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = 0.31 + (0.69 * i) / 16;
+    const z = length * t;
+    const bow = Math.sin(Math.PI * (t - 0.31) / 0.69) * 0.014;
+    bladePoints.push(new T.Vector3(0.006, 0.017 + bow, z));
+    spinePoints.push(new T.Vector3(0.01, 0.024 + bow, z));
   }
+  return {
+    pivot,
+    orientation,
+    up,
+    pivotY,
+    pivotZ,
+    length,
+    arm,
+    blade: tube(bladePoints, 0.0065),
+    spine: tube(spinePoints, 0.0022),
+    cap: new T.SphereGeometry(0.012, 12, 8),
+  };
 }
 
-function wipeTrail(
-  ctx: CanvasRenderingContext2D,
-  rootX: number,
-  rootY: number,
-  length: number,
-  angle: number,
+function segmentDistance(
+  px: number,
+  py: number,
+  ax: number,
+  ay: number,
+  bx: number,
+  by: number,
 ) {
-  ctx.save();
-  ctx.translate(rootX, rootY);
-  ctx.rotate(angle);
-  ctx.beginPath();
-  ctx.moveTo(length * 0.43, -1.5);
-  ctx.quadraticCurveTo(length * 0.72, -3, length, -2);
-  ctx.strokeStyle = "rgba(255,255,255,0.96)";
-  ctx.lineWidth = 15;
-  ctx.lineCap = "round";
-  ctx.stroke();
-  ctx.restore();
-}
-
-function windshieldPath(ctx: CanvasRenderingContext2D) {
-  ctx.beginPath();
-  ctx.moveTo(140, 58);
-  ctx.lineTo(620, 48);
-  ctx.lineTo(660, 200);
-  ctx.lineTo(190, 205);
-  ctx.closePath();
-}
-
-function drawWiper(
-  ctx: CanvasRenderingContext2D,
-  rootX: number,
-  rootY: number,
-  length: number,
-  angle: number,
-) {
-  ctx.save();
-  ctx.translate(rootX, rootY);
-  ctx.rotate(angle);
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.shadowColor = "rgba(0,0,0,0.48)";
-  ctx.shadowBlur = 2;
-  ctx.shadowOffsetY = 1;
-
-  ctx.beginPath();
-  ctx.moveTo(0, 0);
-  ctx.lineTo(length * 0.56, -0.5);
-  ctx.strokeStyle = "rgba(35, 44, 49, 0.98)";
-  ctx.lineWidth = 5;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(length * 0.43, -1);
-  ctx.quadraticCurveTo(length * 0.72, -3, length, -2.5);
-  ctx.strokeStyle = "rgba(13, 19, 22, 0.99)";
-  ctx.lineWidth = 9;
-  ctx.stroke();
-
-  ctx.shadowBlur = 0;
-  ctx.beginPath();
-  ctx.moveTo(length * 0.45, -4);
-  ctx.quadraticCurveTo(length * 0.72, -6, length * 0.98, -5.5);
-  ctx.strokeStyle = "rgba(181, 194, 198, 0.52)";
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(length * 0.45, 3);
-  ctx.quadraticCurveTo(length * 0.72, 1, length * 0.98, 1.5);
-  ctx.strokeStyle = "rgba(5, 9, 11, 0.96)";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, 5, 0, Math.PI * 2);
-  ctx.fillStyle = "#20282c";
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(0, 0, 2, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(183, 197, 203, 0.75)";
-  ctx.fill();
-  ctx.restore();
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lengthSq = dx * dx + dy * dy;
+  const t =
+    lengthSq > 0
+      ? T.MathUtils.clamp(((px - ax) * dx + (py - ay) * dy) / lengthSq, 0, 1)
+      : 0;
+  return Math.hypot(px - ax - t * dx, py - ay - t * dy);
 }
 
 export function WindshieldEffects({
+  surface,
   controls,
+  sim,
 }: {
+  surface: WindshieldSurface;
   controls: { current: Controls };
+  sim: { current: Drive };
 }) {
-  const { camera } = useThree();
-  const group = useRef<T.Group>(null);
+  const sweep = useRef<T.Group>(null);
+  const rainSurface = useRef<T.Mesh>(null);
+  const wiper = useMemo(() => createWiper(surface), [surface]);
   const state = useMemo(() => {
     const canvas = document.createElement("canvas");
-    canvas.width = 660;
-    canvas.height = 248;
-    const drops = document.createElement("canvas");
-    drops.width = canvas.width;
-    drops.height = canvas.height;
-    const mask = document.createElement("canvas");
-    mask.width = canvas.width;
-    mask.height = canvas.height;
+    canvas.width = 1024;
+    canvas.height = 512;
+    const ctx = canvas.getContext("2d")!;
     const texture = new T.CanvasTexture(canvas);
     texture.colorSpace = T.SRGBColorSpace;
     texture.generateMipmaps = false;
     texture.minFilter = T.LinearFilter;
     texture.magFilter = T.LinearFilter;
+    const dropSprite = document.createElement("canvas");
+    dropSprite.width = 64;
+    dropSprite.height = 64;
+    const spriteCtx = dropSprite.getContext("2d")!;
+    const bead = spriteCtx.createRadialGradient(23, 21, 2, 32, 32, 29);
+    bead.addColorStop(0, "rgba(241, 250, 254, 0.12)");
+    bead.addColorStop(0.54, "rgba(165, 195, 207, 0.10)");
+    bead.addColorStop(0.78, "rgba(26, 43, 52, 0.28)");
+    bead.addColorStop(0.91, "rgba(226, 242, 248, 0.48)");
+    bead.addColorStop(1, "rgba(202, 228, 238, 0)");
+    spriteCtx.fillStyle = bead;
+    spriteCtx.beginPath();
+    spriteCtx.ellipse(32, 32, 18, 26, -0.12, 0, Math.PI * 2);
+    spriteCtx.fill();
+    spriteCtx.strokeStyle = "rgba(247, 253, 255, 0.68)";
+    spriteCtx.lineWidth = 2;
+    spriteCtx.beginPath();
+    spriteCtx.arc(29, 28, 17, 3.75, 5.05);
+    spriteCtx.stroke();
+    spriteCtx.strokeStyle = "rgba(9, 21, 28, 0.25)";
+    spriteCtx.lineWidth = 1.5;
+    spriteCtx.beginPath();
+    spriteCtx.arc(34, 36, 19, 0.2, 1.15);
+    spriteCtx.stroke();
+    const random = seededRandom(78231);
+    const drops: Drop[] = Array.from({ length: 300 }, () => ({
+      u: random(),
+      v: random(),
+      radius: 0.65 + random() ** 2 * 2.2,
+      drift: (random() - 0.5) * 0.018,
+      active: true,
+      respawn: 0,
+    }));
     return {
       canvas,
-      ctx: canvas.getContext("2d")!,
-      drops,
-      mask,
-      maskCtx: mask.getContext("2d")!,
+      ctx,
       texture,
-      cameraOffset: new T.Vector3(),
-      windshieldRotation: new T.Quaternion().setFromEuler(
-        new T.Euler(-0.28, 0, 0),
-      ),
-      active: false,
-      startedAt: 0,
+      dropSprite,
+      drops,
+      random,
       nextDraw: 0,
+      lastDraw: 0,
+      lastAngle: null as number | null,
+      wasWiping: false,
+      wipeStartedAt: 0,
     };
   }, []);
+
   useEffect(
     () => () => {
       state.texture.dispose();
+      wiper.arm.dispose();
+      wiper.blade.dispose();
+      wiper.spine.dispose();
+      wiper.cap.dispose();
     },
-    [state],
+    [state, wiper],
   );
-  useFrame(({ clock }) => {
-    const c = controls.current;
-    const active = c.mode === "cockpit" && c.wipers;
-    if (group.current) {
-      state.cameraOffset.set(0.1, 0.04, -1.12).applyQuaternion(camera.quaternion);
-      group.current.position.copy(camera.position).add(state.cameraOffset);
-      group.current.quaternion
-        .copy(camera.quaternion)
-        .multiply(state.windshieldRotation);
-      group.current.visible = active;
-    }
-    if (!active) {
-      state.active = false;
-      state.nextDraw = 0;
-      return;
-    }
-    if (!state.active) {
-      state.startedAt = clock.elapsedTime;
-      rainCanvas(state.drops, Math.floor(clock.elapsedTime * 1000) + 71);
-      state.maskCtx.clearRect(0, 0, state.mask.width, state.mask.height);
-    }
-    state.active = true;
-    const sweep =
-      0.02 +
-      ((Math.sin((clock.elapsedTime - state.startedAt) * 2.6) + 1) * 0.5) *
-        0.38;
-    if (clock.elapsedTime < state.nextDraw) return;
-    state.nextDraw = clock.elapsedTime + 1 / 20;
 
-    const rootX = 300;
-    const rootY = 176;
-    const bladeLength = 344;
-    wipeTrail(
-      state.maskCtx,
-      rootX,
-      rootY,
-      bladeLength,
-      -sweep,
+  useFrame(({ clock }, dt) => {
+    const c = controls.current;
+    const inCockpit = c.mode === "cockpit";
+    const wiping = inCockpit && c.wipers;
+    if (rainSurface.current) rainSurface.current.visible = inCockpit;
+    if (sweep.current) sweep.current.visible = wiping;
+    if (wiping && !state.wasWiping) {
+      state.wipeStartedAt = clock.elapsedTime;
+      state.lastAngle = null;
+    } else if (!wiping) {
+      state.lastAngle = null;
+    }
+    state.wasWiping = wiping;
+    if (!inCockpit) return;
+
+    const angle = wiping
+      ? -((1 - Math.cos((clock.elapsedTime - state.wipeStartedAt) * 2.25)) / 2) *
+        0.72
+      : 0;
+    if (sweep.current) sweep.current.rotation.x = angle;
+    if (clock.elapsedTime < state.nextDraw) return;
+    const elapsed = Math.min(
+      Math.max(dt, clock.elapsedTime - state.lastDraw),
+      0.08,
     );
-    state.ctx.clearRect(0, 0, state.canvas.width, state.canvas.height);
-    state.ctx.drawImage(state.drops, 0, 0);
-    state.ctx.globalCompositeOperation = "destination-out";
-    state.ctx.drawImage(state.mask, 0, 0);
-    state.ctx.globalCompositeOperation = "source-over";
-    state.ctx.globalCompositeOperation = "destination-in";
-    windshieldPath(state.ctx);
-    state.ctx.fillStyle = "#fff";
-    state.ctx.fill();
-    state.ctx.globalCompositeOperation = "source-over";
-    state.ctx.save();
-    windshieldPath(state.ctx);
-    state.ctx.clip();
-    drawWiper(state.ctx, rootX, rootY, bladeLength, -sweep);
-    state.ctx.restore();
+    state.lastDraw = clock.elapsedTime;
+    state.nextDraw = clock.elapsedTime + 1 / 30;
+
+    const { ctx, canvas, dropSprite, drops, random } = state;
+    const speed = T.MathUtils.clamp(Math.abs(sim.current.speed) / 150, 0, 1);
+    const flow = speed > 0.035 ? 0.035 + speed * 0.35 : -0.035;
+    const width = surface.maxZ - surface.minZ;
+    const height = surface.maxY - surface.minY;
+    const bladePoint = (sweepAngle: number, t: number) => {
+      const z = wiper.length * t;
+      const y = 0.017 + Math.sin(Math.PI * (t - 0.31) / 0.69) * 0.014;
+      const rotatedY = y * Math.cos(sweepAngle) - z * Math.sin(sweepAngle);
+      const rotatedZ = y * Math.sin(sweepAngle) + z * Math.cos(sweepAngle);
+      const modelY = wiper.pivotY + wiper.up.y * rotatedY;
+      const modelZ = wiper.pivotZ + wiper.up.z * rotatedY + rotatedZ;
+      return {
+        x: ((modelZ - surface.minZ) / width) * canvas.width,
+        y: (1 - (modelY - surface.minY) / height) * canvas.height,
+      };
+    };
+
+    if (wiping && state.lastAngle !== null) {
+      const samples = 5;
+      for (let sample = 1; sample <= samples; sample++) {
+        const sweptAngle =
+          state.lastAngle + ((angle - state.lastAngle) * sample) / samples;
+        const a = bladePoint(sweptAngle, 0.31);
+        const b = bladePoint(sweptAngle, 1);
+        for (const drop of drops) {
+          if (!drop.active) continue;
+          const x = drop.u * canvas.width;
+          const y = (1 - drop.v) * canvas.height;
+          if (
+            segmentDistance(x, y, a.x, a.y, b.x, b.y) <
+            Math.max(3, drop.radius * 2.4)
+          ) {
+            drop.active = false;
+            drop.respawn = 0.5 + random() * 1.8;
+          }
+        }
+      }
+    }
+    state.lastAngle = wiping ? angle : null;
+
+    for (const drop of drops) {
+      if (!drop.active) {
+        drop.respawn -= elapsed;
+        if (drop.respawn <= 0) {
+          drop.active = true;
+          drop.u = random();
+          drop.v = speed > 0.035 ? 0 : 1;
+          drop.radius = 0.65 + random() ** 2 * 2.2;
+          drop.drift = (random() - 0.5) * 0.018;
+        }
+        continue;
+      }
+      drop.v += flow * elapsed * (0.55 + drop.radius * 0.18);
+      drop.u += drop.drift * elapsed;
+      if (drop.v > 1.04 || drop.v < -0.04 || drop.u < 0 || drop.u > 1) {
+        drop.u = random();
+        drop.v = speed > 0.035 ? 0 : 1;
+      }
+    }
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const drop of drops) {
+      if (!drop.active) continue;
+      const x = drop.u * canvas.width;
+      const y = (1 - drop.v) * canvas.height;
+      const stretch = 1 + speed * 1.25;
+      const radius = drop.radius;
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(-0.12 + drop.drift * 8);
+      const size = radius * 4.5;
+      ctx.drawImage(dropSprite, -size / 2, -size / 2, size, size * stretch);
+      ctx.restore();
+    }
     state.texture.needsUpdate = true;
   });
+
   return (
-    <group ref={group} visible={false}>
-      <mesh renderOrder={20}>
-        <planeGeometry args={[1.65, 0.62]} />
+    <>
+      <mesh
+        ref={rainSurface}
+        geometry={surface.geometry}
+        renderOrder={12}
+        frustumCulled={false}
+      >
         <meshBasicMaterial
           map={state.texture}
           transparent
@@ -238,6 +302,44 @@ export function WindshieldEffects({
           toneMapped={false}
         />
       </mesh>
-    </group>
+      <group position={wiper.pivot} quaternion={wiper.orientation}>
+        <group ref={sweep} visible={false}>
+          <mesh geometry={wiper.arm} renderOrder={13}>
+            <meshStandardMaterial
+              color="#343a3d"
+              metalness={0.55}
+              roughness={0.42}
+              depthTest={false}
+              side={T.DoubleSide}
+            />
+          </mesh>
+          <mesh geometry={wiper.blade} renderOrder={13}>
+            <meshStandardMaterial
+              color="#121719"
+              metalness={0.08}
+              roughness={0.64}
+              depthTest={false}
+              side={T.DoubleSide}
+            />
+          </mesh>
+          <mesh geometry={wiper.spine} renderOrder={13}>
+            <meshStandardMaterial
+              color="#768087"
+              metalness={0.72}
+              roughness={0.38}
+              depthTest={false}
+            />
+          </mesh>
+          <mesh geometry={wiper.cap} position={[0.01, 0, 0]} renderOrder={13}>
+            <meshStandardMaterial
+              color="#252b2e"
+              metalness={0.44}
+              roughness={0.48}
+              depthTest={false}
+            />
+          </mesh>
+        </group>
+      </group>
+    </>
   );
 }
