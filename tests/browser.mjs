@@ -78,6 +78,10 @@ try {
     };
   });
   await page.goto(url);
+  const loadingProgress = page.getByRole("progressbar", { name: "Loading game" });
+  await loadingProgress.waitFor({ state: "visible" });
+  const initialProgress = Number(await loadingProgress.getAttribute("aria-valuenow"));
+  assert.ok(Number.isInteger(initialProgress) && initialProgress >= 0 && initialProgress <= 100);
   await ready();
   assert.ok(loaded);
   await shot("cockpit");

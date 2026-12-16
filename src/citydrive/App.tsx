@@ -71,7 +71,8 @@ export function App() {
     [doorNeon, setDoorNeon] = useState(false);
   const [initialAssetsReady, setInitialAssetsReady] = useState(false);
   useEffect(() => {
-    if (ready && !assetsLoading && progress >= 100) setInitialAssetsReady(true);
+    if (progress >= 100 || (ready && !assetsLoading && progress >= 99))
+      setInitialAssetsReady(true);
   }, [assetsLoading, progress, ready]);
   useEffect(() => {
     save({ quality, car, temp, map, time });
