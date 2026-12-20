@@ -115,6 +115,7 @@ function DriveSceneImpl({
     timer = useRef(0),
     look = useRef({ x: 0, y: 0 }),
     focus = useRef(0),
+    chaseLag = useRef(0),
     seat = useRef(controls.current.seat / 100),
     head = useRef({ x: 0, y: 0 }),
     scratch = useRef({
@@ -315,6 +316,9 @@ function DriveSceneImpl({
           ),
         );
       if (outside(c.mode)) {
+        const pace=T.MathUtils.smoothstep(s.speed,8,145);
+        chaseLag.current=T.MathUtils.damp(chaseLag.current,c.mode==="chase"?
+          T.MathUtils.clamp(s.yawRate*.125,-.13,.13)*pace:0,7,Math.min(dt,.05));
         const theta =
           g.rotation.y +
           (c.mode === "front"
@@ -324,10 +328,10 @@ function DriveSceneImpl({
               : c.mode === "orbit"
                 ? 0.74
                 : 0) +
-          look.current.x;
+          look.current.x-(c.mode==="chase"?chaseLag.current:0);
         const spec = vehicleSpecs[car];
         const radius =
-          ((c.mode === "chase" ? ((map==="alpine"||map==="valley") ? 3.9 : 3.36) : 3) + spec.halfLength) *
+          ((c.mode === "chase" ? ((map==="alpine"||map==="valley") ? 3.9 : 3.36)+pace*.36 : 3) + spec.halfLength) *
           Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
@@ -347,11 +351,13 @@ function DriveSceneImpl({
           camera.position.y,
           groundHeight(map, camera.position.x, camera.position.z) + 0.62,
         );
+        const lead=c.mode==="chase"?pace*.95:0;
         camera.lookAt(
-          g.position.x,
+          g.position.x-lead*Math.sin(yaw),
           g.position.y + spec.height * (c.mode === "chase" ? ((map==="alpine"||map==="valley") ? .76 : .39) : 0.06),
-          g.position.z,
+          g.position.z-lead*Math.cos(yaw),
         );
+        if(c.mode==="chase")camera.rotateZ(chaseLag.current*.14);
       }
     }
     const motion =
@@ -406,7 +412,7 @@ function DriveSceneImpl({
           : gear;
       }
     }
-  });
+  }, -1); // Advance the rig before the road, wheels and reflections.
   return (
     <>
       <DrivingSky night={time==="night"} sunset={time === "evening"} overcast={weather !== "clear"}/>

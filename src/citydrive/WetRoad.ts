@@ -1,5 +1,5 @@
 import * as T from "three";
-import { groundHeight, slope, type Drive } from "./physics";
+import { vehicleSpecs, groundHeight, slope, type Drive } from "./physics";
 
 export function createRoadReflection() {
   const target = new T.WebGLRenderTarget(512, 288);
@@ -66,14 +66,34 @@ export function createRoadReflection() {
   return { image, projection, enabled, ground, update, dispose: () => target.dispose() };
 }
 
+import type { Controls } from "./DriveScene";
+
+// Shared by all driving surfaces. Project in road coordinates so the contact
+// patch bends over crests and cannot detach when the suspension moves.
+export function roadVehicle(){
+  const value=new T.Vector4(),size=new T.Vector4(),light=new T.Vector4();
+  return {value,size,light,update(s:Drive,c:Controls){
+    const spec=vehicleSpecs[c.car],yaw=T.MathUtils.lerp(s.previousYaw,s.yaw,s.alpha);
+    const x=T.MathUtils.lerp(s.previousX,s.x,s.alpha),z=T.MathUtils.lerp(s.previousZ,s.z,s.alpha);
+    value.set(x+spec.halfLength*Math.sin(yaw),z+spec.halfLength*Math.cos(yaw),yaw,
+      s.braking?(c.time==="day"?.78:1.35):c.lights?.095:0);
+    size.set(spec.halfWidth,spec.halfLength,spec.track,spec.front);
+    const evening=c.time==="evening";
+    light.set(evening?.49:-.64,evening?1.76:1.05,
+      c.time==="night"||c.weather!=="clear"?0:evening?.34:.47,spec.rear);
+  }};
+}
+
 export function roadFinish(
   time: { value: number },
   wet: { value: number },
   reflection: ReturnType<typeof createRoadReflection>,
-  rearLights: {value: T.Vector4},
+  rearLights: ReturnType<typeof roadVehicle>,
 ) {
   return (shader: Parameters<T.Material["onBeforeCompile"]>[0]) => {
     shader.uniforms.rearLights = rearLights;
+    shader.uniforms.footprint = {value:rearLights.size};
+    shader.uniforms.sunCast = {value:rearLights.light};
     shader.uniforms.roadTime = time;
     shader.uniforms.roadWetness = wet;
     shader.uniforms.roadMirror = reflection.image;
@@ -89,7 +109,7 @@ export function roadFinish(
         uniform float roadTime, roadWetness, roadMirrorReady;
         uniform sampler2D roadMirror;
         uniform mat4 roadProjection;
-        uniform vec4 roadPlane, rearLights;
+        uniform vec4 roadPlane, rearLights, footprint, sunCast;
         float roadRandom(vec2 p) {
           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
         }
@@ -153,6 +173,20 @@ export function roadFinish(
         }
         // Twin pools of reflected light follow the actual road surface.
         vec2 deltaTail = roadXZ - rearLights.xy;
+        if(dot(deltaTail,deltaTail)<64.){
+          vec2 axis=vec2(sin(rearLights.z),cos(rearLights.z));
+          vec2 rightAxis=vec2(axis.y,-axis.x);
+          vec2 local=vec2(dot(deltaTail,rightAxis),dot(deltaTail,axis)+footprint.y);
+          vec2 edge=abs(local)-footprint.xy+vec2(.24,.37);
+          float under=1.-smoothstep(-.16,.64,length(max(edge,0.))+min(max(edge.x,edge.y),0.));
+          vec2 wheel=vec2(abs(local.x)-footprint.z,min(abs(local.y+footprint.w),abs(local.y+sunCast.w)));
+          float contact=exp(-dot(wheel*vec2(5.,3.8),wheel*vec2(5.,3.8)));
+          vec2 drift=vec2(dot(sunCast.xy,rightAxis),dot(sunCast.xy,axis));
+          vec2 roof=abs(local-drift)-footprint.xy*vec2(.74,.61);
+          vec2 base=abs(local-.44*drift)-footprint.xy*vec2(.87,.87);
+          float penumbra=1.-smoothstep(.015,.56,min(length(max(roof,0.)),length(max(base,0.))));
+          outgoingLight*=(1.-under*.69)*(1.-contact*.8)*(1.-penumbra*sunCast.z);
+        }
         if (rearLights.w > 0. && dot(deltaTail, deltaTail) < 49.) {
           vec2 back = vec2(sin(rearLights.z), cos(rearLights.z));
           float along = dot(deltaTail, back);

@@ -35,9 +35,9 @@ export function createVehicleReflection() {
       body.parent.getWorldPosition(position);
       const moved = (position.x - probe.position.x) ** 2 + (position.z - probe.position.z) ** 2;
       if (key !== sceneKey || (face === 6 && controls.quality !== "low" && fps >= 45 &&
-        now >= nextCapture && moved > 14 ** 2)) {
+        now >= nextCapture && moved > 7 ** 2)) {
         sceneKey = key;
-        nextCapture = now + (controls.quality === "high" ? 1.6 : 2.4);
+        nextCapture = now + (controls.quality === "high" ? .48 : 1.12);
         probe.position.copy(position);
         probe.position.y += height * 0.28;
         if (probe.coordinateSystem !== gl.coordinateSystem) {

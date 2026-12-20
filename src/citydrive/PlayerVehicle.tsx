@@ -48,6 +48,10 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
     wheel.spin.traverse((object) => {
       if (!(object instanceof T.Mesh) || !(object.material instanceof T.MeshStandardMaterial)) return;
       wheelMeshes.add(object);
+      if(id==="amg"&&object.material.name==="rims"){
+        const alloy=object.material.clone();alloy.color.set("#68707a");alloy.metalness=.8;alloy.roughness=.26;
+        object.material=alloy;owned.add(alloy);return;
+      }
       if(id==="amg"&&!object.material.name.startsWith("tread"))return;
       object.material = rubberDetail(object.material, object, wheel.spin, wheel.radius);
       owned.add(object.material);
@@ -80,7 +84,10 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
       if(original.name==="d_glass"){
         pane.emissive.set("#daebff");lamps.push({material:pane,rear:false});
       }
-      pane.roughness=.095;pane.metalness=.22;
+      if(original.name==="glass"||original.name==="glass.001"){
+        pane.color.set("#24384a");pane.opacity=.48;
+      }
+      pane.roughness=.085;pane.metalness=.16;
       object.material=pane;owned.add(pane);
     } else if (/^body$/i.test(original.name)) {
       let finish = finishes.get(original);
@@ -88,7 +95,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
         finish = automotivePaint(original);
         // Recolor neutral paint only. Keep the baked badges, lamps, trim and plate.
         if(id==="amg"){
-          finish.color.set("#1254b0");finish.map=null;
+          finish.color.set("#134da4");finish.map=null;
           finish.vertexColors=false;
         }else finish.onBeforeCompile=shader=>{
           shader.uniforms.bmwLight=bmwLight;
@@ -115,7 +122,12 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
           `);
         };
         finish.roughness=.155;
-        finish.metalness=.55;
+        finish.metalness=id==="amg"?.62:.55;
+        if(finish instanceof T.MeshPhysicalMaterial && id==="amg"){
+          finish.clearcoatRoughness=.105;
+          finish.roughness=.225;
+          finish.envMapIntensity=1.26;
+        }
         finishes.set(original, finish);
         owned.add(finish);
       }

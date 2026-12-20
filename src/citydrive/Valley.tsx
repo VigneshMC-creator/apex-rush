@@ -4,7 +4,7 @@ import {useFrame} from "@react-three/fiber";
 import * as T from "three";
 import {circuit, valleyHeight, valleyOffset, valleyPoint, vehicleSpecs, type Drive} from "./physics";
 import {useSurfaceMaps} from "./SurfaceMaps";
-import {createRoadReflection,roadFinish} from "./WetRoad";
+import {roadVehicle,createRoadReflection,roadFinish} from "./WetRoad";
 import type {Controls} from "./DriveScene";
 
 const {sin,cos,abs,exp,max,min}=Math;
@@ -222,7 +222,7 @@ export function Valley({sim,controls}:Props){
   const maps=useSurfaceMaps("road",1,1);
   const uniforms=useMemo(()=>({t:{value:0},dusk:{value:1},night:{value:0}}),[]);
   const road=useMemo(()=>{
-    const wet={value:0}, rear={value:new T.Vector4()}, mirror=createRoadReflection();
+    const wet={value:0}, rear=roadVehicle(), mirror=createRoadReflection();
     const material=new T.MeshStandardMaterial({color:0x49505a,roughness:.77,side:T.DoubleSide});
     material.onBeforeCompile=roadFinish(uniforms.t,wet,mirror,rear);
     return {material,wet,rear,mirror};
@@ -237,10 +237,7 @@ export function Valley({sim,controls}:Props){
   const previous=useRef(0);
   useFrame(({clock,camera,gl,scene:root})=>{
     const c=controls.current,s=sim.current, time=clock.elapsedTime;
-    const yaw=T.MathUtils.lerp(s.previousYaw,s.yaw,s.alpha);
-    const length=vehicleSpecs[c.car].halfLength;
-    road.rear.value.set(T.MathUtils.lerp(s.previousX,s.x,s.alpha)+length*sin(yaw),
-      T.MathUtils.lerp(s.previousZ,s.z,s.alpha)+length*cos(yaw),yaw,s.braking?1:0);
+    road.rear.update(s,c);
     uniforms.t.value=time;
     uniforms.dusk.value=Number(c.time==="evening");
     uniforms.night.value=Number(c.time==="night");

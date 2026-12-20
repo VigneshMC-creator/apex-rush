@@ -4,7 +4,7 @@ import * as T from "three";
 import {passClear,passX,passY,passWidth,passLength,cityBounds,elevation,valleyHeight,valleyPoint,circuit,vehicleSpecs,type Drive,type RoadMap} from "./physics";
 import {seededRandom} from "./LookoutCorridor";
 import {useSurfaceMaps} from "./SurfaceMaps";
-import {createRoadReflection,roadFinish} from "./WetRoad";
+import {roadVehicle,createRoadReflection,roadFinish} from "./WetRoad";
 import {SignLabel} from "./Scenery";
 import {barkTexture} from "./FoliageAtlas";
 import type {Controls} from "./DriveScene";
@@ -121,7 +121,7 @@ function pineTexture(){
  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;return tex;
 }
 function materials(){
- const t={value:0},wet={value:0},rear={value:new T.Vector4()},mirror=createRoadReflection();
+ const t={value:0},wet={value:0},rear=roadVehicle(),mirror=createRoadReflection();
  const asphalt=new T.MeshStandardMaterial({color:0x474c50,roughness:.78});
  asphalt.onBeforeCompile=roadFinish(t,wet,mirror,rear);
  const water=new T.ShaderMaterial({uniforms:{t},vertexShader:`
@@ -182,8 +182,7 @@ export function Alpine({sim,controls}:Props){
     const s=sim.current, tile=Math.floor(s.z/span);
     if(tile!==center)set(tile);
     m.t.value=clock.elapsedTime;m.wet.value=s.wetness;
-    const l=vehicleSpecs[controls.current.car].halfLength;
-    m.rear.value.set(s.x+l*sin(s.yaw),s.z+l*cos(s.yaw),s.yaw,Number(s.braking));
+    m.rear.update(s,controls.current);
  });
  return <><SunShafts controls={controls}/>{Array.from({length:7},(_,i)=>center+i-3).filter(i=>i<=1&&i*span>=-passLength-2*span).map(i=><Tile key={i} start={i*span} m={m}/>)}</>;
 }

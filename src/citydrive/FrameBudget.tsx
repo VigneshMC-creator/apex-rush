@@ -1,10 +1,53 @@
+import * as T from "three";
+import {FullScreenQuad} from "three/examples/jsm/postprocessing/Pass.js";
+import type {Drive} from "./physics";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useLayoutEffect, useMemo } from "react";
 import type { Controls } from "./DriveScene";
 
+// Sample the actual frame at the periphery. Preserve the road, car and DOM HUD.
+function motionPass(){
+  const strength={value:0},turn={value:0};
+  const source={value:null as T.FramebufferTexture|null};
+  const material=new T.ShaderMaterial({
+    uniforms:{source,strength,turn},depthWrite:false,depthTest:false,toneMapped:false,
+    vertexShader:`varying vec2 v;
+      void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
+    fragmentShader:`varying vec2 v;uniform sampler2D source;uniform float strength,turn;
+      void main(){
+        vec2 p=v-vec2(.5,.53);
+        float edge=smoothstep(.235,.51,abs(p.x));
+        if(edge<.001)discard;
+        vec2 travel=(p+vec2(turn,0.))*strength*edge;
+        vec3 col=texture2D(source,v).rgb*.28;
+        for(int i=1;i<=6;i++)col+=texture2D(source,v-travel*float(i)/6.).rgb*.12;
+        gl_FragColor=vec4(col,1.);
+      }`
+  });
+  const quad=new FullScreenQuad(material),size=new T.Vector2();
+  return {
+    render(gl:T.WebGLRenderer,c:Controls){
+      const s=c.here as Drive|undefined;
+      if(!s||s.speed<56||c.quality==="low"||c.mode!=="chase"||(c.renderFps??60)<42)return;
+      gl.getDrawingBufferSize(size);
+      if(source.value?.image.width!==size.x||source.value.image.height!==size.y){
+        source.value?.dispose();source.value=new T.FramebufferTexture(size.x,size.y);
+        source.value.minFilter=source.value.magFilter=T.LinearFilter;
+      }
+      strength.value=.034*T.MathUtils.smoothstep(s.speed,55,192);
+      turn.value=T.MathUtils.clamp(s.yawRate*.23,-.21,.21);
+      gl.copyFramebufferToTexture(source.value);
+      const clear=gl.autoClear;gl.autoClear=false;
+      try{quad.render(gl)}finally{gl.autoClear=clear}
+    },
+    dispose(){quad.dispose();material.dispose();source.value?.dispose()}
+  };
+}
+
 // Include the mirror passes in both the timer and renderer counters.
 export function FrameBudget({ controls }: { controls: { current: Controls } }) {
   const { gl, setDpr, size } = useThree();
+  const motion=useMemo(motionPass,[]);
   const state = useMemo(
     () => ({
       pending: 0,
@@ -17,9 +60,6 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
       samples: [] as number[],
       query: null as WebGLQuery | null,
       active: false,
-      nextShadow: 0,
-      shadowScene: "",
-      shadows: gl.shadowMap.enabled,
     }),
     [],
   );
@@ -34,6 +74,7 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     gl.info.autoReset = false;
     gl.shadowMap.autoUpdate = false;
     return () => {
+      motion.dispose();
       if (state.query) ctx.deleteQuery(state.query);
       gl.info.autoReset = prev;
       gl.shadowMap.autoUpdate = previousShadowUpdates;
@@ -48,11 +89,6 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     }
     state.start = performance.now();
     gl.info.reset();
-    const c = controls.current;
-    const fps = c.renderFps ?? 60;
-    const shadowFloor = c.quality === "high" ? 25 : 32;
-    if (state.shadows && fps < shadowFloor) state.shadows = false;
-    else if (!state.shadows && fps >= shadowFloor + 10) state.shadows = true;
     gl.shadowMap.enabled = false;
     if (
       ext &&
@@ -73,20 +109,9 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     }
   }, -10);
   useFrame(({ scene, camera, clock }, dt) => {
-    // Schedule directional shadows on the main pass, after mirror/cube passes.
-    const c = controls.current;
-    const shadowScene = c.map + c.time + c.mode + c.quality;
-    if (
-      gl.shadowMap.enabled &&
-      (state.shadowScene !== shadowScene ||
-        clock.elapsedTime >= state.nextShadow)
-    ) {
-      gl.shadowMap.needsUpdate = true;
-      state.shadowScene = shadowScene;
-      const fps = c.renderFps ?? 60;
-      state.nextShadow = clock.elapsedTime + (fps < 44 ? 0.1 : 0.048);
-    }
+    const c=controls.current;
     gl.render(scene, camera);
+    motion.render(gl,c);
     if (state.active) {
       ctx.endQuery(ext.TIME_ELAPSED_EXT);
       state.active = false;

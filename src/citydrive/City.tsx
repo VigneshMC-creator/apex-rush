@@ -24,7 +24,7 @@ import { useRoadOcclusion } from "./useRoadOcclusion";
 import { roadOcclusionArea } from "./LookoutCorridor";
 import { RouteDetails } from "./RouteDetails";
 import { tollywoodLookout } from "./Navigation";
-import { createRoadReflection, roadFinish } from "./WetRoad";
+import { roadVehicle, createRoadReflection, roadFinish } from "./WetRoad";
 import type { Controls } from "./DriveScene";
 const roadCenterZ = (cityBounds.north + cityBounds.south) / 2;
 const roadLength = cityBounds.south - cityBounds.north + 24;
@@ -122,7 +122,7 @@ export function City({
 }) {
   const lamp = useRef<T.PointLight>(null);
   const wet = useMemo(() => ({ value: 0 }), []);
-  const rearLights = useMemo(() => ({value: new T.Vector4()}), []);
+  const rearLights = useMemo(roadVehicle, []);
   const roadTime = useMemo(() => ({ value: 0 }), []);
   const reflection = useMemo(createRoadReflection, []);
   const reflectionView = useRef({ mode: "", resume: 0 });
@@ -143,13 +143,7 @@ export function City({
   }, [links]);
   useFrame(({ clock, gl, scene, camera }) => {
     const car = sim.current, c = controls.current;
-    const yaw = T.MathUtils.lerp(car.previousYaw, car.yaw, car.alpha);
-    const rear = vehicleSpecs[c.car].halfLength;
-    rearLights.value.set(
-      T.MathUtils.lerp(car.previousX, car.x, car.alpha) + rear * Math.sin(yaw),
-      T.MathUtils.lerp(car.previousZ, car.z, car.alpha) + rear * Math.cos(yaw),
-      yaw, car.braking ? (c.time === "day" ? 0.78 : 1.35) : 0,
-    );
+    rearLights.update(car,c);
     wet.value = car.wetness;
     roadTime.value = clock.elapsedTime;
     const { mode, renderFps } = controls.current;
