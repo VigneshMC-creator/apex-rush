@@ -494,3 +494,30 @@ test("AMG coupe includes four independently animated wheels and lighting materia
  for(let i=0;i<4;i++)assert.ok(model.nodes.some(n=>n.name==="wheel_"+i));
  for(const name of ["Front_headlights","Rear_headlights","Body"])assert.ok(model.materials.some(m=>m.name===name));
 });
+
+test("short highway corrections remain precise and return to center",()=>{
+  for(const car of cars){
+    for(const side of [-1,1]){
+      const d=new Drive("highway");
+      d.vz=-100/3.6;
+      const step=turn=>d.step({...input,gas:0,turn},car,1/120);
+      for(let i=0;i<10;i++)step(side);
+      assert.ok(d.steer*side>0 && Math.abs(d.steer)<.025);
+      for(let i=0;i<60;i++)step(0);
+      assert.ok(-d.x*side>.04 && Math.abs(d.x)<.25);
+      assert.ok(Math.abs(d.steer)<.0001 && Math.abs(d.yawRate)<.001);
+    }
+  }
+});
+
+test("a sustained turn builds grip and countersteering changes direction promptly",()=>{
+  for(const car of cars){
+    const d=new Drive("highway");
+    d.vz=-18;
+    const step=turn=>d.step({...input,gas:0,turn},car,1/120);
+    for(let i=0;i<48;i++)step(1);
+    assert.ok(d.yawRate>.45);
+    for(let i=0;i<30;i++)step(-1);
+    assert.ok(d.yawRate<0 && d.renderSteeringWheel<0);
+  }
+});

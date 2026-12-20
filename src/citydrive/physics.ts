@@ -617,12 +617,24 @@ export class Drive {
     const grip = baseGrip * (1 - this.wetness * (surface === "concrete" ? 0.32 : 0.24));
     const rollingResistance =
       surface === "concrete" ? 0.18 : surface === "grass" ? 0.62 : 0.12;
-    const roadWheelLock = spec.steer;
-    const correction = k.drift ? Math.max(-0.22, Math.min(0.22, l * 0.035)) : 0;
+    // Blend parking lock into the angle needed for a grip-limited turn.
+    // Keep a small margin for full-lock cornering and intentional sliding.
+    const speed = Math.abs(f);
+    const lockTangent = Math.tan(spec.steer);
+    const reserve = 1.24 + this.handbrake * .9;
+    const demand = speed * speed * lockTangent / (spec.wheelbase * spec.traction * reserve);
+    const lock = Math.atan(lockTangent / Math.hypot(1, demand));
+    const correction = k.drift ? Math.max(-.22, Math.min(.22, l * .035)) : 0;
     const input = Math.max(-1, Math.min(1, k.turn - correction));
-    const target = (input * roadWheelLock) / (1 + Math.abs(f) * 0.065);
-    const response = target === 0 ? 13 : 9;
-    this.steer += (target - this.steer) * (1 - Math.exp(-response * dt));
+    const target = input * lock;
+    const pace = Math.min(1, speed / 24);
+    const reversing = target * this.steer < 0;
+    const centering = Math.abs(target) < Math.abs(this.steer);
+    const response = reversing ? 16 : centering ? 12 + pace * 5 : 10 - pace * 2;
+    // Limit the first few ticks of a key press for small lane corrections.
+    const step = (target - this.steer) * (1 - Math.exp(-response * dt));
+    const maxStep = lock * (reversing ? 10 : 5.6 - pace * 2) * dt;
+    this.steer += centering && !reversing ? step : Math.max(-maxStep, Math.min(maxStep, step));
     const braking = k.gas * f < -0.5;
     this.handbrake +=
       (Number(k.drift) - this.handbrake) *
@@ -658,7 +670,9 @@ export class Drive {
     const drift =
       this.handbrake * Math.min(1, Math.max(0, (Math.abs(f) - 3) / 5));
     const targetYaw = desiredYaw * (1 + 0.22 * drift);
-    this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-11 * dt));
+    const settling = targetYaw * this.yawRate < 0 || Math.abs(targetYaw) < Math.abs(this.yawRate);
+    const yawResponse = settling ? 15 + pace * 3 : 11;
+    this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-yawResponse * dt));
     const rate = Math.abs(f) < 0.12 ? 0 : this.yawRate;
     this.yaw += rate * dt;
     l += rate * f * dt;
