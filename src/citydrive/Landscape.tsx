@@ -169,6 +169,7 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
       rz = 0,
     ) {
       const b = m[k];
+      if (b.count >= b.instanceMatrix.count) return;
       o.position.set(x, y + (city ? elevation(z) : 0), z);
       o.rotation.set(rx, ry, rz);
       o.scale.set(w, h, d);
@@ -178,8 +179,8 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
     }
     function tree(x: number, z: number, id: number) {
       if (city && parkLinkAt(x, z, 1.4)) return;
-      const s = 0.75 + Math.sin(id * 37) ** 2 * 0.6;
-      const realistic = city && onLookoutCorridor(x, z);
+      const s = 0.89 + Math.sin(id * 37) ** 2 * (city ? 0.72 : 1.12);
+      const realistic = !city || onLookoutCorridor(x, z);
       const base = city ? groundHeight("city", x, z) - elevation(z) : 0;
       const random = seededRandom(1933 + Math.abs(id * 31 + Math.round(z)));
       scenery.push({ x, z, halfX: 0.18 * s, halfZ: 0.18 * s });
@@ -224,7 +225,7 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
           0,
         );
         if (realistic || j < 5) {
-          for (let spray = 0; spray < (realistic ? 7 : 2); spray++) {
+          for (let spray = 0; spray < (realistic ? 7 : 3); spray++) {
             const turn = a + (random() - 0.5) * 2.65;
             const reach = (1.2 + random() * 1.27) * s;
             const size = (1.36 + random() * 1.16) * s;
@@ -409,7 +410,7 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
   }, [city, sim]);
   return (
     <>
-      {[960, 3800, 2050, 160, 320, 3600].map((limit, k) => (
+      {[960, 3800, 2050, 160, 320, 6400].map((limit, k) => (
         <instancedMesh
           key={k}
           castShadow={k < 2 || k === 4}

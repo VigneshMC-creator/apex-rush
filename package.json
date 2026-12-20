@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/game.test.mjs"
+    "test": "node --experimental-strip-types --test tests/game.test.mjs",
+    "postbuild": "node scripts/pack.mjs"
   },
   "dependencies": {
     "@react-three/drei": "10.7.4",
@@ -20,6 +21,7 @@
     "@types/react": "19.1.0",
     "@types/react-dom": "19.1.0",
     "@types/three": "0.178.1",
+    "meshoptimizer": "0.18.1",
     "playwright-core": "^1.66.0",
     "typescript": "5.8.3",
     "vite": "6.3.6"

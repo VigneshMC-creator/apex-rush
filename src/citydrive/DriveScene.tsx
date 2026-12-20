@@ -1,3 +1,5 @@
+import { Indicators } from "./Indicators";
+import { CrashFX } from "./CrashFX";
 import { Suspense } from "react";
 import { Exterior, outside, type View } from "./Vehicles";
 import { cityDetailLayer } from "./LookoutCorridor";
@@ -9,6 +11,7 @@ import * as T from "three";
 import { engineAudio, clickAudio } from "./audio";
 import {
   exitAt,
+  cityBounds,
   MAX_SPEED_KMH,
   chassisContact,
   groundHeight,
@@ -39,6 +42,7 @@ export type Controls = {
   destination?: import("./Navigation").Point;
   setTemp?: (v: number) => void;
   toggleMusic?: () => void;
+  seat: number;
   temp: number;
   music: boolean;
   quality: string;
@@ -49,6 +53,8 @@ export type Controls = {
   here?: { x: number; z: number };
   keys: Set<string>;
   reset: number;
+  onCrash?: (state: boolean) => void;
+  crashed?: boolean;
   left: boolean;
   right: boolean;
   signalStarted?: number;
@@ -104,6 +110,7 @@ function DriveSceneImpl({
     timer = useRef(0),
     look = useRef({ x: 0, y: 0 }),
     focus = useRef(0),
+    seat = useRef(controls.current.seat / 100),
     head = useRef({ x: 0, y: 0 }),
     scratch = useRef({
       q: new T.Quaternion(),
@@ -170,7 +177,7 @@ function DriveSceneImpl({
       s = sim.current,
       k = c.keys;
     const fps = c.renderFps ?? 60;
-    const detailFloor = c.quality === "high" ? 45 : c.quality === "low" ? 47 : 36;
+    const detailFloor = c.quality === "high" ? 22 : c.quality === "low" ? 47 : 31;
     if (fps < detailFloor)
       camera.layers.disable(cityDetailLayer);
     else if (fps >= detailFloor + 12)
@@ -206,9 +213,13 @@ function DriveSceneImpl({
       c.car,
       dt,
     );
+    if (!!c.crashed !== s.crashed) {
+      c.crashed = s.crashed;
+      c.onCrash?.(s.crashed);
+    }
     c.here = s;
     const nextMap = exitAt(c.map, s.x, s.z);
-    if (nextMap) c.travel?.(nextMap);
+    if (nextMap && !s.crashed) c.travel?.(nextMap);
     if (!ready.current) {
       ready.current = true;
       onReady();
@@ -229,7 +240,7 @@ function DriveSceneImpl({
     for (const lamp of [beam.current, beam2.current]) {
       if (!lamp || !beamTarget.current) continue;
       lamp.target = beamTarget.current;
-      lamp.visible = c.lights;
+      // Changing the light count recompiles every lit material. Keep both slots active.
       lamp.intensity = c.lights ? 4100 : 0;
     }
     if (cabin.current)
@@ -274,6 +285,9 @@ function DriveSceneImpl({
         c.mode === "cockpit" ? (car === "porsche" ? 0.24 : 0.31) : c.mode === "wide" ? 0.64 : -1.65,
       );
       if (garageSeat) a.v.fromArray(garageSeat.eye);
+      seat.current = T.MathUtils.damp(seat.current, c.seat / 100, 12, Math.min(dt, 0.05));
+      if (c.mode === "cockpit" || c.mode === "wide")
+        a.v.z -= seat.current * (1 - zoom);
       g.updateWorldMatrix(true, false);
       camera.position.copy(g.localToWorld(a.v));
       camera.quaternion
@@ -284,7 +298,7 @@ function DriveSceneImpl({
               look.current.y * (1 - zoom) -
                 0.17 * zoom -
                 (car === "porsche" && c.mode === "cockpit"
-                  ? 0.14
+                  ? 0.092
                   : c.mode === "wide"
                     ? 0.24
                     : -(garageSeat?.pitch ?? 0)),
@@ -308,23 +322,29 @@ function DriveSceneImpl({
           look.current.x;
         const spec = vehicleSpecs[car];
         const radius =
-          (3 + spec.halfLength) *
+          ((c.mode === "chase" ? 3.36 : 3) + spec.halfLength) *
           Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
             radius *
-              (c.mode === "chase" ? 0.245 : c.mode === "side" ? 0.12 : 0.19) +
+              (c.mode === "chase" ? 0.295 : c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19) +
             look.current.y * 3,
           g.position.z + radius * Math.cos(theta),
         );
+        if (map === "city" && (camera.position.x < cityBounds.west - 4 || camera.position.x > cityBounds.east + 4 || camera.position.z < cityBounds.north - 4 || camera.position.z > cityBounds.south + 4)) {
+          // Keep the camera on the playable side of the perimeter scenery.
+          camera.position.x = g.position.x - radius * Math.sin(theta);
+          camera.position.z = g.position.z - radius * Math.cos(theta);
+          camera.position.y = g.position.y + radius * 0.48;
+        }
         camera.position.y = Math.max(
           camera.position.y,
           groundHeight(map, camera.position.x, camera.position.z) + 0.62,
         );
         camera.lookAt(
           g.position.x,
-          g.position.y + spec.height * (c.mode === "chase" ? 0.16 : 0.06),
+          g.position.y + spec.height * (c.mode === "chase" ? 0.39 : 0.06),
           g.position.z,
         );
       }
@@ -351,8 +371,8 @@ function DriveSceneImpl({
     }
     if (sun.current) {
       sun.current.position.set(
-        s.x + (time === "evening" ? -13 : 48),
-        groundHeight(map, s.x, s.z) + (time === "evening" ? 10 : 42),
+        s.x + (time === "evening" ? -13 : 34),
+        groundHeight(map, s.x, s.z) + (time === "evening" ? 10 : 31),
         s.z - (time === "evening" ? 55 : 77),
       );
       sun.current.target.position.set(s.x, groundHeight(map, s.x, s.z), s.z);
@@ -394,24 +414,24 @@ function DriveSceneImpl({
             : time === "evening"
               ? "#c79b79"
               : "#b4bec3",
-          weather === "clear" ? 78 : 48,
-          weather === "clear" ? 415 : 260,
+          weather === "clear" ? 38 : 32,
+          weather === "clear" ? 315 : 235,
         ]}
       />
       <hemisphereLight
         args={[
           time === "evening" ? "#c7d6ff" : "#e6f2ff",
           time === "evening" ? "#886177" : "#898278",
-          time === "night" ? 0.55 : time === "evening" ? 1.02 : 1.32,
+          time === "night" ? 0.55 : time === "evening" ? 0.88 : weather === "clear" ? 1.45 : 1.1,
         ]}
       />
       <directionalLight
         ref={sun}
-        position={[48, 42, -77]}
-        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? 1.55 : 2.85}
-        color={time === "evening" ? "#ffb475" : "#f7f2e8"}
+        position={[34, 31, -77]}
+        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? 1.85 : 4.15}
+        color={time === "evening" ? "#ffb475" : "#fff0d6"}
         castShadow
-        shadow-mapSize={[1024, 1024]}
+        shadow-mapSize={controls.current.quality === "high" ? [2048, 2048] : [1024, 1024]}
         shadow-camera-left={-40}
         shadow-camera-right={40}
         shadow-camera-top={40}
@@ -445,6 +465,8 @@ function DriveSceneImpl({
       <FrameBudget controls={controls} />
       <TireEffects sim={sim} controls={controls} />
       <group ref={rig}>
+        <Indicators controls={controls} />
+        <CrashFX sim={sim} controls={controls} />
         {car !== "porsche" && <WindshieldRain car={car} controls={controls} sim={sim} />}
         {car === "porsche" ? (
           <>
@@ -473,7 +495,6 @@ function DriveSceneImpl({
           penumbra={0.65}
           distance={105}
           intensity={0}
-          visible={false}
           color="#e6f3ff"
         />
         <spotLight
@@ -483,7 +504,6 @@ function DriveSceneImpl({
           penumbra={0.65}
           distance={105}
           intensity={0}
-          visible={false}
           color="#e6f3ff"
         />
       </group>

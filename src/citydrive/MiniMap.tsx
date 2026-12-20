@@ -1,0 +1,56 @@
+import { useEffect, useRef } from "react";
+import type { Controls } from "./DriveScene";
+import type { Drive } from "./physics";
+import { cityBounds, parkLinks, linkCenter } from "./physics";
+import { route } from "./Navigation";
+
+export function MiniMap({ controls }: {controls:{current:Controls}}) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = canvas.current!.getContext("2d")!;
+    function draw() {
+      const {here, destination, map} = controls.current;
+      if (!here) return;
+      const {x,z,yaw} = here as Drive;
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.clearRect(0,0,320,320);
+      ctx.save();
+      ctx.translate(160,185);
+      ctx.rotate(yaw);
+      ctx.scale(1.95,1.95);
+      ctx.translate(-x,-z);
+      ctx.lineCap="round";
+      ctx.beginPath();
+      if (map === "city") {
+        const {west,east,north,south}=cityBounds;
+        for(let a=west;a<=east;a+=48){ctx.moveTo(a,north);ctx.lineTo(a,south)}
+        for(let b=north;b<=south;b+=48){ctx.moveTo(west,b);ctx.lineTo(east,b)}
+        for(const link of parkLinks){
+          ctx.moveTo(48,link.z);
+          for(let i=48;i<=96;i+=2)ctx.lineTo(i,linkCenter(i,link));
+        }
+        ctx.moveTo(-24,29);ctx.lineTo(-24,0);
+      } else {ctx.moveTo(0,-191);ctx.lineTo(0,191)}
+      ctx.lineWidth=map==="highway"?13:6;ctx.strokeStyle="#859597";ctx.stroke();
+      if(destination){
+        const path=map==="city"?route(here,destination):[here,destination];
+        ctx.beginPath();ctx.moveTo(x,z);
+        for(const p of path)ctx.lineTo(p.x,p.z);
+        ctx.strokeStyle="#ffc44e";ctx.lineWidth=3.8;ctx.stroke();
+        ctx.fillStyle="#ffc44e";ctx.beginPath();ctx.arc(destination.x,destination.z,5,0,7);ctx.fill();
+      }
+      ctx.fillStyle="#ff8d68";
+      for (const car of (here as Drive).traffic) ctx.fillRect(car.x-1.6,car.z-1.6,3.2,3.2);
+      ctx.restore();
+      ctx.fillStyle="white";ctx.strokeStyle="#18222b";ctx.lineWidth=3;
+      ctx.beginPath();ctx.moveTo(160,158);ctx.lineTo(176,205);ctx.lineTo(160,196);ctx.lineTo(144,205);ctx.closePath();ctx.stroke();ctx.fill();
+      const nx=160+136*Math.sin(yaw),ny=160-136*Math.cos(yaw);
+      ctx.beginPath();ctx.arc(nx,ny,17,0,7);ctx.fillStyle="#12202a";ctx.fill();
+      ctx.font="bold 21px sans-serif";ctx.textAlign="center";ctx.fillStyle="white";ctx.fillText("N",nx,ny+7);
+    }
+    draw();
+    const timer=setInterval(draw,66);
+    return ()=>clearInterval(timer);
+  },[controls]);
+  return <canvas className="mini-map" aria-label="Driving map" width={320} height={320} ref={canvas}/>;
+}

@@ -400,3 +400,31 @@ test("the southern district connects to the existing street grid and terrain", (
   for (let i = 0; i < 90; i++) sim.step(input, "porsche", 1 / 120);
   assert.ok(sim.z > 293);
 });
+test("traffic brakes behind a parked player and proceeds after the lane clears", () => {
+  const d = new Drive("highway");
+  d.x = 2.65; d.z = -163;
+  const idle = {...input,gas:0};
+  for(let i=0;i<960;i++) d.step(idle,"porsche",1/120);
+  const npc = d.traffic[0];
+  assert.ok(npc.z < -168 && npc.z > -170 && npc.vz < .1);
+  assert.equal(d.z,-163);
+  assert.equal(d.yaw,0);
+  assert.equal(d.speed,0);
+  assert.equal(d.crashed,false);
+  d.x = -1;
+  for(let i=0;i<240;i++) d.step(idle,"porsche",1/120);
+  assert.ok(npc.z > -163);
+});
+test("hard impact disables driving until reset", () => {
+  const d = new Drive("country");
+  d.z = -190.95; d.vz = -21;
+  d.step(input,"porsche",1/60);
+  assert.ok(d.crashed);
+  assert.equal(d.speed,0);
+  for(let i=0;i<60;i++) d.step(input,"porsche",1/60);
+  assert.equal(d.z,-191);
+  d.reset();
+  assert.equal(d.crashed,false);
+  d.step(input,"porsche",1/60);
+  assert.ok(d.speed>0);
+});

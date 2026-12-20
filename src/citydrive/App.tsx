@@ -1,3 +1,4 @@
+import { MiniMap } from "./MiniMap";
 import { MAX_SPEED_KMH } from "./physics";
 import { Navigation, tollywoodLookout } from "./Navigation";
 import { vehicleCameras, outside, type View } from "./Vehicles";
@@ -25,22 +26,40 @@ function horn() {
 import { unlockAudio, ignition } from "./audio";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Canvas } from "@react-three/fiber";
-import { useProgress } from "@react-three/drei";
+import { prepareExterior, transfer } from "./PorscheFiles";
 import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import { neonColors, weatherOptions, restore, save, type Settings } from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 export function App() {
+  const [crashed, setCrashed] = useState(false);
   const [apple] = useState(() => new ApplePlayer());
   useEffect(() => apple.listenForTab(), [apple]);
-  const { progress, active: assetsLoading } = useProgress();
+  const request = useRef(0);
+  const [cameraStatus, setCameraStatus] = useState("");
   const [displayProgress, setDisplayProgress] = useState(0);
   const [initial] = useState(() =>
-    restore(matchMedia("(pointer:coarse)").matches),
+    ({
+      ...restore(matchMedia("(pointer:coarse)").matches),
+      ...(location.search === "?light" ? { car: "bmw-e30" as const, quality: "low" as const } : {}),
+    }),
   );
+  const [seat, setSeat] = useState(() => {
+    try {
+      const cm = Number(localStorage.getItem("apex.seat.cm"));
+      if (Number.isInteger(cm) && Math.abs(cm) <= 12) return cm;
+    } catch { /* Private browsing */ }
+    return 0;
+  });
+  function adjustSeat(cm: number) {
+    controls.current.seat = cm;
+    setSeat(cm);
+    try { localStorage.setItem("apex.seat.cm", String(cm)); } catch { /* Session only */ }
+  }
   const [temp, setTemp] = useState(initial.temp);
   const controls = useRef<Controls>({
       ...initial,
+      seat,
       apple,
       music: false,
       mode: initial.car === "porsche" ? "cockpit" : "chase",
@@ -64,6 +83,7 @@ export function App() {
     [quality, setQuality] = useState(initial.quality),
     [pendingQuality, setPendingQuality] = useState(initial.quality);
   const [porscheExteriorReady, setPorscheExteriorReady] = useState(false);
+  const exteriorLoaded = useRef(false);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
     [running, setRunning] = useState(false),
@@ -75,20 +95,15 @@ export function App() {
     [neonColor, setNeonColor] = useState(initial.neonColor),
     [weather, setWeather] = useState(initial.weather),
     [wipers, setWipers] = useState(false);
-  const [initialAssetsReady, setInitialAssetsReady] = useState(false);
+  const [downloadMB, setDownloadMB] = useState(0);
   useEffect(() => {
-    const next = Number.isFinite(progress)
-      ? Math.min(100, Math.max(0, progress))
-      : 0;
-    setDisplayProgress((current) => Math.max(current, next));
-  }, [progress]);
-  useEffect(() => {
-    if (
-      displayProgress >= 100 ||
-      (ready && !assetsLoading && displayProgress >= 99)
-    )
-      setInitialAssetsReady(true);
-  }, [assetsLoading, displayProgress, ready]);
+    if (ready || car !== "porsche") return;
+    const timer = window.setInterval(() => {
+      setDownloadMB(Math.floor(transfer.bytes / 100000) / 10);
+      if (transfer.total) setDisplayProgress(Math.min(99, 100 * transfer.bytes / transfer.total));
+    }, 150);
+    return () => clearInterval(timer);
+  }, [ready, car]);
   useEffect(() => {
     save({ quality, car, temp, map, time, neonColor, weather });
   }, [quality, car, temp, map, time, neonColor, weather]);
@@ -108,6 +123,18 @@ export function App() {
       if (panel) {
         panel.open = true;
         requestAnimationFrame(() => panel.scrollIntoView({ block: "nearest" }));
+      }
+    };
+    c.onCrash = state => {
+      setCrashed(state);
+      if (state) {
+        c.engine = false;
+        setRunning(false);
+        c.keys.clear();
+        cameraView("side");
+      } else {
+        ++request.current;
+        setCameraStatus("");
       }
     };
     c.appleAction = (action) => void apple.action(action, music.current);
@@ -135,7 +162,7 @@ export function App() {
   const accessory = (key: string) => {
     unlockAudio();
     const c = controls.current;
-    if (key === "KeyB") {
+    if (key === "KeyB" && !c.crashed) {
       c.engine = !c.engine;
       setRunning(c.engine);
       ignition(c.engine);
@@ -173,8 +200,25 @@ export function App() {
   };
   const cameraView = (v: View) => {
     const c = controls.current;
+    const token = ++request.current;
+    setCameraStatus("");
+    if (c.car === "porsche" && outside(v) && !exteriorLoaded.current) {
+      setCameraStatus("Loading Porsche exterior…");
+      prepareExterior().then(() => {
+        if (request.current !== token) return;
+        exteriorLoaded.current = true;
+        setPorscheExteriorReady(true);
+        setCameraStatus("");
+        c.mode = v;
+        c.media = c.door = false;
+        setMode(v);
+      }).catch(() => {
+        if (request.current === token)
+          setCameraStatus("Exterior unavailable · Press C to retry");
+      });
+      return;
+    }
     c.mode = v;
-    if (c.car === "porsche" && outside(v)) setPorscheExteriorReady(true);
     c.media = false;
     c.door = false;
     setMode(v);
@@ -226,19 +270,23 @@ export function App() {
   }, []);
   const onReady = useCallback(() => setReady(true), []);
   return (
-    <main className="game">
+    <main className={outside(mode) ? "game exterior" : "game"}>
+      {outside(mode) && <MiniMap controls={controls} />}
+      {crashed && <button className="wreck" onClick={() => controls.current.reset++}>
+        Engine fire · Press R or tap to reset
+      </button>}
       <Canvas
         shadows={
           quality === "high" ||
-          (quality === "medium" && weather === "clear" && outside(mode))
+          (quality === "medium" && weather === "clear")
         }
         dpr={Math.min(
           devicePixelRatio,
-          initial.quality === "high" ? 1.25 : 0.85,
+          quality === "high" ? 1.5 : quality === "medium" ? 1 : 0.8,
         )}
         camera={{ near: 0.035, far: 540, fov: 60 }}
         gl={{
-          antialias: initial.quality === "high",
+          antialias: initial.quality !== "low",
           powerPreference: "high-performance",
           toneMapping: T.ACESFilmicToneMapping,
         }}
@@ -360,6 +408,13 @@ export function App() {
             <option value="bmw-e30">BMW E30</option>
             <option value="ferrari-laferrari">Ferrari LaFerrari</option>
           </select>
+          <div className="seat-adjust">
+            <label htmlFor="seat-position">Driver seat <output>{seat ? Math.abs(seat) + " cm " + (seat > 0 ? "forward" : "back") : "Default"}</output></label>
+            <input type="range" id="seat-position" min="-12" max="12" step="1"
+              value={seat} onChange={e=>adjustSeat(e.currentTarget.valueAsNumber)}
+              onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.blur();setMenu(false)}}} />
+            <div><span>Back</span><button onClick={()=>adjustSeat(0)}>Reset seat</button><span>Forward</span></div>
+          </div>
           <select
             aria-label="Map"
             value={map}
@@ -530,9 +585,8 @@ export function App() {
           <summary>Media console</summary>
           <button
             onClick={() => {
+              cameraView("cockpit");
               controls.current.media = true;
-              controls.current.mode = "cockpit";
-              setMode("cockpit");
               setMenu(false);
             }}
           >
@@ -620,26 +674,30 @@ export function App() {
           Model credits
         </a>
       </aside>
-      {!initialAssetsReady && (
+      {!ready && (
         <div className="loading-drive">
           <strong>
             APEX <em>RUSH</em>
           </strong>
           <div
-            className="loading-progress"
+            className={displayProgress ? "loading-progress" : "loading-progress waiting"}
             role="progressbar"
             aria-label="Loading game"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={Math.round(displayProgress)}
+            aria-valuenow={displayProgress ? Math.round(displayProgress) : undefined}
           >
             <span style={{ width: `${displayProgress}%` }} />
           </div>
           <span>
-            Loading streets and cockpit… {Math.round(displayProgress)}%
+            {car !== "porsche" ? "Preparing streets…" : displayProgress >= 99
+              ? "Preparing cockpit…"
+              : "Loading Porsche 911" + (downloadMB ? " · " + downloadMB + " MB" : "…")}
           </span>
+          {car === "porsche" && <a href="?light" style={{color:"#aacbe4"}}>Use lighter BMW</a>}
         </div>
       )}
+      {cameraStatus && <div className="camera-status" role="status">{cameraStatus}</div>}
       <div className="help">
         B ignition · WASD drive · Space handbrake · J wipers · O Porsche door · C camera
       </div>

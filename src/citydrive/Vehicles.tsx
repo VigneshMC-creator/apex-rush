@@ -1,10 +1,10 @@
+import { usePorscheFile, exterior, grille } from "./PorscheFiles";
 import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import {
   vehicles,
-  trafficPose,
   elevation,
   porscheBodyOffset,
   frontWheelAngle,
@@ -153,7 +153,7 @@ function TrafficVariant({
   useFrame(({ camera }) => {
     let count = 0;
     for (const index of ids) {
-      trafficPose("city", index, sim.current.renderTime, pose);
+      sim.current.renderTraffic(index, pose);
       const distance =
         (camera.position.x - pose.x) ** 2 + (camera.position.z - pose.z) ** 2;
       if (distance > variantRanges[id] ** 2) continue;
@@ -269,7 +269,7 @@ function TrafficBand({
     let count = 0,
       shadowCount = 0;
     for (let i = 0; i < (map === "city" ? vehicles : 6); i++) {
-      trafficPose(map, i, sim.current.renderTime, p);
+      sim.current.renderTraffic(i, p);
       const d = (camera.position.x - p.x) ** 2 + (camera.position.z - p.z) ** 2;
       if (d > 118 ** 2 || d < 22 ** 2 !== near) continue;
       o.position.set(p.x, map === "city" ? elevation(p.z) : 0, p.z);
@@ -369,8 +369,8 @@ export function Exterior({
   controls: { current: Controls };
   sim: { current: Drive };
 }) {
-  const file = useGLTF("./exterior.glb"),
-    intake = useGLTF("./porsche-front-grille.glb"),
+  const file = usePorscheFile(exterior),
+    intake = usePorscheFile(grille),
     shade = useRef<T.Mesh>(null),
     shadow = useShadow();
   const car = useMemo(() => {
@@ -486,7 +486,9 @@ export function Exterior({
         if (!geometry) return;
         const lamp = mesh.material.clone();
         lamp.color.set("#561e03");
-        lamp.emissive.set("#ff790b");
+        lamp.emissive.set("#ff7800");
+        lamp.emissiveMap = null;
+        lamp.toneMapped = false;
         lamp.emissiveIntensity = 0;
         lamp.opacity = 1;
         lamp.transparent = false;
@@ -602,12 +604,12 @@ export function Exterior({
     }
     for (const material of car.tail) {
       material.emissive.set("#ff2517");
-      material.emissiveIntensity = s.braking ? 9 : c.lights ? 3 : 0;
+      material.emissiveIntensity = s.braking ? 9 : c.lights ? 3 : 0.65;
     }
     for (let side = 0; side < 2; side++) {
       const on = c.signalOn && (side === 0 ? c.left : c.right);
       for (const material of car.signals[side])
-        material.emissiveIntensity = on ? 5 : 0;
+        material.emissiveIntensity = on ? 12 : 0;
     }
   });
   return (

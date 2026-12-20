@@ -301,11 +301,11 @@ export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; over
           void main() {
             vec3 d = normalize(direction);
             float y = max(d.y, 0.0);
-            vec3 sun = evening ? normalize(vec3(-.24, .189, -1.)) : normalize(vec3(.48, .42, -.77));
+            vec3 sun = evening ? normalize(vec3(-.24, .189, -1.)) : normalize(vec3(.34, .31, -.77));
             float dist = distance(d, sun);
             vec3 col = evening
               ? mix(vec3(.89, .40, .19), vec3(.085, .105, .24), smoothstep(.07, .57, y))
-              : mix(vec3(.72, .81, .87), vec3(.29, .47, .65), smoothstep(0.0, .92, y));
+              : mix(vec3(.72, .81, .87), vec3(.20, .425, .78), smoothstep(0.0, .92, y));
             vec2 uv = d.xz / (y + .38) * .037 + vec2(.19, .54);
             float cloud = texture2D(noiseMap, uv).r * .57
               + texture2D(noiseMap, uv * 2.71 + .17).r * .27
@@ -325,17 +325,23 @@ export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; over
               vec3 up = cross(tangent, sun);
               vec2 lens = vec2(dot(d, tangent), dot(d, up));
               float azimuth = atan(lens.y, lens.x);
-              float streaks = pow(max(0., cos(azimuth * 7. + .33)), 15.)
-                + .34 * pow(max(0., cos(azimuth * 11. - .18)), 12.);
-              float ray = streaks * smoothstep(.012, .035, dist)
-                * exp(-dist * 9.5) * smoothstep(.03, .25, y) * step(0., dot(d, sun));
-              col += vec3(1., .90, .65) * (ray * .82 + exp(-dist * 15.) * .22);
+              // Vary shaft width and brightness with the cloud field. The sky
+              // renders at far depth so buildings and foliage occlude it.
+              vec2 radial = vec2(cos(azimuth), sin(azimuth));
+              float gaps = texture2D(noiseMap, radial * .065 + .32).r * .68
+                + texture2D(noiseMap, radial * .18 + .71).r * .32;
+              float shafts = smoothstep(.31,.76,gaps) * exp(-dist * 4.8)
+                * smoothstep(.016,.085,dist) * smoothstep(.01,.22,y);
+              float glow = 1.4 * exp(-dist * 12.) + .23 * exp(-dist * 3.6);
+              col += vec3(1.,.84,.57) * (glow + shafts * .68) * (1. - cover * .72);
+              col += vec3(5.,4.3,3.1) * (1. - smoothstep(.009,.016,dist));
             }
             if (overcast) {
               vec3 low = mix(vec3(.32, .42, .52), vec3(.67, .76, .82), 1. - y);
               col = low * (.76 + .36 * smoothstep(.22, .73, cloud));
             }
             gl_FragColor = vec4(col, 1.);
+            #include <tonemapping_fragment>
             #include <colorspace_fragment>
           }`}
       />

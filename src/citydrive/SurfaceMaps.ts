@@ -15,7 +15,7 @@ export function useSurfaceMaps(
     const configure = (texture: T.Texture, color: boolean) => {
       texture.colorSpace = color ? T.SRGBColorSpace : T.NoColorSpace;
       texture.wrapS = texture.wrapT = T.RepeatWrapping;
-      texture.anisotropy = 4;
+      texture.anisotropy = 8;
       return texture;
     };
     const load = (name: "color" | "normal") =>

@@ -70,8 +70,10 @@ export function roadFinish(
   time: { value: number },
   wet: { value: number },
   reflection: ReturnType<typeof createRoadReflection>,
+  rearLights: {value: T.Vector4},
 ) {
   return (shader: Parameters<T.Material["onBeforeCompile"]>[0]) => {
+    shader.uniforms.rearLights = rearLights;
     shader.uniforms.roadTime = time;
     shader.uniforms.roadWetness = wet;
     shader.uniforms.roadMirror = reflection.image;
@@ -87,7 +89,7 @@ export function roadFinish(
         uniform float roadTime, roadWetness, roadMirrorReady;
         uniform sampler2D roadMirror;
         uniform mat4 roadProjection;
-        uniform vec4 roadPlane;
+        uniform vec4 roadPlane, rearLights;
         float roadRandom(vec2 p) {
           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
         }
@@ -102,7 +104,12 @@ export function roadFinish(
         `#include <roughnessmap_fragment>
         vec2 roadXZ = roadPoint.xz;
         float roadWear = sin(roadXZ.x * .16) * cos(roadXZ.y * .21);
-        diffuseColor.rgb *= 0.96 + roadWear * .07;
+        // Broken aggregate and broad patches, anchored to world space.
+        float patchTone = roadNoise(roadXZ * .63) - .5;
+        float grit = roadNoise(roadXZ * 13.) - .5;
+        float nearby = 1. - smoothstep(8., 32., length(vViewPosition));
+        diffuseColor.rgb *= .97 + roadWear * .05 + patchTone * .32 + nearby * grit * .46;
+        roughnessFactor = clamp(roughnessFactor + patchTone * .18, .55, .98);
         float water = 0.;
         float stream = 0.;
         if (roadWetness > .01) {
@@ -137,6 +144,20 @@ export function roadFinish(
           float fresnel = .13 + .51 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
           vec3 mirrorColor = texture2D(roadMirror, clamp(mirrorUV, 0., 1.)).rgb;
           outgoingLight = mix(outgoingLight, mirrorColor * .86, fade * water * fresnel);
+        }
+        // Twin pools of reflected light follow the actual road surface.
+        vec2 deltaTail = roadXZ - rearLights.xy;
+        if (rearLights.w > 0. && dot(deltaTail, deltaTail) < 49.) {
+          vec2 back = vec2(sin(rearLights.z), cos(rearLights.z));
+          float along = dot(deltaTail, back);
+          float across = abs(dot(deltaTail, vec2(back.y,-back.x)));
+          float moisture = roadWetness * (.6 + water * .4);
+          float reach = 1.1 + moisture * 1.65;
+          vec2 spot = vec2((across - .68) / (.46 + .06 * max(along,0.)),
+                           (along - .34) / reach);
+          float falloff = exp(-dot(spot,spot)) * smoothstep(-.48,.1,along);
+          float grain = clamp(.9 + patchTone * .32 + grit * .48, .45, 1.35);
+          outgoingLight += vec3(1.,.014,.004) * rearLights.w * falloff * grain * (1. + moisture);
         }
         #include <opaque_fragment>`,
       );

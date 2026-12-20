@@ -364,7 +364,56 @@ export class Drive {
   previousRoll = 0;
   trafficTime = 0;
   impact = 0;
+  crashed = false;
+  private advanceTraffic(dt: number, spec: (typeof vehicleSpecs)[Car]) {
+    const count = this.map === "city" ? vehicles : 6;
+    for (let i = 0; i < count; i++) {
+      const t = this.traffic[i];
+      trafficPose(this.map, i, t.time, t);
+      if (i >= 16) continue;
+      const forwardX = Math.sin(t.yaw), forwardZ = Math.cos(t.yaw);
+      const dx = this.x - t.x, dz = this.z - t.z;
+      const ahead = dx * forwardX + dz * forwardZ;
+      const across = Math.abs(dx * forwardZ - dz * forwardX);
+      const cos = Math.abs(Math.cos(t.yaw - this.yaw));
+      const sin = Math.abs(Math.sin(t.yaw - this.yaw));
+      const width = spec.halfWidth * cos + spec.halfLength * sin;
+      const length = spec.halfLength * cos + spec.halfWidth * sin;
+      let gap = ahead >= 0 && across < width + 1.15 ? ahead - length - 3.4 : Infinity;
+      // A following driver must also yield to a queue behind the player.
+      for (let j = 0; j < Math.min(16, count); j++) {
+        const other = this.traffic[j];
+        if (j === i || t.yaw !== other.yaw) continue;
+        const x = other.x - t.x, z = other.z - t.z;
+        const distance = x * forwardX + z * forwardZ;
+        if (distance > 0 && Math.abs(x * forwardZ - z * forwardX) < 1.9)
+          gap = Math.min(gap, distance - 5.4);
+      }
+      const scale = Math.min(1, Math.max(0, gap / 8));
+      t.previous = t.time;
+      // At a stop line hold for the next global green after yielding.
+      const phase = i % 2 ? 8 : 0;
+      const waiting = this.map === "city" && (t.time + phase) % 16 >= 7;
+      if (waiting) {
+        const signal = (this.trafficTime + phase) % 16;
+        if (signal < dt && scale > 0) {
+          t.time += 16 - (t.time + phase) % 16;
+          t.previous = t.time;
+        }
+      } else {
+        t.time += dt * scale;
+      }
+      trafficPose(this.map, i, t.time, t);
+      t.vx *= scale;
+      t.vz *= scale;
+    }
+  }
+  renderTraffic(i: number, pose: Parameters<typeof trafficPose>[3]) {
+    const t = this.traffic[i];
+    trafficPose(this.map, i, t.previous + (t.time - t.previous) * this.alpha, pose);
+  }
   traffic = Array.from({ length: vehicles }, () => ({
+    time: 0, previous: 0,
     x: 0,
     z: 0,
     yaw: 0,
@@ -414,7 +463,8 @@ export class Drive {
       this.previousWheelDistance = this.wheelDistance;
       this.previousSteer = this.steer;
       this.trafficTime += 1 / 120;
-      this.tick(input, car, 1 / 120);
+      this.advanceTraffic(1 / 120, vehicleSpecs[car]);
+      if (!this.crashed) this.tick(input, car, 1 / 120);
       this.acc -= 1 / 120;
     }
   }
@@ -580,7 +630,7 @@ export class Drive {
           : 4;
     if (Math.abs(this.x) > edge) {
       this.x = Math.sign(this.x) * edge;
-      if (this.x * this.vx > 0) this.vx *= -0.2;
+      if (this.x * this.vx > 0) { this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.vx) / 15)); this.vx *= -0.2; }
     }
     const end =
       this.map === "city"
@@ -590,12 +640,12 @@ export class Drive {
         : 191;
     if (Math.abs(this.z) > end) {
       this.z = Math.sign(this.z) * end;
-      if (this.z * this.vz > 0) this.vz *= -0.2;
+      if (this.z * this.vz > 0) { this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.vz) / 15)); this.vz *= -0.2; }
     }
     this.impact *= Math.exp(-5 * dt);
     for (let i = 0; i < (this.map === "city" ? vehicles : 6); i++) {
       const t = this.traffic[i];
-      trafficPose(this.map, i, this.trafficTime, t);
+
       const dx = this.x - t.x,
         dz = this.z - t.z;
       if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
@@ -629,16 +679,23 @@ export class Drive {
       if (depth > 0) {
         this.x += nx * (depth + 0.015);
         this.z += nz * (depth + 0.015);
-        const vn = (this.vx - t.vx) * nx + (this.vz - t.vz) * nz;
+        // Only remove the player's inward velocity. Never inherit NPC momentum.
+        const vn = this.vx * nx + this.vz * nz;
         if (vn < 0) {
-          this.vx -= 1.12 * vn * nx;
-          this.vz -= 1.12 * vn * nz;
+          this.vx -= vn * nx;
+          this.vz -= vn * nz;
 
           this.impact = Math.max(this.impact, Math.min(1, -vn / 15));
         }
       }
     }
     this.limitSpeed();
+    if (this.impact >= 0.78) {
+      this.crashed = true;
+      this.vx = this.vz = this.yawRate = this.speed = this.tireSlip = 0;
+      this.braking = true;
+      return;
+    }
     this.wheelDistance -= (s * this.vx + c * this.vz) * dt;
     this.speed = Math.min(MAX_SPEED_KMH, Math.hypot(this.vx, this.vz) * 3.6);
     this.gear = f < -0.3 ? -1 : Math.min(6, 1 + Math.floor(this.speed / 35));

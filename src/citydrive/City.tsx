@@ -15,6 +15,7 @@ import {
   parkLinks,
   linkCenter,
   groundHeight,
+  vehicleSpecs,
   type Drive,
 } from "./physics";
 import { asphaltTexture, facade, SignLabel } from "./Scenery";
@@ -89,7 +90,7 @@ function Lookout() {
             <boxGeometry args={[piece.width, piece.height, piece.depth]} />
             <meshStandardMaterial
               color={key === "feet" ? "#363739" : "#79553a"}
-              roughness={0.88}
+              roughness={0.79}
             />
           </mesh>
         )),
@@ -121,11 +122,12 @@ export function City({
 }) {
   const lamp = useRef<T.PointLight>(null);
   const wet = useMemo(() => ({ value: 0 }), []);
+  const rearLights = useMemo(() => ({value: new T.Vector4()}), []);
   const roadTime = useMemo(() => ({ value: 0 }), []);
   const reflection = useMemo(createRoadReflection, []);
   const reflectionView = useRef({ mode: "", resume: 0 });
   useLayoutEffect(() => reflection.dispose, [reflection]);
-  const finish = useMemo(() => roadFinish(roadTime, wet, reflection), [roadTime, wet, reflection]);
+  const finish = useMemo(() => roadFinish(roadTime, wet, reflection, rearLights), [roadTime, wet, reflection, rearLights]);
   const links = useMemo(() => parkLinks.map(link => ({
     name: link.name,
     asphalt: linkRibbon(link, [-3.25, 3.25]),
@@ -140,7 +142,15 @@ export function City({
     }
   }, [links]);
   useFrame(({ clock, gl, scene, camera }) => {
-    wet.value = sim.current.wetness;
+    const car = sim.current, c = controls.current;
+    const yaw = T.MathUtils.lerp(car.previousYaw, car.yaw, car.alpha);
+    const rear = vehicleSpecs[c.car].halfLength;
+    rearLights.value.set(
+      T.MathUtils.lerp(car.previousX, car.x, car.alpha) + rear * Math.sin(yaw),
+      T.MathUtils.lerp(car.previousZ, car.z, car.alpha) + rear * Math.cos(yaw),
+      yaw, car.braking ? (c.time === "day" ? 0.78 : 1.35) : 0,
+    );
+    wet.value = car.wetness;
     roadTime.value = clock.elapsedTime;
     const { mode, renderFps } = controls.current;
     if (reflectionView.current.mode !== mode) {
@@ -241,8 +251,8 @@ export function City({
         j * 2,
       );
       const tint =
-        4.25 + 0.32 * Math.sin(z * 0.052) + 0.15 * Math.cos(z * 0.171);
-      wear.set([tint * 0.94, tint, tint * 1.1], j * 3);
+        3.15 + 0.24 * Math.sin(z * 0.052) + 0.15 * Math.cos(z * 0.171);
+      wear.set([tint * 0.83, tint, tint * 1.22], j * 3);
     }
     g.setAttribute("uv1", new T.BufferAttribute(occlusionUV, 2));
     g.setAttribute("color", new T.BufferAttribute(wear, 3));
@@ -261,11 +271,11 @@ export function City({
         >
           <meshStandardMaterial
             map={roadMaps?.color ?? asphalt}
-            roughness={0.88}
+            roughness={0.79}
             aoMap={occlusion}
             aoMapIntensity={0.91}
             normalMap={roadMaps?.normal}
-            normalScale={[0.42, 0.42]}
+            normalScale={[0.63, 0.63]}
             bumpMap={roadMaps ? null : asphalt}
             bumpScale={0.005}
             vertexColors={!!roadMaps}
@@ -283,7 +293,7 @@ export function City({
             <group key={link.name}>
               <mesh geometry={link.asphalt} receiveShadow>
                 <meshStandardMaterial color={roadMaps ? new T.Color(2.8, 2.8, 2.8) : "#a9aaa4"} map={roadMaps?.color ?? asphalt}
-                  normalMap={roadMaps?.normal} normalScale={[0.42, 0.42]} roughness={0.88}
+                  normalMap={roadMaps?.normal} normalScale={[0.63, 0.63]} roughness={0.79}
                   onBeforeCompile={finish}
                 />
               </mesh>
@@ -328,9 +338,9 @@ export function City({
             <planeGeometry args={[map === "highway" ? 18 : 9, 400]} />
             <meshStandardMaterial
               map={roadMaps?.color ?? asphalt}
-              roughness={0.88}
+              roughness={0.79}
               normalMap={roadMaps?.normal}
-              normalScale={[0.42, 0.42]}
+              normalScale={[0.63, 0.63]}
               bumpMap={roadMaps ? null : asphalt}
               bumpScale={0.005}
               onBeforeCompile={finish}

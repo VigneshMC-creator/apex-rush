@@ -900,3 +900,16 @@ body {
 @media (max-width: 550px) {
   .game .speedometer { bottom: 142px; }
 }
+.game.exterior .speedometer {left:auto;right:3vw}
+.game .mini-map {position:fixed;z-index:4;bottom:4vh;left:3vw;width:clamp(106px,14vw,186px);height:auto;aspect-ratio:1;border-radius:50%;background:#101a20ce;border:1px solid #ffffff7a;box-shadow:0 5px 20px #0005;pointer-events:none}
+.game .wreck,.camera-status {position:fixed;z-index:12;left:50%;transform:translateX(-50%);top:12%;padding:12px 18px;border:0;border-left:4px solid #ff6c30;border-radius:7px;background:#111b22ef;color:white;font:600 14px system-ui;white-space:nowrap}
+.game .wreck{cursor:pointer}
+.camera-status{top:23%;pointer-events:none;border-left-color:#58cdf2}
+@media(pointer:coarse),(max-width:720px){.game .mini-map{bottom:142px;width:86px}.game .wreck{top:20%}.camera-status{top:33%}}
+.loading-progress.waiting span {width:32%!important;animation:waitBar 1.4s ease-in-out infinite alternate} @keyframes waitBar {to{transform:translateX(210%)}}
+
+.game aside .seat-adjust {padding:10px 12px;border:1px solid #ffffff24;background:#0c1828;border-radius:12px;font-size:13px}
+.seat-adjust label,.seat-adjust div {display:flex;align-items:center;justify-content:space-between;gap:8px}
+.seat-adjust output {color:#8bdfff}
+.game aside .seat-adjust input {display:block;width:100%;accent-color:#ff465a;margin:10px 0;cursor:pointer}
+.game aside .seat-adjust button {padding:2px 9px;font-size:12px;min-height:26px;width:auto}

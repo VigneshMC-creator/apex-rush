@@ -97,8 +97,13 @@ export function drawCockpitDisplay(x: CanvasRenderingContext2D, c: Controls, s: 
     x.fillText(track.title, 530, 207, 457);
   }
   if (c.signalOn) {
-    x.fillStyle = "#6bff90";
-    x.fillText(c.left ? "◀" : "▶", 440, 315);
+    x.save();
+    x.font = "bold 54px Arial";
+    x.shadowColor = "#1eff65";
+    x.shadowBlur = 14;
+    x.fillStyle = "#96ff99";
+    x.fillText(c.left ? "◀" : "▶", 430, 315);
+    x.restore();
   }
   x.fillStyle = "#e73559";
   x.fillRect(493, 229, 531, 107);

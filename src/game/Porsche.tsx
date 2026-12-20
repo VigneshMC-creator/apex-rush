@@ -1,6 +1,6 @@
 import { drawCockpitDisplay, operateCockpitDisplay, resizeCockpitDisplay } from "../citydrive/CockpitDisplay";
 import { setCabinNeon } from "../citydrive/CabinNeon";
-import { useGLTF } from "@react-three/drei";
+import { cockpit, usePorscheFile } from "../citydrive/PorscheFiles";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as T from "three";
@@ -109,100 +109,6 @@ function createWindshieldSurface(
   return { geometry: overlay, minY, maxY, minZ, maxZ, pointAt };
 }
 
-function addKeychain(
-  mirror: T.Mesh,
-  body: T.Group,
-  owned: Set<{ dispose(): void }>,
-) {
-  mirror.geometry.computeBoundingBox();
-  const bounds = mirror.geometry.boundingBox!;
-  const center = bounds.getCenter(new T.Vector3());
-  const hanger = new T.Group();
-  hanger.name = "Vignesh center-mirror keychain";
-  hanger.position.set(center.x, bounds.min.y - 0.008, center.z);
-  const swing = new T.Group();
-  hanger.add(swing);
-
-  const cord = new T.TubeGeometry(
-    new T.CatmullRomCurve3([
-      new T.Vector3(0, 0, 0),
-      new T.Vector3(0, -0.025, 0.002),
-      new T.Vector3(0, -0.06, 0),
-    ]),
-    10,
-    0.0012,
-    5,
-    false,
-  );
-  const ring = new T.TorusGeometry(0.006, 0.0012, 6, 18);
-  const plate = new T.BoxGeometry(0.068, 0.031, 0.006);
-  const plaque = new T.Group();
-  plaque.position.y = -0.09;
-  plaque.rotation.y = -Math.PI / 2;
-  const bodyMaterial = new T.MeshStandardMaterial({
-    color: "#202930",
-    metalness: 0.62,
-    roughness: 0.38,
-  });
-  const chainMaterial = new T.MeshStandardMaterial({
-    color: "#a9b5ba",
-    metalness: 0.78,
-    roughness: 0.3,
-  });
-  const labelCanvas = document.createElement("canvas");
-  labelCanvas.width = 256;
-  labelCanvas.height = 128;
-  const ctx = labelCanvas.getContext("2d")!;
-  ctx.fillStyle = "#101820";
-  ctx.fillRect(0, 0, labelCanvas.width, labelCanvas.height);
-  ctx.strokeStyle = "#72c9e8";
-  ctx.lineWidth = 6;
-  ctx.strokeRect(5, 5, labelCanvas.width - 10, labelCanvas.height - 10);
-  ctx.fillStyle = "#f4fbff";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = "bold 42px Arial";
-  ctx.fillText("VIGNESH", 128, 67);
-  const labelMap = new T.CanvasTexture(labelCanvas);
-  labelMap.colorSpace = T.SRGBColorSpace;
-  labelMap.generateMipmaps = false;
-  labelMap.minFilter = T.LinearFilter;
-  labelMap.magFilter = T.LinearFilter;
-  const labelMaterial = new T.MeshBasicMaterial({
-    map: labelMap,
-    side: T.DoubleSide,
-    toneMapped: false,
-  });
-  const face = new T.Mesh(new T.PlaneGeometry(0.061, 0.024), labelMaterial);
-  face.position.z = 0.0032;
-  plaque.add(new T.Mesh(plate, bodyMaterial), face);
-  swing.add(
-    new T.Mesh(cord, chainMaterial),
-    new T.Mesh(ring, chainMaterial),
-    plaque,
-  );
-  swing.children[1].position.y = -0.06;
-  body.add(hanger);
-  for (const resource of [
-    cord,
-    ring,
-    plate,
-    face.geometry,
-    bodyMaterial,
-    chainMaterial,
-    labelMap,
-    labelMaterial,
-  ])
-    owned.add(resource);
-  return {
-    swing,
-    length: 0.11,
-    speed: 0,
-    velocityX: 0,
-    velocityZ: 0,
-  };
-}
-
 function prepare(file: { scene: T.Group }) {
   const fill = new T.PointLight(0xfff4e7, 0.85, 1.6, 1.4);
   fill.position.set(-2.36, 0.96, -0.17);
@@ -266,12 +172,9 @@ function prepare(file: { scene: T.Group }) {
   wheel.position.copy(hub);
   wheel.name = "Porsche cockpit steering wheel";
   let displayMesh: T.Mesh | undefined;
-  const mirrors: {
-    mesh: T.Mesh;
-    target: T.WebGLRenderTarget;
-    cam: T.PerspectiveCamera;
-    side: number;
-  }[] = [];
+  const rearTarget = new T.WebGLRenderTarget(768, 320);
+  const rearCamera = new T.PerspectiveCamera(54, 2.4, 0.15, 120);
+  owned.add(rearTarget);
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 512;
@@ -331,9 +234,9 @@ function prepare(file: { scene: T.Group }) {
     let mat = o.material as T.MeshStandardMaterial;
     if (mat.name === "windows_dots") {
       const glass = mat.clone();
-      glass.color.set("#9eb8c5");
+      glass.color.set("#bbd8e5");
       glass.transparent = true;
-      glass.opacity = 0.38;
+      glass.opacity = 0.16;
       glass.depthWrite = false;
       glass.roughness = 0.095;
       glass.metalness = 0.08;
@@ -409,13 +312,7 @@ function prepare(file: { scene: T.Group }) {
       g.computeBoundingBox();
       const b = g.boundingBox!,
         side = mirror ? Math.round(b.min.z) : 0;
-      let target!: T.WebGLRenderTarget;
-      let map: T.Texture = screen;
-      if (mirror) {
-        target = new T.WebGLRenderTarget(384, side ? 224 : 100);
-        owned.add(target);
-        map = target.texture;
-      }
+      const map = mirror ? rearTarget.texture : screen;
       const live = new T.Mesh(
         g,
         new T.MeshBasicMaterial({ map, side: T.DoubleSide, toneMapped: false }),
@@ -423,17 +320,23 @@ function prepare(file: { scene: T.Group }) {
       owned.add(live.material);
       mount(live);
       if (mirror) {
-        mirrors.push({
-          mesh: live,
-          target,
-          cam: new T.PerspectiveCamera(
-            side ? 42 : 22,
-            target.width / target.height,
-            0.1,
-            290,
-          ),
-          side,
-        });
+        // Project the mirror's own field of view into the shared rear image.
+        // Sampling per fragment avoids bending the image across large triangles.
+        live.material.customProgramCacheKey = () => "rear-feed-" + side;
+        live.material.onBeforeCompile = shader => {
+          shader.uniforms.mirrorAngle = { value: side * 0.23 };
+          shader.uniforms.mirrorScale = { value: side
+            ? new T.Vector2(0.6825, 0.3839) : new T.Vector2(0.691, 0.1944) };
+          shader.vertexShader = "uniform float mirrorAngle; uniform vec2 mirrorScale;\n" + shader.vertexShader;
+          shader.fragmentShader = "uniform float mirrorAngle; uniform vec2 mirrorScale;\n" +
+            shader.fragmentShader.replace("#include <map_fragment>", `
+              vec2 ray = (2.0 * vMapUv - 1.0) * mirrorScale;
+              float a = cos(mirrorAngle), b = sin(mirrorAngle);
+              vec2 projected = vec2(a * ray.x - b, ray.y) / (a + b * ray.x);
+              vec2 feed = 0.5 + 0.5 * projected / vec2(1.22286, 0.509525);
+              diffuseColor *= texture2D(map, feed);
+            `);
+        };
       } else {
         displayMesh = live;
         const fixed: number[] = [],
@@ -485,10 +388,6 @@ function prepare(file: { scene: T.Group }) {
   if (!windshield)
     throw new Error("Porsche glass material did not include a windshield");
   owned.add(windshield.geometry);
-  const centerMirror = mirrors.find(({ side }) => side === 0)?.mesh;
-  if (!centerMirror)
-    throw new Error("Porsche center mirror was not found for the keychain");
-  const keychain = addKeychain(centerMirror, body, owned);
   return {
     accent,
     dashStrip,
@@ -500,15 +399,10 @@ function prepare(file: { scene: T.Group }) {
     body,
     wheel,
     windshield,
-    keychain,
-    mirrors,
+    rearCamera,
+    rearTarget,
     ctx,
     screen,
-    mirrorAt: -Infinity,
-    mirrorFrustum: new T.Frustum(),
-    mirrorClip: new T.Matrix4(),
-    mirrorBounds: new T.Sphere(),
-    nextMirror: 0,
     next: 0,
     signal: false,
     dispose: () => owned.forEach((x) => x.dispose()),
@@ -521,50 +415,13 @@ export function Porsche({
   controls: { current: Controls };
   sim: { current: Drive };
 }) {
-  const file = useGLTF("./porsche_911_with_interior.glb");
+  const file = usePorscheFile(cockpit);
   const car = useMemo(() => prepare(file), [file]);
   const carRoot = useRef<T.Group>(null);
   useEffect(() => car.dispose, [car]);
-  useFrame(({ gl, scene, clock, camera }, dt) => {
+  useFrame(({ gl, scene, clock }, dt) => {
     const c = controls.current,
       s = sim.current;
-    const step = Math.min(dt, 0.05);
-    const speed = s.speed / 3.6;
-    const acceleration = T.MathUtils.clamp(
-      (speed - car.keychain.speed) / Math.max(dt, 1 / 120),
-      -8,
-      8,
-    );
-    car.keychain.speed = speed;
-    const speedSway =
-      Math.min(1, speed / 30) * 0.55 * Math.sin(clock.elapsedTime * 2.4);
-    const lateralAcceleration = T.MathUtils.clamp(
-      (speed * speed * Math.tan(s.renderSteer)) / 2.45 + speedSway,
-      -8,
-      8,
-    );
-    const restoring = 9.81 / car.keychain.length;
-    car.keychain.velocityX +=
-      (-restoring * Math.sin(car.keychain.swing.rotation.x) -
-        lateralAcceleration / car.keychain.length) *
-      step;
-    car.keychain.velocityZ +=
-      (-restoring * Math.sin(car.keychain.swing.rotation.z) -
-        acceleration / car.keychain.length) *
-      step;
-    const damping = Math.exp(-2.4 * step);
-    car.keychain.velocityX *= damping;
-    car.keychain.velocityZ *= damping;
-    car.keychain.swing.rotation.x = T.MathUtils.clamp(
-      car.keychain.swing.rotation.x + car.keychain.velocityX * step,
-      -0.45,
-      0.45,
-    );
-    car.keychain.swing.rotation.z = T.MathUtils.clamp(
-      car.keychain.swing.rotation.z + car.keychain.velocityZ * step,
-      -0.45,
-      0.45,
-    );
     if (c.engine || s.speed > 0.1) c.door = false;
     car.hinge.rotation.y = T.MathUtils.damp(
       car.hinge.rotation.y,
@@ -597,71 +454,24 @@ export function Porsche({
       drawCockpitDisplay(car.ctx, c, s);
       car.screen.needsUpdate = true;
     }
+    // One capture for every driving frame, using the interpolated chassis pose.
+    const cam = car.rearCamera, target = car.rearTarget;
     const fps = c.renderFps ?? 60;
-    const interval =
-      fps < 24
-        ? 0.36
-        : fps < 36
-          ? 0.09
-          : fps < 48
-            ? 0.065
-            : c.quality === "high"
-              ? 0.04
-              : 0.055;
-    if (clock.elapsedTime - car.mirrorAt < interval || !car.mirrors.length)
-      return;
-    camera.updateMatrixWorld();
-    car.mirrorFrustum.setFromProjectionMatrix(
-      car.mirrorClip.multiplyMatrices(
-        camera.projectionMatrix,
-        camera.matrixWorldInverse,
-      ),
-    );
-    let selected = -1;
-    for (let i = 0; i < car.mirrors.length; i++) {
-      const index = (car.nextMirror + i) % car.mirrors.length;
-      const { mesh } = car.mirrors[index];
-      mesh.updateWorldMatrix(true, false);
-      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-      car.mirrorBounds
-        .copy(mesh.geometry.boundingSphere!)
-        .applyMatrix4(mesh.matrixWorld);
-      if (car.mirrorFrustum.intersectsSphere(car.mirrorBounds)) {
-        selected = index;
-        break;
-      }
-    }
-    if (selected === -1) return;
-    car.nextMirror = (selected + 1) % car.mirrors.length;
-    car.mirrorAt = clock.elapsedTime;
-    const { cam, side, target } = car.mirrors[selected];
-    const qualityScale =
-        c.quality === "high" ? 1 : c.quality === "medium" ? 0.8 : 0.65,
-      fpsScale = fps < 24 ? 0.6 : fps < 36 ? 0.8 : 1,
-      mirrorScale = Math.min(qualityScale, fpsScale),
-      width = Math.round((side ? 512 : 640) * mirrorScale),
-      height = Math.round((side ? 288 : 180) * mirrorScale);
-    if (target.width !== width || target.height !== height) {
-      target.setSize(width, height);
-      cam.aspect = width / height;
-      cam.updateProjectionMatrix();
-    }
-    const far = fps < 33 ? 66 : fps < 48 ? 100 : 156;
+    const width = fps < 28 || c.quality === "low" ? 480 :
+      c.quality === "high" && fps >= 45 ? 960 : 768;
+    if (target.width !== width) target.setSize(width, width * 5 / 12);
+    const far = width === 480 ? 72 : width === 768 ? 108 : 148;
     if (cam.far !== far) {
       cam.far = far;
       cam.updateProjectionMatrix();
     }
-    cam.position.set(-2, side ? 0.78 : 0.98, side * 0.91);
-    if (side < 0) {
-      cam.position.sub(car.hinge.position);
-      car.hinge.localToWorld(cam.position);
-    } else car.body.localToWorld(cam.position);
-    cam.rotation.set(
-      -0.06,
-      s.yaw + Math.PI + side * 0.23 + (side < 0 ? 2 * car.hinge.rotation.y : 0),
-      0,
-      "YXZ",
-    );
+    const chassis = carRoot.current?.parent;
+    if (!chassis) return;
+    cam.position.set(0, 0.35, 0.24);
+    chassis.localToWorld(cam.position);
+    chassis.getWorldQuaternion(cam.quaternion);
+    cam.rotateY(Math.PI);
+    cam.rotateX(-0.06);
     const prev = gl.getRenderTarget(),
       auto = gl.shadowMap.autoUpdate;
     if (carRoot.current) carRoot.current.visible = false;
