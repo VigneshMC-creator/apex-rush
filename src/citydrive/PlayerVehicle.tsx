@@ -20,6 +20,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
   const root = scene.clone(true);
   root.name = id;
   root.updateMatrixWorld(true);
+  const indicator={value:0};
   const bmwLight={value:new T.Vector2()};
   if(id==="amg"){
     for(let i=0;i<4;i++){
@@ -92,6 +93,28 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
       if(original.name==="glass"||original.name==="glass.001"){
         pane.color.set("#24384a");pane.opacity=.48;
       }
+      // Transform quantized GLB vertices into vehicle space before masking
+      // the outer band of each lens. No detached sprites or extra light slots.
+      if(original.name==="r_glass"||original.name==="d_glass"||original.name==="glass"){
+        const toCar={value:object.matrixWorld.clone()};
+        pane.onBeforeCompile=shader=>{
+          shader.uniforms.turnSide=indicator;
+          shader.uniforms.toCar=toCar;
+          shader.vertexShader="uniform mat4 toCar; varying vec3 lensPoint;\n"+shader.vertexShader.replace(
+            "#include <begin_vertex>","#include <begin_vertex>\nlensPoint=(toCar*vec4(position,1.)).xyz;");
+          shader.fragmentShader="uniform float turnSide; varying vec3 lensPoint;\n"+shader.fragmentShader.replace(
+            "#include <opaque_fragment>",`
+            float side=lensPoint.x*turnSide;
+            bool tail=lensPoint.z>1.8 && side>.49 && lensPoint.y>.738 && lensPoint.y<.785;
+            bool front=lensPoint.z< -1.7 && side>.52 && lensPoint.y>.659 && lensPoint.y<.705;
+            bool mirror=side>.858 && lensPoint.y>.96 && lensPoint.y<1.05 && lensPoint.z<-.485 && lensPoint.z>-.68;
+            if(front||tail||mirror){
+              outgoingLight=vec3(4.,.62,.008);
+              diffuseColor.a=1.;
+            }
+            #include <opaque_fragment>`);
+        };
+      }
       pane.roughness=.085;pane.metalness=.16;
       object.material=pane;owned.add(pane);
     } else if (/^body$/i.test(original.name)) {
@@ -156,7 +179,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
     if(panel)for(const {tinted} of glazing)tinted.onBeforeCompile=panel.onBeforeCompile;
   }
   const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
-  return { root, wheels,finishes,bmwLight, lamps, glazing, owned, reflective };
+  return { root, wheels,finishes,indicator,bmwLight, lamps, glazing, owned, reflective };
 }
 
 export function PlayerVehicle({
@@ -187,6 +210,7 @@ export function PlayerVehicle({
     const mode = controls.current.mode;
     const exterior = outside(mode);
     const lights=controls.current.lights;
+    car.indicator.value=controls.current.signalOn?(controls.current.left?-1:1):0;
     car.bmwLight.value.set(lights?4:0,drive.braking?5:lights?1.45:.085);
     car.root.visible = exterior;
     if (shade.current) shade.current.visible = false;

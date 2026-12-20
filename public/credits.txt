@@ -72,3 +72,9 @@ Mercedes C63 Coupe (1) by tdh082, CC BY 4.0
 https://sketchfab.com/3d-models/mercedes-c63-coupe-1-0f8fa48d3d4b4387a81c86240d271b16
 https://creativecommons.org/licenses/by/4.0/
 Sourced via Objaverse. Adapted with closed panels, optimized geometry, wheel rig, metallic blue paint, lights and reflections.
+
+C63 exhaust samples — Luxury Cars Videos (YouTube)
+Mercedes C63 AMG w IPE Exhausts Burnout, Thunderous Revs and Startup
+https://commons.wikimedia.org/wiki/File:Mercedes-Benz_C63_with_iPE_exhaust_-_engine_and_exhaust_sound_(YouTube_Y94HruXpYRY).opus
+https://creativecommons.org/licenses/by/3.0/
+Adapted into mono idle, cruise and load loops with filtering, level matching and crossfades.

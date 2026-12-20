@@ -27,7 +27,7 @@ export function Indicators({controls}:{controls:{current:Controls}}) {
   useFrame(()=>{
     const group=root.current, c=controls.current;
     if(!group)return;
-    group.visible=!!c.signalOn && outside(c.mode);
+    group.visible=c.car!=="amg" && !!c.signalOn && outside(c.mode);
     if(!group.visible)return;
     const spec=vehicleSpecs[c.car];
     group.position.x=(c.left?-1:1)*spec.halfWidth*.73;
