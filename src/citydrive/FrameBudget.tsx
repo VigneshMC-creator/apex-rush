@@ -53,10 +53,7 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     const shadowFloor = c.quality === "high" ? 25 : 32;
     if (state.shadows && fps < shadowFloor) state.shadows = false;
     else if (!state.shadows && fps >= shadowFloor + 10) state.shadows = true;
-    gl.shadowMap.enabled =
-      state.shadows &&
-      (c.quality === "high" ||
-        (c.quality === "medium" && c.weather === "clear"));
+    gl.shadowMap.enabled = false;
     if (
       ext &&
       state.query &&

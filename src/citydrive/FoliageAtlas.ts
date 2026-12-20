@@ -2,7 +2,7 @@ import * as T from "three";
 import { seededRandom } from "./LookoutCorridor";
 
 export function barkTexture() {
-  const size = 256;
+  const size = 512;
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext("2d")!;
@@ -13,10 +13,10 @@ export function barkTexture() {
     for (let x = 0; x < size; x++) {
       const around = (x / size) * Math.PI * 2;
       const bend = 0.72 * Math.sin(along + 3 * around) + 0.3 * Math.sin(3 * along);
-      const grain = 12 * around + bend + Math.sin(5 * around);
+      const grain = 23 * around + bend + Math.sin(5 * around);
       const fissure = Math.pow(0.5 + 0.5 * Math.cos(grain), 12);
       const flake = Math.sin(24 * around + 6 * along + bend);
-      const value = 200 - 65 * fissure + 24 * flake + 18 * (random() - 0.5);
+      const value = 184 - 91 * fissure + 34 * flake + 32 * (random() - 0.5);
       const pixel = (y * size + x) * 4;
       image.data[pixel] = value;
       image.data[pixel + 1] = value * 0.95;

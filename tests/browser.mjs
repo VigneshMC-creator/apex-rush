@@ -212,7 +212,7 @@ try {
   await menu();
   assert.deepEqual(
     await page.locator('[aria-label="Vehicle"] option').allTextContents(),
-    ["Porsche 911", "BMW E30", "Ferrari LaFerrari"],
+    ["Porsche 911", "BMW E30", "Mercedes-AMG C 63 Coupé"],
   );
   await select("Cabin temperature", "24");
   await select("Graphics", "high");

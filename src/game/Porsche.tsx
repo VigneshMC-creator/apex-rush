@@ -430,7 +430,7 @@ export function Porsche({
       dt,
     );
     if (Math.abs(car.hinge.rotation.y) < 0.0001) car.hinge.rotation.y = 0;
-    if ((c.mode !== "cockpit" && c.mode !== "wide") || c.car !== "porsche")
+    if ((c.mode !== "cockpit" && c.mode !== "wide") || c.car === "bmw-e30")
       return;
     car.fill.intensity = c.interior
       ? 2.25

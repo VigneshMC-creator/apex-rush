@@ -1,0 +1,232 @@
+import {useEffect,useMemo,useRef,useState} from "react";
+import {useFrame} from "@react-three/fiber";
+import * as T from "three";
+import {passClear,passX,passY,passWidth,passLength,cityBounds,elevation,valleyHeight,valleyPoint,circuit,vehicleSpecs,type Drive,type RoadMap} from "./physics";
+import {seededRandom} from "./LookoutCorridor";
+import {useSurfaceMaps} from "./SurfaceMaps";
+import {createRoadReflection,roadFinish} from "./WetRoad";
+import {SignLabel} from "./Scenery";
+import {barkTexture} from "./FoliageAtlas";
+import type {Controls} from "./DriveScene";
+
+type Props={sim:{current:Drive},controls:{current:Controls}};
+const {sin,cos,abs}=Math;
+const span=192;
+const bank=(z:number,d:number)=>passY(z)-.08+Math.max(0,abs(d)-7)*(.42+.24*sin(z/53+d/66)+.18*cos(z/16+d/92))+
+ Math.max(0,abs(d)-43)*(.32+.26*sin(z/122+d/18));
+function segment(start:number,m:ReturnType<typeof materials>){
+ const group=new T.Group(), random=seededRandom(start+78125);
+ const parts:T.BufferGeometry[]=[];
+ const matrices=new Map<T.Material,T.Matrix4[]>(),colors=new Map<T.Material,T.Color[]>();
+ const o=new T.Object3D();
+ function add(mat:T.Material,x:number,y:number,z:number,w:number,h:number,l:number,color:string,angle=0,tilt=0){
+   if(mat===m.rock&&!passClear(x,z,Math.max(w,h,l)))return;
+   if(mat===m.water&&!passClear(x,z,1))return;
+   o.position.set(x,y,z);o.rotation.set(tilt,angle,0,"YXZ");o.scale.set(w,h,l);o.updateMatrix();
+   if(!matrices.has(mat)){matrices.set(mat,[]);colors.set(mat,[])}
+   matrices.get(mat)!.push(o.matrix.clone());colors.get(mat)!.push(new T.Color(color));
+ }
+ function strip(offsets:number[],mat:T.Material,base:number,land=false){
+   const pos:number[]=[],uv:number[]=[],idx:number[]=[];
+   for(let i=0;i<=span;i+=2){
+     const z=start+i;
+     offsets.forEach((d,k)=>{
+       const a=pos.length/3,b=a-offsets.length;
+       const x=passX(z)+d*passWidth(z);
+       pos.push(x,land?bank(z,d):passY(z)+base,z);
+       uv.push((land?x:d)/3,z/3);
+       if(k&&i)idx.push(b-1,a-1,a,b-1,a,b);
+     })
+   }
+   const g=new T.BufferGeometry();
+   g.setAttribute("position",new T.Float32BufferAttribute(pos,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+   g.setIndex(idx);g.computeVertexNormals();parts.push(g);group.add(new T.Mesh(g,mat));
+ }
+ strip([-5.99,5.99],m.asphalt,0);
+ for(const side of [-1,1]){
+   strip([side*5.15-.075,side*5.15+.075],m.paint,.016);
+   strip([6,7,9,12,17,24,34,48,70,95,130,190,260,360,520].map(d=>side*d).sort((a,b)=>a-b),m.grass,0,true);
+   for(let i=0;i<span;i+=4){
+     const z=start+i,q=z+4,x=passX(z)+side*6*passWidth(z),dx=passX(q)+side*6*passWidth(q)-x;
+     const y=passY(z),dy=passY(q)-y;
+     add(m.solid,x,y+.38,z,.115,.85,.14,"#474f55");
+     add(m.solid,x+dx/2,y+dy/2+.65,z+2,.13,.26,Math.hypot(4,dx,dy)+.04,"#939ca0",Math.atan2(dx,4),-Math.atan2(dy,Math.hypot(dx,4)));
+     if(side===1&&i%12===0){
+       const delta=passX(q)-passX(z);
+       add(m.solid,passX(z)+delta/2,y+dy/2+.018,z+2,.145,.012,Math.hypot(4,delta,dy),"#eee8d5",Math.atan2(delta,4),-Math.atan2(dy,Math.hypot(4,delta)));
+     }
+   }
+   for(let i=0;i<210;i++){
+     const z=start+random()*span,d=side*(11+random()**1.55*102),x=passX(z)+d*passWidth(z),y=bank(z,d);
+     const h=6+random()*16;
+     if(i%4===0){
+       const radius=Math.min((abs(d)-7)*.47,h*.28);
+       add(m.rock,x,y-1,z,radius,radius*1.36,radius,"#777570",random()*4,random()*.6);continue;
+     }
+     if(!passClear(x,z,h*.25))continue;
+     add(m.bark,x,y+h*.12,z,.016*h,h*1.08,.016*h,"#a38b76");
+     const tint=["#629058","#809a58","#9fa960","#4e825d"][(i>>2)%4];
+     add(m.leaf,x,y+h*.56,z,h*.48,h*.94,h*.48,tint,random()*6);
+   }
+   for(let i=0;i<1050;i++){
+     const z=start+random()*span,d=side*(6.52+random()*3),h=.14+random()*.36;
+     add(m.blade,passX(z)+d*passWidth(z),bank(z,d)+h*.32,z,.023,h,.029,i%2?"#879343":"#495f26",random()*5,random()-.5);
+   }
+ }
+ if(start%1536===-192){
+   const z=start+108,x=passX(z)-passWidth(z)*19,y=passY(z);
+   for(let i=0;i<22;i++)add(m.rock,x-7-random()*8,y+6,z+(random()-.5)*25,8,13+random()*12,7,"#63665d",random()*3);
+   for(let i=0;i<12;i++)add(m.water,x+random()*2,y+12,z+(random()-.5)*9,.8,24,1.55,"#bfdde5",random());
+   for(let i=0;i<42;i++)add(m.rock,x+random()*3,y+6+random()*2,z+(random()-.5)*10,1,1.3,1.1,"#d0e8ea",random()*3);
+ }
+ for(const [mat,transforms] of matrices){
+   const shape=mat===m.rock?m.stone:mat===m.leaf?m.cone:mat===m.blade?m.tuft:mat===m.bark?m.trunk:m.box;
+   const batch=new T.InstancedMesh(shape,mat,transforms.length);
+   transforms.forEach((t,i)=>{batch.setMatrixAt(i,t);batch.setColorAt(i,colors.get(mat)![i])});group.add(batch);
+ }
+ return {group,dispose(){parts.forEach(g=>g.dispose());group.children.forEach(o=>{if(o instanceof T.InstancedMesh)o.dispose()})}};
+}
+// Crossed branch cards retain individual needle silhouettes at a distance.
+function pineBranches(){
+ const p:number[]=[],uv:number[]=[],idx:number[]=[];
+ for(let i=0;i<3;i++){
+   const x=.5*cos(i*Math.PI/3),z=.5*sin(i*Math.PI/3),a=i*4;
+   p.push(-x,-.5,-z,x,-.5,z,x,.5,z,-x,.5,-z);
+   uv.push(0,0,1,0,1,1,0,1);idx.push(a,a+1,a+2,a,a+2,a+3);
+ }
+ const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));
+ g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;
+}
+function pineTexture(){
+ const canvas=document.createElement("canvas");canvas.width=512;canvas.height=1024;
+ const ctx=canvas.getContext("2d")!,rnd=seededRandom(44);
+ ctx.lineCap="round";
+ function twig(x:number,y:number,dx:number,dy:number,width:number,shade:number){
+   ctx.strokeStyle="rgb("+shade+","+Math.floor(shade*1.08)+","+Math.floor(shade*.84)+")";
+   ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+dx,y+dy);ctx.stroke();
+ }
+ twig(256,12,0,979,7,82);
+ for(let i=0;i<265;i++){
+   const t=rnd(),y=t*848+10,s=i%2?1:-1;
+   const w=(.25+.75*rnd())*(16+225*t**.72),h=w*(.22+rnd()*.46);
+   twig(256,y,s*w,h,4,77);
+   const shade=78+92*rnd()+34*(1-t);
+   for(let j=0;j<32;j++){
+     const u=j/32,x=256+s*w*u,v=y+h*u+sin(u*3.14)*w*.063;
+     const l=(8+33*rnd())*(1-u*.65);
+     twig(x,v,s*l*.45,l,4,shade);
+     for(let k=0;k<6;k++)twig(x+s*l*.45*k/6,v+k*l/6,(rnd()-.36)*19*s,5+rnd()*14,2+rnd()*3,shade+40*rnd());
+   }
+ }
+ const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;return tex;
+}
+function materials(){
+ const t={value:0},wet={value:0},rear={value:new T.Vector4()},mirror=createRoadReflection();
+ const asphalt=new T.MeshStandardMaterial({color:0x474c50,roughness:.78});
+ asphalt.onBeforeCompile=roadFinish(t,wet,mirror,rear);
+ const water=new T.ShaderMaterial({uniforms:{t},vertexShader:`
+ varying vec3 p;
+ void main(){vec4 v=instanceMatrix*vec4(position,1.);p=v.xyz;gl_Position=projectionMatrix*modelViewMatrix*v;}`,
+ fragmentShader:`varying vec3 p;uniform float t;
+ void main(){float r=sin(p.z*29.+p.x*17.+sin(p.y*.8+t*7.));float f=sin(p.y*2.+t*18.+r*4.);
+ gl_FragColor=vec4(mix(vec3(.24,.51,.62),vec3(.94,1.,1.),.46+.25*r+.22*f),1.);
+ #include <colorspace_fragment>
+ }`});
+ const barkMap=barkTexture(),leafMap=pineTexture();
+ return {t,wet,rear,mirror,asphalt,water,barkMap,leafMap,
+   paint:new T.MeshStandardMaterial({color:0xf2ede2}),grass:new T.MeshStandardMaterial({color:0x71814c}),
+   bark:new T.MeshLambertMaterial({map:barkMap}),leaf:new T.MeshLambertMaterial({map:leafMap,alphaTest:.42,side:T.DoubleSide}),
+   blade:new T.MeshLambertMaterial(),solid:new T.MeshStandardMaterial(),rock:new T.MeshLambertMaterial({flatShading:true}),
+   box:new T.BoxGeometry(),trunk:new T.CylinderGeometry(.7,1,1,6),stone:new T.DodecahedronGeometry(1),cone:pineBranches(),tuft:new T.ConeGeometry(1,1,4)};
+}
+function Tile({start,m}:{start:number,m:ReturnType<typeof materials>}){
+ const tile=useMemo(()=>segment(start,m),[start,m]);
+ useEffect(()=>()=>tile.dispose(),[tile]);
+ return <primitive object={tile.group} dispose={null}/>;
+}
+function SunShafts({controls}:Pick<Props,"controls">){
+ const mesh=useRef<T.Mesh>(null);
+ const uniforms=useMemo(()=>({sun:{value:new T.Vector3()},strength:{value:1}}),[]);
+ useFrame(({camera})=>{
+    const c=controls.current;
+    mesh.current!.visible=c.time!=="night"&&c.weather==="clear";
+    uniforms.sun.value.set(c.time==="evening"?-.182:.24,c.time==="evening"?.179:.225,c.time==="evening"?-1:-.9).normalize();
+    mesh.current!.position.copy(camera.position);
+ });
+ return <mesh ref={mesh} frustumCulled={false} renderOrder={2}>
+   <sphereGeometry args={[24,40,24]}/>
+   <shaderMaterial transparent side={T.BackSide} depthWrite={false} blending={T.AdditiveBlending}
+    uniforms={uniforms} vertexShader={`varying vec3 dir;
+      void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`}
+    fragmentShader={`varying vec3 dir;uniform vec3 sun;
+      void main(){
+        vec3 d=normalize(dir); vec2 p=d.xy-sun.xy;
+        float a=atan(p.y,p.x),r=distance(d,sun);
+        float streak=pow(.5+.5*sin(36.*a+sin(13.*a)*2.6),5.)*.6+
+          pow(.5+.5*sin(72.*a+sin(7.*a)),7.)*.3;
+        float fade=(1.-smoothstep(.03,.58,r))*smoothstep(-.11,.16,d.y);
+        float haze=fade*(.08+streak*.24)+.25*exp(-16.*r);
+        gl_FragColor=vec4(1.,.84,.54,haze);
+      }`}/>
+ </mesh>;
+}
+export function Alpine({sim,controls}:Props){
+ const m=useMemo(materials,[]),[center,set]=useState(0);
+ const road=useSurfaceMaps("road",1,1),grass=useSurfaceMaps("grass",1,1);
+ useEffect(()=>()=>{for(const v of Object.values(m))if("dispose" in v)v.dispose()},[m]);
+ useEffect(()=>{
+   if(road){m.asphalt.map=road.color;m.asphalt.normalMap=road.normal;m.asphalt.normalScale.setScalar(.52);m.asphalt.color.setRGB(2.65,3.04,3.55);m.asphalt.needsUpdate=true}
+   if(grass){m.grass.map=grass.color;m.grass.normalMap=grass.normal;m.grass.color.setRGB(.24,.56,.205);m.grass.needsUpdate=true}
+ },[road,grass,m]);
+ useFrame(({clock})=>{
+    const s=sim.current, tile=Math.floor(s.z/span);
+    if(tile!==center)set(tile);
+    m.t.value=clock.elapsedTime;m.wet.value=s.wetness;
+    const l=vehicleSpecs[controls.current.car].halfLength;
+    m.rear.value.set(s.x+l*sin(s.yaw),s.z+l*cos(s.yaw),s.yaw,Number(s.braking));
+ });
+ return <><SunShafts controls={controls}/>{Array.from({length:7},(_,i)=>center+i-3).filter(i=>i<=1&&i*span>=-passLength-2*span).map(i=><Tile key={i} start={i*span} m={m}/>)}</>;
+}
+
+function Board({x,y,z,text}:{x:number,y:number,z:number,text:string}){
+ return <group position={[x,y,z]}>
+   <mesh position={[0,5,0]}><boxGeometry args={[8,1.35,.14]}/><meshStandardMaterial color="#123c32"/></mesh>
+   <SignLabel height={.64} position={[0,5,.08]} glow>{text}</SignLabel>
+   {[-1,1].map(i=><mesh key={i} position={[i*5.86,2.8,0]}><boxGeometry args={[.1,5.6,.12]}/><meshStandardMaterial color="#79817d"/></mesh>)}
+   <mesh position={[0,5.6,-.1]}><boxGeometry args={[11.8,.12,.14]}/><meshStandardMaterial color="#79817d"/></mesh>
+ </group>
+}
+export function RoadDetails({map,controls,sim}:Props&{map:RoadMap}){
+ const dots=useRef<T.InstancedMesh>(null), light=useRef<T.MeshBasicMaterial>(null);
+ const last=useRef(Infinity);
+ useFrame(({clock})=>{
+   const lamps=dots.current!,s=sim.current;
+   lamps.visible=controls.current.time==="night";
+   if(!lamps.visible)return;
+   light.current!.color.setRGB(1,.63,.18).multiplyScalar(.22+3*Math.pow(.5+.5*sin(clock.elapsedTime*5),4));
+   const cell=Math.floor(s.z/48);
+   if(last.current===cell)return;
+   last.current=cell;
+   let n=0;const m=new T.Matrix4();
+   const dot=(x:number,y:number,z:number)=>lamps.setMatrixAt(n++,m.makeTranslation(x,y+.048,z));
+   if(map==="city"){
+     for(let x=cityBounds.west;x<=cityBounds.east;x+=48)
+     for(let z=cityBounds.north;z<=cityBounds.south;z+=8)if(z%48)dot(x,elevation(z),z);
+     for(let z=cityBounds.north;z<=cityBounds.south;z+=48)
+     for(let x=cityBounds.west;x<=cityBounds.east;x+=8)if(x%48)dot(x,elevation(z),z);
+   }else if(map==="valley"){
+     for(let d=0;d<circuit;d+=8){const p=valleyPoint(d);dot(p.x,valleyHeight(p.z),p.z)}
+   }else for(let z=cell*48-512;z<cell*48+512;z+=8){
+     if(map==="alpine")dot(passX(z),passY(z),z);else if(abs(z)<192)dot(0,.02,z);
+   }
+   lamps.count=n;lamps.instanceMatrix.needsUpdate=true;lamps.computeBoundingSphere();
+ });
+ return <>
+   <instancedMesh ref={dots} args={[undefined,undefined,1600]}>
+     <boxGeometry args={[.16,.032,.22]}/><meshBasicMaterial ref={light} toneMapped={false}/>
+   </instancedMesh>
+   {map==="city"&&<Board x={0} y={elevation(-158)} z={-158} text="↑  ALPINE PASS   32 km"/>}
+   {map==="valley"&&<Board x={0} y={0} z={8} text="CITY  ↗  KEEP FAR RIGHT"/>}
+   {map==="alpine"&&<Board x={passX(-31970)} y={passY(-31970)} z={-31970} text="↑  EMBER VALLEY"/>}
+ </>;
+}

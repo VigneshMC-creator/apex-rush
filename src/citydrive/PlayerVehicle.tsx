@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
-import { useGLTF } from "@react-three/drei";
+import { usePorscheFile } from "./PorscheFiles";
 import * as T from "three";
 import {
   frontWheelAngle,
@@ -9,23 +9,28 @@ import {
   type Drive,
   type ExteriorCar,
 } from "./physics";
+
 import { outside, useShadow } from "./Vehicles";
 import { automotivePaint, exteriorGlass, rubberDetail } from "./VehicleFinish";
 import { createVehicleReflection } from "./VehicleReflection";
 import type { Controls } from "./DriveScene";
 import { partitionFaces } from "./PorscheWheels";
-import ferrariWheelFaces from "./ferrari-wheel.json";
 
-const ferrariWheelPivot = new T.Vector3(-0.307, 0.658, -0.466);
-const ferrariWheelAxis = new T.Vector3(0, 0.235, 1).normalize();
-
-function prepareCar(scene: T.Group, id: ExteriorCar) {
+function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
   const root = scene.clone(true);
   root.name = id;
   root.updateMatrixWorld(true);
-  const steeringWheel = new T.Group();
-  steeringWheel.name = "Ferrari cockpit steering wheel";
-  steeringWheel.position.copy(ferrariWheelPivot);
+  const bmwLight={value:new T.Vector2()};
+  if(id==="amg"){
+    for(let i=0;i<4;i++){
+      const wheel=root.getObjectByName("wheel_"+i)!;
+      const center=new T.Box3().setFromObject(wheel,true).getCenter(new T.Vector3());
+      const axle=new T.Group(),spin=new T.Group();
+      axle.name="axle_"+i;spin.name="spin_"+i;
+      axle.position.copy(center);axle.userData.radius=.325;
+      root.add(axle);axle.add(spin);spin.attach(wheel);
+    }
+  }
   const wheels = Array.from({ length: 4 }, (_, index) => {
     const axle = root.getObjectByName("axle_" + index);
     const spin = axle?.getObjectByName("spin_" + index);
@@ -43,7 +48,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
     wheel.spin.traverse((object) => {
       if (!(object instanceof T.Mesh) || !(object.material instanceof T.MeshStandardMaterial)) return;
       wheelMeshes.add(object);
-      if (id === "ferrari-laferrari" && !object.material.name.startsWith("tread.")) return;
+      if(id==="amg"&&!object.material.name.startsWith("tread"))return;
       object.material = rubberDetail(object.material, object, wheel.spin, wheel.radius);
       owned.add(object.material);
     });
@@ -52,26 +57,6 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
     if (!(object instanceof T.Mesh) || wheelMeshes.has(object)) return;
     const original = object.material;
     if (!(original instanceof T.MeshStandardMaterial)) return;
-    // Half-open index ranges belong to the rotating hardware in the garage GLB.
-    const ranges = id === "ferrari-laferrari"
-      ? (ferrariWheelFaces as Record<string, number[]>)[original.name]
-      : undefined;
-    if (ranges) {
-      let range = 0;
-      const [body, moving] = partitionFaces(object.geometry, 2, (_, offset) => {
-        while (range < ranges.length && offset >= ranges[range + 1]) range += 2;
-        return Number(range < ranges.length && offset >= ranges[range]);
-      });
-      if (body && moving) {
-        const part = new T.Mesh(moving, original);
-        part.applyMatrix4(object.matrixWorld);
-        part.position.sub(ferrariWheelPivot);
-        steeringWheel.add(part);
-        object.geometry = body;
-        owned.add(body);
-        owned.add(moving);
-      }
-    }
     for (const map of [original.map, original.normalMap, original.roughnessMap]) {
       if (map && map.anisotropy < 8) {
         map.anisotropy = 8;
@@ -80,23 +65,57 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
     }
     object.castShadow = !original.transparent;
     object.receiveShadow = !original.transparent;
-    if (/^(Glass|Glasses|Engine_glass)$/i.test(original.name)) {
+    if (id==="bmw-e30" && original.name==="Glass") {
       const tinted = exteriorGlass(original);
       owned.add(tinted);
       object.material = tinted;
-      const cabin = original.name === "Glasses" ? original.clone() : original;
-      if (cabin !== original) {
-        cabin.color.set("#c3d0d6");
-        cabin.transparent = true;
-        cabin.opacity = 0.08;
-        cabin.depthWrite = false;
-        owned.add(cabin);
+      glazing.push({mesh:object,cabin:original,tinted});
+    } else if (id==="amg"&&/glass/i.test(original.name)){
+      const pane=original.clone();
+      pane.transparent=true;pane.depthWrite=false;
+      pane.opacity=original.name==="r_glass"?.33:original.name==="d_glass"?.15:.35;
+      if(original.name==="r_glass"){
+        pane.emissive.set("#ff1004");lamps.push({material:pane,rear:true});
       }
-      glazing.push({ mesh: object, cabin, tinted });
+      if(original.name==="d_glass"){
+        pane.emissive.set("#daebff");lamps.push({material:pane,rear:false});
+      }
+      pane.roughness=.095;pane.metalness=.22;
+      object.material=pane;owned.add(pane);
     } else if (/^body$/i.test(original.name)) {
       let finish = finishes.get(original);
       if (!finish) {
         finish = automotivePaint(original);
+        // Recolor neutral paint only. Keep the baked badges, lamps, trim and plate.
+        if(id==="amg"){
+          finish.color.set("#1254b0");finish.map=null;
+          finish.vertexColors=false;
+        }else finish.onBeforeCompile=shader=>{
+          shader.uniforms.bmwLight=bmwLight;
+          shader.vertexShader="varying vec3 localPanel;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nlocalPanel=position;");
+          shader.fragmentShader="uniform vec2 bmwLight; varying vec3 localPanel;\n"+shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+            float hi=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
+            float lo=min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b));
+            float paint=smoothstep(.04,.28,lo)*(1.-smoothstep(.10,.32,hi-lo));
+            if(abs(localPanel.x)<.122 && ((localPanel.z>.92 && localPanel.y<-.016 && localPanel.y>-.079) ||
+              (localPanel.z<-.97 && localPanel.y<-.139 && localPanel.y>-.211)))paint=0.;
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.006,.009,.014)*(.42+hi),paint);
+          `).replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
+            // Illuminate the existing E30 lens pixels, in chassis space.
+            vec3 p=localPanel*2.15961+vec3(.00033,.75033,-.00039);
+            p.x=abs(p.x);
+            float lens=min(length(p.xy-vec2(.425,.61)),length(p.xy-vec2(.60,.607)));
+            if(p.z< -1.935 && lens<.075){
+              totalEmissiveRadiance+=vec3(1.,.93,.79)*bmwLight.x*(.52+.42*smoothstep(.052,.07,lens));
+            }
+            if(p.z>2.01 && p.x>.321 && p.x<.706 && p.y>.588 && p.y<.718){
+              float stripe=step(.004,mod(p.y,.023))*step(.006,mod(p.x-.31,.09));
+              totalEmissiveRadiance+=vec3(1.,.018,.004)*bmwLight.y*(.22+.72*stripe);
+            }
+          `);
+        };
+        finish.roughness=.155;
+        finish.metalness=.55;
         finishes.set(original, finish);
         owned.add(finish);
       }
@@ -107,6 +126,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
       )
     ) {
       const material = original.clone();
+      material.emissiveMap=null;
       const rear = !original.name.startsWith("Front_headlights");
       material.emissive.set(rear ? "#e91916" : "#ddefef");
       object.material = material;
@@ -114,9 +134,12 @@ function prepareCar(scene: T.Group, id: ExteriorCar) {
       lamps.push({ material, rear });
     }
   });
-  if (steeringWheel.children.length) root.add(steeringWheel);
+  if(id==="bmw-e30"){
+    const panel=finishes.values().next().value;
+    if(panel)for(const {tinted} of glazing)tinted.onBeforeCompile=panel.onBeforeCompile;
+  }
   const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
-  return { root, wheels, lamps, glazing, owned, steeringWheel, reflective };
+  return { root, wheels,bmwLight, lamps, glazing, owned, reflective };
 }
 
 export function PlayerVehicle({
@@ -124,11 +147,11 @@ export function PlayerVehicle({
   controls,
   sim,
 }: {
-  id: ExteriorCar;
+  id: ExteriorCar|"amg";
   controls: { current: Controls };
   sim: { current: Drive };
 }) {
-  const { scene } = useGLTF(`./garage/${id}.glb`);
+  const { scene } = usePorscheFile(`./garage/${id}.glb`);
   const car = useMemo(() => prepareCar(scene, id), [scene, id]);
   const contact = useMemo(() => new T.Vector3(), []);
   const up = useMemo(() => new T.Vector3(), []);
@@ -145,15 +168,14 @@ export function PlayerVehicle({
   useFrame(({ gl, scene, clock }) => {
     const drive = sim.current;
     const mode = controls.current.mode;
-    const insideFerrari = id === "ferrari-laferrari" && mode === "cockpit";
     const exterior = outside(mode);
-    car.root.visible = exterior || insideFerrari;
-    if (shade.current) shade.current.visible = exterior;
+    const lights=controls.current.lights;
+    car.bmwLight.value.set(lights?4:0,drive.braking?5:lights?1.45:.085);
+    car.root.visible = exterior;
+    if (shade.current) shade.current.visible = false;
     if (!car.root.visible) return;
     for (const { mesh, cabin, tinted } of car.glazing)
-      mesh.material = insideFerrari ? cabin : tinted;
-    if (insideFerrari)
-      car.steeringWheel.quaternion.setFromAxisAngle(ferrariWheelAxis, drive.renderSteeringWheel);
+      mesh.material = tinted;
     car.root.updateWorldMatrix(true, false);
     up.setFromMatrixColumn(car.root.matrixWorld, 1).normalize();
     for (const { axle, spin, radius, height, front } of car.wheels) {
@@ -187,6 +209,7 @@ export function PlayerVehicle({
         <planeGeometry args={[halfWidth * 2.8, halfLength * 2.38]} />
         <meshBasicMaterial map={shadow} transparent depthWrite={false} />
       </mesh>
+
       <primitive object={car.root} position={[0, -0.72, 0]} dispose={null} />
     </>
   );

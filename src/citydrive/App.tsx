@@ -75,7 +75,7 @@ export function App() {
       seat,
       apple,
       music: false,
-      mode: initial.car === "porsche" && initial.map !== "valley" ? "cockpit" : "chase",
+      mode: initial.car === "porsche" && !["alpine","valley"].includes(initial.map) ? "cockpit" : "chase",
       keys: new Set(),
       reset: 0,
       left: false,
@@ -95,9 +95,9 @@ export function App() {
   const [mode, setMode] = useState<View>(controls.current.mode),
     [quality, setQuality] = useState(initial.quality),
     [pendingQuality, setPendingQuality] = useState(initial.quality);
-  const [porscheExteriorReady, setPorscheExteriorReady] = useState(initial.map === "valley" && initial.car==="porsche");
+  const [porscheExteriorReady, setPorscheExteriorReady] = useState(["alpine","valley"].includes(initial.map) && initial.car==="porsche");
   const exteriorLoaded = useRef(porscheExteriorReady);
-  const [cabinReady,setCabinReady]=useState(initial.map!=="valley" && initial.car==="porsche");
+  const [cabinReady,setCabinReady]=useState(!["alpine","valley"].includes(initial.map) && initial.car==="porsche");
   const cabinLoaded=useRef(cabinReady);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
@@ -112,13 +112,13 @@ export function App() {
     [wipers, setWipers] = useState(false);
   const [downloadMB, setDownloadMB] = useState(0);
   useEffect(() => {
-    if (ready || car !== "porsche") return;
+    if (ready || displayProgress===100) return;
     const timer = window.setInterval(() => {
       setDownloadMB(Math.floor(transfer.bytes / 100000) / 10);
-      if (transfer.total) setDisplayProgress(Math.min(99, 100 * transfer.bytes / transfer.total));
-    }, 150);
+      if (transfer.total) setDisplayProgress(Math.min(99,100 * transfer.bytes / transfer.total));
+    }, 70);
     return () => clearInterval(timer);
-  }, [ready, car]);
+  }, [ready, car, displayProgress===100]);
   useEffect(() => {
     save({ quality, car, temp, map, time, neonColor, weather });
   }, [quality, car, temp, map, time, neonColor, weather]);
@@ -240,8 +240,8 @@ export function App() {
     displayApple(false);
     const token = ++request.current;
     setCameraStatus("");
-    if(c.car==="porsche" && (v==="cockpit"||v==="wide") && !cabinLoaded.current) {
-      setCameraStatus("Loading Porsche cockpit…");
+    if(c.car!=="bmw-e30" && (v==="cockpit"||v==="wide") && !cabinLoaded.current) {
+      setCameraStatus("Loading cockpit…");
       prepareCabin().then(()=>{
         if(request.current!==token)return;
         cabinLoaded.current=true;
@@ -320,7 +320,10 @@ export function App() {
       window.removeEventListener("blur", blur);
     };
   }, []);
-  const onReady = useCallback(() => setReady(true), []);
+  const onReady = useCallback(() => {
+    setDisplayProgress(100);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>setReady(true)));
+  }, []);
   return (
     <main className={outside(mode) ? "game exterior" : "game"}>
       {outside(mode) && <MiniMap controls={controls} />}
@@ -328,10 +331,7 @@ export function App() {
         Engine fire · Press R or tap to reset
       </button>}
       <Canvas
-        shadows={
-          quality === "high" ||
-          (quality === "medium" && weather === "clear")
-        }
+        shadows={false}
         dpr={Math.min(
           devicePixelRatio,
           quality === "high" ? 1.5 : quality === "medium" ? 1 : 0.8,
@@ -462,7 +462,7 @@ export function App() {
           >
             <option value="porsche">Porsche 911</option>
             <option value="bmw-e30">BMW E30</option>
-            <option value="ferrari-laferrari">Ferrari LaFerrari</option>
+            <option value="amg">Mercedes-AMG C 63 Coupé</option>
           </select>
           <div className="seat-adjust">
             <label htmlFor="seat-position">Driver seat <output>{seat ? Math.abs(seat) + " cm " + (seat > 0 ? "forward" : "back") : "Default"}</output></label>
@@ -479,6 +479,7 @@ export function App() {
               controls.current.travel?.(v);
             }}
           >
+            <option value="alpine">Alpine Pass · 32+ km</option>
             <option value="valley">Ember Valley · Mountain loop</option>
             <option value="city">V City</option>
             <option value="highway">Highway</option>
@@ -529,7 +530,7 @@ export function App() {
               </option>
             ))}
           </select>
-          {car === "porsche" && (
+          {car !== "bmw-e30" && (
             <select
               aria-label="Body paint"
               defaultValue="#e8e9e5"
@@ -750,19 +751,19 @@ export function App() {
             APEX <em>RUSH</em>
           </strong>
           <div
-            className={displayProgress ? "loading-progress" : "loading-progress waiting"}
+            className="loading-progress"
             role="progressbar"
             aria-label="Loading game"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={displayProgress ? Math.round(displayProgress) : undefined}
+            aria-valuenow={Math.floor(displayProgress)}
           >
             <span style={{ width: `${displayProgress}%` }} />
           </div>
           <span>
-            {car !== "porsche" ? "Preparing streets…" : displayProgress >= 99
+            {Math.floor(displayProgress)}% · {displayProgress===100?"Ready":displayProgress >= 99
               ? "Preparing vehicle…"
-              : "Loading Porsche 911" + (downloadMB ? " · " + downloadMB + " MB" : "…")}
+              : "Loading " + (car==="porsche"?"Porsche 911":car==="amg"?"Mercedes-AMG C 63":"BMW E30") + (downloadMB ? " · " + downloadMB + " MB" : "…")}
           </span>
           {car === "porsche" && <a href="?light" style={{color:"#aacbe4"}}>Use lighter BMW</a>}
         </div>

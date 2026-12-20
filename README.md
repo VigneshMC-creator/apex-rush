@@ -1,6 +1,6 @@
 # APEX RUSH — Fractured Roads
 
-V11 features the supplied Porsche 911 interior plus the BMW E30 and Ferrari LaFerrari. All three share the driving controls and cockpit view.
+V11 features the supplied Porsche 911 interior plus the BMW E30 and Mercedes-AMG C 63 Coupé. All three share the driving controls and cockpit view.
 
 ## Run and check
 

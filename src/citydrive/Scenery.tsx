@@ -253,7 +253,7 @@ export function Ridge({ dusk }: { dusk: boolean }) {
     </group>
   );
 }
-export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; overcast?: boolean }) {
+export function DrivingSky({ night, sunset, overcast = false }: { night:boolean; sunset: boolean; overcast?: boolean }) {
   const clouds = useMemo(() => {
     const size = 128;
     const random = rng(492);
@@ -271,16 +271,16 @@ export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; over
   useEffect(() => () => clouds.dispose(), [clouds]);
   const uniforms = useMemo(
     () => ({
-      evening: { value: false },
+      night: {value:false}, evening: { value: false },
       overcast: { value: false },
       noiseMap: { value: clouds },
     }),
     [clouds],
   );
   useEffect(() => {
-    uniforms.evening.value = sunset;
+    uniforms.night.value=night; uniforms.evening.value = sunset;
     uniforms.overcast.value = overcast;
-  }, [uniforms, sunset, overcast]);
+  }, [uniforms, night, sunset, overcast]);
   return (
     <mesh renderOrder={-1000} frustumCulled={false}>
       <sphereGeometry args={[1, 40, 24]} />
@@ -295,13 +295,20 @@ export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; over
           }`}
         fragmentShader={`
           varying vec3 direction;
-          uniform bool evening;
+          uniform bool night, evening;
           uniform sampler2D noiseMap;
           uniform bool overcast;
           void main() {
             vec3 d = normalize(direction);
             float y = max(d.y, 0.0);
-            vec3 sun = evening ? normalize(vec3(-.182, .179, -1.)) : normalize(vec3(.34, .31, -.77));
+            if(night){
+              vec2 uv=(d.xy-vec2(.14,.225))/.035;
+              float r=length(uv);
+              float maria=texture2D(noiseMap,.5+uv*.14).r;
+              float moon=(1.-smoothstep(.965,1.,r))*(.6+.85*maria)+.12*exp(-1.8*r);
+              gl_FragColor=vec4(vec3(.82,.88,.99)*moon*.82*step(d.z,0.),1.);return;
+            }
+            vec3 sun = evening ? normalize(vec3(-.182, .179, -1.)) : normalize(vec3(.24, .225, -.9));
             float dist = distance(d, sun);
             vec3 col = evening
               ? mix(vec3(1.38, .45, .17), vec3(.084, .092, .25), smoothstep(.08, .48, y))
@@ -338,8 +345,8 @@ export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; over
               float shafts = smoothstep(.31,.76,gaps) * exp(-dist * 4.8)
                 * smoothstep(.016,.085,dist) * smoothstep(.01,.22,y);
               float glow = 1.4 * exp(-dist * 12.) + .23 * exp(-dist * 3.6);
-              col += vec3(1.,.84,.57) * (glow + shafts * .68) * (1. - cover * .72);
-              col += vec3(5.,4.3,3.1) * (1. - smoothstep(.009,.016,dist));
+              col += vec3(1.,.84,.57) * (glow + shafts * 1.48) * (1. - cover * .72);
+              col += vec3(5.,4.3,3.1) * (1. - smoothstep(.018,.022,dist));
             }
             if (overcast) {
               vec3 low = mix(vec3(.32, .42, .52), vec3(.67, .76, .82), 1. - y);

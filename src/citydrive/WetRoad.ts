@@ -110,6 +110,12 @@ export function roadFinish(
         float nearby = 1. - smoothstep(8., 32., length(vViewPosition));
         diffuseColor.rgb *= .97 + roadWear * .05 + patchTone * .32 + nearby * grit * .46;
         roughnessFactor = clamp(roughnessFactor + patchTone * .18, .55, .98);
+        // World-space seams with variable wear and antialiased edges.
+        float gap = abs(fract((roadXZ.y + roadXZ.x*.31 + patchTone*.61 +
+          (roadNoise(roadXZ*3.8)-.5)*.21 + grit*.047) / 11.)-.5)*11.;
+        float aa = max(.006,fwidth(gap));
+        float crack = (1.-smoothstep(.009,.017+aa,gap))*min(1.,.032/aa);
+        diffuseColor.rgb *= 1.-crack*.83*smoothstep(.21,.54,roadNoise(roadXZ*.27))*nearby;
         float water = 0.;
         float stream = 0.;
         if (roadWetness > .01) {

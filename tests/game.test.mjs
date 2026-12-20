@@ -10,7 +10,7 @@ import {
   cityJunctions,
   isPark,
   slope,
-  exitAt,
+  exitAt,passClear,passX,passY,passLength,passWidth,
   trafficPose,
   green,
   signalPhase,
@@ -77,13 +77,13 @@ test("session preferences are bounded and survive blocked storage", () => {
   assert.equal(settings.quality, "low");
   assert.equal(settings.temp, 21);
   assert.equal(settings.neonColor, "blue");
-  data = '{"car":"amg"}';
+  data = '{"car":"removed-model"}';
   assert.equal(restore(false).car, "porsche");
   data = '{"car":"toyota-fortuner"}';
   assert.equal(restore(false).car, "porsche");
-  assert.deepEqual(cars, ["porsche", "bmw-e30", "ferrari-laferrari"]);
-  data = '{"car":"ferrari-laferrari"}';
-  assert.equal(restore(false).car, "ferrari-laferrari");
+  assert.deepEqual(cars, ["porsche", "bmw-e30", "amg"]);
+  data = '{"car":"amg"}';
+  assert.equal(restore(false).car, "amg");
   settings.temp = 24;
   settings.neonColor = "rgb";
   save(settings);
@@ -208,7 +208,7 @@ test("cockpit steering uses the original five-to-one visual ratio and recenters"
   for (const [car, roadLock] of [
     ["porsche", 0.59],
     ["bmw-e30", 0.55],
-    ["ferrari-laferrari", 0.55],
+    ["amg", 0.55],
   ]) {
     const d = new Drive();
     const hold = (turn) => {
@@ -312,7 +312,7 @@ test("city bridge piers stop a vehicle while the roadway under the span stays op
   lane.x = 1;
   lane.z = corridorBridgeCenter + 2;
   lane.vz = -18;
-  for (let i = 0; i < 25; i++) lane.step(input, "ferrari-laferrari", 1 / 120);
+  for (let i = 0; i < 25; i++) lane.step(input, "amg", 1 / 120);
   assert.ok(lane.z < corridorBridgeCenter);
 });
 
@@ -342,7 +342,7 @@ test("garage exports keep four measured wheel assemblies and preserve the chassi
         ),
       0,
     );
-  for (const car of ["bmw-e30", "ferrari-laferrari"]) {
+  for (const car of ["bmw-e30"]) {
     const assembled = glb(`public/garage/${car}.glb`);
     const source = glb(`public/traffic-variants/${car}.glb`);
     assert.equal(faces(assembled), faces(source));
@@ -376,7 +376,7 @@ test("the handbrake holds at rest, slows a moving car, and releases", () => {
 test("speed is capped at the 250 km/h instrument limit", () => {
   const vehicle = new Drive("highway");
   vehicle.vz = -100;
-  vehicle.step(input, "ferrari-laferrari", 1 / 120);
+  vehicle.step(input, "amg", 1 / 120);
   assert.ok(vehicle.speed <= MAX_SPEED_KMH);
   assert.ok(vehicle.speed > 240);
 });
@@ -465,4 +465,32 @@ test("valley guardrails constrain the car and reset restores the bridge approach
   assert.ok(!d.crashed);
   for(let i=0;i<600;i++)d.step(input,"porsche",1/60);
   assert.ok(d.z<0 && d.speed>100 && !d.crashed);
+});
+
+test("Alpine Pass connects the north city road and Ember Valley with a continuous grade",()=>{
+ assert.equal(exitAt("city",2,-190),"alpine");
+ assert.equal(exitAt("alpine",2,31),"city");
+ assert.equal(exitAt("alpine",passX(-passLength),-passLength),"valley");
+ assert.equal(exitAt("valley",4,-42),"city");
+ let length=0,turns=0,crests=0;
+ for(let z=-passLength;z<0;z++){
+   const dx=passX(z+1)-passX(z),dy=passY(z+1)-passY(z);
+   length+=Math.hypot(dx,dy,1);
+   if(dx*(passX(z)-passX(z-1))<0)turns++;
+   if(dy*(passY(z)-passY(z-1))<0)crests++;
+   assert.ok(Math.abs(dy)<.17);
+   for(const side of [-1,1]){
+     assert.equal(passClear(passX(z)+side*5*passWidth(z),z,1),false);
+     assert.equal(passClear(passX(z)+side*(6*passWidth(z)+4),z,5),false);
+   }
+   assert.equal(roadSurface("alpine",passX(z)+2.4*passWidth(z),z),"asphalt");
+ }
+ assert.ok(length>32000&&turns>100&&crests>50);
+});
+
+test("AMG coupe includes four independently animated wheels and lighting materials",()=>{
+ const b=readFileSync(new URL("../public/garage/amg.glb",import.meta.url));
+ const model=JSON.parse(b.subarray(20,20+b.readUInt32LE(12)));
+ for(let i=0;i<4;i++)assert.ok(model.nodes.some(n=>n.name==="wheel_"+i));
+ for(const name of ["Front_headlights","Rear_headlights","Body"])assert.ok(model.materials.some(m=>m.name===name));
 });

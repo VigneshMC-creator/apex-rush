@@ -1,12 +1,12 @@
 export const cars = [
   "porsche",
   "bmw-e30",
-  "ferrari-laferrari",
+  "amg",
 ] as const;
 export const MAX_SPEED_KMH = 250;
 const maxMetersPerSecond = MAX_SPEED_KMH / 3.6;
 export type Car = (typeof cars)[number];
-export type ExteriorCar = Exclude<Car, "porsche">;
+export type ExteriorCar = "bmw-e30";
 export const vehicleSpecs = {
   porsche: {
     steer: 0.59,
@@ -36,22 +36,41 @@ export const vehicleSpecs = {
     radius: 0.28,
     height: 1.36,
   },
-  "ferrari-laferrari": {
+  "amg": {
     steer: 0.55,
     traction: 12.5,
     acceleration: 10.1,
     lateral: 9.5,
-    wheelbase: 2.65,
+    wheelbase: 2.854,
     halfWidth: 1.0,
     halfLength: 2.35,
-    front: 1.14,
-    rear: -1.38,
-    track: 0.786,
+    front: 1.514,
+    rear: -1.34,
+    track: 0.81,
     radius: 0.33,
-    height: 1.06,
+    height: 1.43,
   },
 } as const;
-export type RoadMap = "city" | "highway" | "country" | "valley";
+export type RoadMap = "city" | "highway" | "country" | "valley" | "alpine";
+export const passLength = 32000;
+export function passX(z:number){
+ return 74*(1-Math.cos(z/145))+16*(1-Math.cos(z/44))+5*(1-Math.cos(z/23))+115*(1-Math.cos(z/378));
+}
+export function passY(z:number){
+ return -z*.016+26*(1-Math.cos(z/405))+5*(1-Math.cos(z/96))+1.2*(1-Math.cos(z/43));
+}
+export function passWidth(z:number){
+ return Math.hypot(1,(passX(z+1)-passX(z-1))*.5);
+}
+// Conservatively test a scenic object's full footprint against both verges.
+// The extra metre covers interpolation between one-metre samples.
+export function passClear(x:number,z:number,r:number){
+  for(let i=Math.floor(z-r);i<=Math.ceil(z+r);i++)
+    if(Math.abs(x-passX(i))<6*passWidth(i)+r+1)return false;
+  return true;
+}
+export function passOffset(x:number,z:number){return x-passX(z)}
+
 
 // Distances run north from the south bend, then around both river crossings.
 const radius = 220, run = 1600, arc = Math.PI * radius;
@@ -81,6 +100,7 @@ export function valleyOffset(x:number,z:number) {
   const dz = Math.abs(z) - 800;
   return (dz > 0 ? Math.hypot(x + radius, dz) : Math.abs(x + radius) - sweep(z)) - radius;
 }
+const loopOffset=valleyOffset;
 export const valleyLoop = Array.from({length: 384}, (_,i)=>valleyPoint(i*circuit/384));
 export const valleyStops = [
   {name:"Ember Bridge",x:0,z:0}, {name:"Summit Bend",x:-220,z:-1020},
@@ -176,7 +196,9 @@ export function exitAt(
   x: number,
   z: number,
 ): RoadMap | undefined {
-  if (map === "valley") return undefined;
+  if(map==="alpine")return z<=-passLength?"valley":z>28?"city":undefined;
+  if(map==="city" && z<cityBounds.north+4 && Math.abs(x)<6)return "alpine";
+  if(map==="valley")return Math.abs(z+42)<6 && x>3.6 && x<6?"city":undefined;
   if (map !== "city") return z < -182 ? "city" : undefined;
   if (Math.abs(z) < 6 && Math.abs(x) > cityBounds.east - 4)
     return x > 0 ? "highway" : "country";
@@ -236,6 +258,7 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
 }
 
 export function roadSurface(map: RoadMap, x: number, z: number) {
+  if(map==="alpine")return Math.abs(passOffset(x,z))<5.5*passWidth(z)?"asphalt":"grass";
   if (map === "valley") return Math.abs(valleyOffset(x,z)) < 5.5 ? "asphalt" : "grass";
   if (map !== "city")
     return Math.abs(x) <= (map === "highway" ? 9 : 4.5) ? "asphalt" : "grass";
@@ -247,6 +270,7 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
 }
 
 export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
+  if(map==="alpine")return passY(z);
   if (map === "valley") return valleyHeight(z);
   if (map !== "city")
     return roadSurface(map, x, z) === "asphalt" ? 0.021 : 0.015;
@@ -497,6 +521,7 @@ export class Drive {
   map: RoadMap = "city";
   constructor(map: RoadMap = "city") {
     this.map = map;
+    if(map==="alpine"){this.previousX=this.x=2.4;this.previousZ=this.z=0;}
     if (map === "valley") {
       this.previousX = this.x = 2.4;
       this.previousZ = this.z = 173;
@@ -614,6 +639,7 @@ export class Drive {
     f += (driveForce - 0.00064 * f * Math.abs(f) - rolling) * dt;
     if (this.map === "city" && Math.abs(f) > 0.2)
       f += 9.81 * slope(this.z) * cos * dt;
+    if(this.map==="alpine" && Math.abs(f)>.2) f+=4.905*(passY(this.z+1)-passY(this.z-1))*cos*dt;
     if (this.map === "valley" && Math.abs(f) > 0.2)
       f += 4.905 * (valleyHeight(this.z+1)-valleyHeight(this.z-1)) * cos * dt;
     const brakeTravel = 4.7 * grip * this.handbrake * dt;
@@ -681,7 +707,9 @@ export class Drive {
           this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
       }
     }
-    if (this.map === "valley") {
+    if (this.map === "valley" || this.map==="alpine") {
+      const valleyOffset=this.map==="alpine"?passOffset:loopOffset;
+      const width=this.map==="alpine"?passWidth(this.z):1;
       const lateral = valleyOffset(this.x,this.z);
       if (Math.abs(lateral)>3.3) {
         const dx = valleyOffset(this.x+.1,this.z)-valleyOffset(this.x-.1,this.z);
@@ -689,7 +717,7 @@ export class Drive {
         const mag = Math.max(.001,Math.hypot(dx,dz));
         const nx=dx/mag*Math.sign(lateral), nz=dz/mag*Math.sign(lateral);
         const extent = spec.halfWidth*Math.abs(c*nx-s*nz) + spec.halfLength*Math.abs(s*nx+c*nz);
-        const overlap = (Math.abs(lateral)-5.94)*.2/mag + extent;
+        const overlap = (Math.abs(lateral)-5.94*width)*.2/mag + extent;
         if (overlap > 0) {
           this.x -= nx*overlap; this.z -= nz*overlap;
           const outward = Math.max(0,this.vx*nx+this.vz*nz);
@@ -793,6 +821,13 @@ export function trafficPose(
   time: number,
   out: { x: number; z: number; yaw: number; vx: number; vz: number },
 ) {
+  if(map==="alpine"){
+    const dir=i%2?1:-1;
+    const z=-((i*5250+450-dir*time*(16+i)+passLength*1000)%passLength);
+    out.x=passX(z)-dir*2.4*passWidth(z); out.z=z;
+    out.vz=dir*(16+i);out.vx=out.vz*(passX(z+1)-passX(z-1))*.5;
+    out.yaw=Math.atan2(out.vx,out.vz);return;
+  }
   if (map === "valley") {
     const direction=i%2===0 ? 1 : -1;
     const speed=direction*(15+i);

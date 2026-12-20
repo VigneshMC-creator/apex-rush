@@ -173,7 +173,7 @@ export function City({
     );
     lamp.current.intensity = 77 * (1 - T.MathUtils.smoothstep(dist, 8, 23));
   });
-  const occlusion = useRoadOcclusion(map === "city");
+  const occlusion = useRoadOcclusion(false);
   const roadMaps = useSurfaceMaps(
     "road",
     map === "city" ? 250 : map === "highway" ? 7.5 : 3.75,
@@ -251,8 +251,8 @@ export function City({
         j * 2,
       );
       const tint =
-        3.15 + 0.24 * Math.sin(z * 0.052) + 0.15 * Math.cos(z * 0.171);
-      wear.set([tint * 0.83, tint, tint * 1.22], j * 3);
+        3.04 + 0.16 * Math.sin(z * 0.052) + 0.15 * Math.cos(z * 0.171);
+      wear.set([tint * 0.872, tint, tint * 1.168], j * 3);
     }
     g.setAttribute("uv1", new T.BufferAttribute(occlusionUV, 2));
     g.setAttribute("color", new T.BufferAttribute(wear, 3));
@@ -275,7 +275,7 @@ export function City({
             aoMap={occlusion}
             aoMapIntensity={0.91}
             normalMap={roadMaps?.normal}
-            normalScale={[0.63, 0.63]}
+            normalScale={[0.52, 0.52]}
             bumpMap={roadMaps ? null : asphalt}
             bumpScale={0.005}
             vertexColors={!!roadMaps}
@@ -293,7 +293,7 @@ export function City({
             <group key={link.name}>
               <mesh geometry={link.asphalt} receiveShadow>
                 <meshStandardMaterial color={roadMaps ? new T.Color(2.8, 2.8, 2.8) : "#a9aaa4"} map={roadMaps?.color ?? asphalt}
-                  normalMap={roadMaps?.normal} normalScale={[0.63, 0.63]} roughness={0.79}
+                  normalMap={roadMaps?.normal} normalScale={[0.52, 0.52]} roughness={0.79}
                   onBeforeCompile={finish}
                 />
               </mesh>
@@ -340,7 +340,7 @@ export function City({
               map={roadMaps?.color ?? asphalt}
               roughness={0.79}
               normalMap={roadMaps?.normal}
-              normalScale={[0.63, 0.63]}
+              normalScale={[0.52, 0.52]}
               bumpMap={roadMaps ? null : asphalt}
               bumpScale={0.005}
               onBeforeCompile={finish}

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import {
   vehicles,
-  elevation, valleyHeight,
+  passY,elevation, valleyHeight,
   porscheBodyOffset,
   frontWheelAngle,
   tireContactHeight,
@@ -37,7 +37,7 @@ export const cameras = [
 export type View = (typeof cameras)[number];
 const roadCameras = ["chase", "front", "side", "orbit", "fpv", "cockpit"] as const;
 export function vehicleCameras(car: Car): readonly View[] {
-  return car === "porsche" ? cameras : roadCameras;
+  return car !== "bmw-e30" ? cameras : roadCameras;
 }
 export function outside(view: View) {
   return view !== "wide" && view !== "cockpit" && view !== "fpv";
@@ -272,9 +272,9 @@ function TrafficBand({
       sim.current.renderTraffic(i, p);
       const d = (camera.position.x - p.x) ** 2 + (camera.position.z - p.z) ** 2;
       if (d > 118 ** 2 || d < 22 ** 2 !== near) continue;
-      o.position.set(p.x, map === "city" ? elevation(p.z) : map === "valley" ? valleyHeight(p.z) : 0, p.z);
+      o.position.set(p.x, map==="alpine"?passY(p.z):map === "city" ? elevation(p.z) : map === "valley" ? valleyHeight(p.z) : 0, p.z);
       o.rotation.set(
-        map === "city" ? -Math.atan(slope(p.z)) : map === "valley" ? -Math.atan((valleyHeight(p.z+1)-valleyHeight(p.z-1))/2) : 0,
+        map==="alpine"?-Math.atan((passY(p.z+1)-passY(p.z-1))/2):map === "city" ? -Math.atan(slope(p.z)) : map === "valley" ? -Math.atan((valleyHeight(p.z+1)-valleyHeight(p.z-1))/2) : 0,
         p.yaw - Math.PI / 2,
         0,
       );
@@ -317,7 +317,7 @@ function TrafficBand({
       }
       count++;
     }
-    shade.current!.count = shadowCount;
+    shade.current!.count = 0;
     shade.current!.instanceMatrix.needsUpdate = true;
     for (const m of batches.current) {
       m.count = count;
@@ -567,7 +567,7 @@ export function Exterior({
     const c = controls.current;
     const active = outside(c.mode) && c.car === "porsche";
     car.body.visible = active;
-    shade.current!.visible = active;
+    shade.current!.visible = false;
     if (!active) return;
     const s = sim.current;
     car.body.updateWorldMatrix(true, false);

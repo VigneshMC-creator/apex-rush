@@ -35,9 +35,9 @@ export function restore(low: boolean): Settings {
     const s = JSON.parse(sessionStorage.getItem(key) ?? "{}");
     for (const [k, values] of Object.entries({
       quality: ["low", "medium", "high"],
-      car: ["porsche", "bmw-e30", "ferrari-laferrari"] satisfies Car[],
+      car: ["porsche", "bmw-e30", "amg"] satisfies Car[],
       weather: Object.keys(weatherOptions),
-      map: ["city", "country", "highway", "valley"],
+      map: ["city", "country", "highway", "valley", "alpine"],
       time: ["day", "evening", "night"],
       neonColor: Object.keys(neonColors),
     })) {

@@ -10,7 +10,6 @@ import { seededRandom } from "./LookoutCorridor";
 
 export const garageSeats = {
   "bmw-e30": { eye: [-0.35, 0.45, 0.29], pitch: -0.13, dialY: 0.23 },
-  "ferrari-laferrari": { eye: [-0.30, 0.14, 0.12], pitch: -0.07, dialY: 0.035 },
 } as const;
 
 function screenRegion(bottom: number, top: number, left = 0, right = 1) {
@@ -86,14 +85,13 @@ export function GarageCockpit({
     drawCockpitDisplay(ctx, c, sim.current);
     screen.needsUpdate = true;
   });
-  const ferrari = id === "ferrari-laferrari";
   const { eye, dialY } = garageSeats[id];
   const x = eye[0];
   const upholstery = "#242222";
   const centerX = 0.12;
-  const centerY = ferrari ? dialY - 0.024 : dialY;
-  const centerZ = ferrari ? -0.57 : -0.449;
-  const screenWidth = ferrari ? 0.36 : 0.45;
+  const centerY = dialY;
+  const centerZ = -0.449;
+  const screenWidth = 0.45;
   const clickScreen = (event: ThreeEvent<MouseEvent>) => {
     if (controls.current.mode !== "cockpit" || event.delta > 5 || !event.uv) return;
     operateCockpitDisplay(
@@ -105,7 +103,7 @@ export function GarageCockpit({
   };
   return (
     <group ref={shell} visible={false}>
-      {!ferrari && (
+      {(
         <>
           <RoundedBox
             args={[1.48, 0.26, 0.49]}
@@ -184,24 +182,14 @@ export function GarageCockpit({
           <pointLight position={[x, dialY + 0.13, -0.13]} intensity={0.48} distance={1.2} />
         </>
       )}
-      {ferrari && <pointLight position={[-0.24, 0.18, 0.02]} intensity={0.5} distance={1.15} />}
       <mesh
         geometry={instruments}
-        position={[x, dialY, ferrari ? -0.50 : -0.449]}
-        scale={ferrari ? [0.25, 0.064, 1] : [0.393, 0.10, 1]}
+        position={[x, dialY, -0.449]}
+        scale={[0.393, 0.10, 1]}
       >
         <meshBasicMaterial map={screen} toneMapped={false} />
       </mesh>
-      {ferrari && (
-        <RoundedBox
-          args={[screenWidth + 0.032, 0.158, 0.04]}
-          radius={0.012}
-          smoothness={2}
-          position={[centerX, centerY, centerZ - 0.022]}
-        >
-          <meshStandardMaterial color="#171a1e" roughness={0.55} />
-        </RoundedBox>
-      )}
+
       <mesh
         name="Garage cockpit navigation display"
         geometry={infotainment}
@@ -211,7 +199,7 @@ export function GarageCockpit({
       >
         <meshBasicMaterial map={screen} toneMapped={false} />
       </mesh>
-      <mesh ref={dash} position={[0, dialY - 0.13, ferrari ? -0.59 : -0.422]}>
+      <mesh ref={dash} position={[0, dialY - 0.13, -0.422]}>
         <boxGeometry args={[1.27, 0.004, 0.006]} />
         <primitive object={neon} attach="material" />
       </mesh>

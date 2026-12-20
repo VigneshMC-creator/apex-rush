@@ -9,7 +9,7 @@ const puffLimit = 108;
 const outlets = {
   porsche: [-.53,.53],
   "bmw-e30": [-.58],
-  "ferrari-laferrari": [-.65,.65],
+  "amg": [-.65,.65],
 } as const;
 const vertexShader = `
   attribute float amount;
@@ -28,8 +28,8 @@ const fragmentShader = `
     vec2 p = gl_PointCoord * 2.0 - 1.0;
     float cloud = length(p) + sin(10.0*p.x + 3.0*p.y) * 0.065
       + sin(12.0*p.y - 2.0*p.x) * 0.07;
-    float alpha = opacity * (1.0 - smoothstep(0.06, 0.95, cloud));
-    gl_FragColor = vec4(0.64, 0.66, 0.68, alpha);
+    float alpha = abs(opacity) * (1.0 - smoothstep(0.06, 0.95, cloud));
+    gl_FragColor = vec4(opacity < 0. ? vec3(.007,.008,.009) : vec3(.64,.66,.68), alpha);
     #include <colorspace_fragment>
   }`;
 
@@ -255,13 +255,13 @@ export function TireEffects({
         const pz = z + rear * cos - offset * sin;
         e.puffPosition.setXYZ(slot,px,groundHeight(s.map,px,pz) + (c.car === "porsche" ? .23 : .29),pz);
         puff.exhaust = true;
-        puff.duration = .95 - .58 * Math.min(1, s.speed / 90);
+        puff.duration = (c.car==="bmw-e30"?1.38:.95) - .58 * Math.min(1, s.speed / 90);
         puff.life = puff.duration;
-        puff.opacity = (.115 + .23 * power) * pulse * (1 - .6 * Math.min(1, s.speed / 130));
+        puff.opacity = (c.car==="bmw-e30"?-2.2:1)*(.115 + .23 * power) * pulse * (1 - .6 * Math.min(1, s.speed / 130));
         puff.vx = flow * sin + s.vx * .54 + (Math.random() - .5) * .31;
         puff.vz = flow * cos + s.vz * .54 + (Math.random() - .5) * .31;
       }
-      e.nextExhaust = now + (c.quality === "low" ? .087 : .046);
+      e.nextExhaust = now + (c.car==="bmw-e30"?.52:1)* (c.quality === "low" ? .087 : .046);
     }
     if (running || e.cloud.visible || slip > 0.22 || spray > 0.1) {
       let visible = false;

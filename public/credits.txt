@@ -53,12 +53,6 @@ The second tree from "Tree low poly lowpoly" by 00amza is included as park-tree-
 https://sketchfab.com/3d-models/tree-low-poly-lowpoly-73201f05280d48dcb10ed4ca362d69f8
 CC BY 4.0. Selected the second tree and resized its texture.
 
-Ferrari LaFerrari by vecarz, adapted from the model credited by vecarz to SC.
-https://sketchfab.com/3d-models/ferrari-laferrari-wwwvecarzcom-979f7085012e4d6399f38de3f9c39012
-https://sketchfab.com/3d-models/ferrari-laferrari-f75b682bb0de4a14b3b6c1f52862ca48
-The modified LaFerrari asset, ferrari-laferrari.glb, is distributed for noncommercial use under CC BY-NC-SA 4.0. Meshes were joined and simplified, textures resized, and wheel and lighting controls added in-game.
-https://creativecommons.org/licenses/by-nc-sa/4.0/
-
 Russian Apartment Building — Night Scene, by uliana. CC BY 4.0.
 https://sketchfab.com/3d-models/russian-apartment-building-night-scene-f7fc406a6fa94b76b709a36914df17ca
 The building and glass were extracted as night-apartment.glb, simplified, resized and fitted to a Tollywood district footprint.
@@ -68,7 +62,13 @@ https://sketchfab.com/3d-models/landscape-forest-mountains-94809d21d7aa4cfe9b658
 Extracted and optimized the terrain mesh as forest-ground.glb.
 https://creativecommons.org/licenses/by/4.0/
 
-The garage exports preserve the original skins and complete wheel assemblies. The Ferrari garage export is distributed under the same CC BY-NC-SA 4.0 terms above. The BMW garage export retains its CC BY 4.0 terms.
 
 Leafy Grass diffuse and tangent-space normals by Charlotte Baglioni, Poly Haven, CC0. Resized and compressed for runtime use.
 https://polyhaven.com/a/leafy_grass
+
+BMW garage export retains CC BY 4.0.
+
+Mercedes C63 Coupe (1) by tdh082, CC BY 4.0
+https://sketchfab.com/3d-models/mercedes-c63-coupe-1-0f8fa48d3d4b4387a81c86240d271b16
+https://creativecommons.org/licenses/by/4.0/
+Sourced via Objaverse. Adapted with closed panels, optimized geometry, wheel rig, metallic blue paint, lights and reflections.
