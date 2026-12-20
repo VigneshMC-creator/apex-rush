@@ -17,7 +17,9 @@ function panel(w:number,h:number){
 function instrument(x:CanvasRenderingContext2D,c:Controls,s:Drive){
   x.fillStyle="#06090c";x.fillRect(0,0,1024,320);
   x.textAlign="center";
-  const rpm=c.engine?Math.min(7300,850+s.speed*([0,153,86,60,44,36,29][Math.abs(s.gear)]||0)):0;
+  const rpm=s.rpm;
+  x.save();
+  if(c.time==="night"){x.shadowColor="#5fcaff";x.shadowBlur=11}
   for(const [cx,max,v,step] of [[163,320,s.speed,40],[861,8,rpm/1000,1]]){
     const y=161,arc=(r:number)=>Math.PI*(.76+1.48*r);
     const dial=x.createRadialGradient(cx,y,20,cx,y,154);
@@ -37,10 +39,15 @@ function instrument(x:CanvasRenderingContext2D,c:Controls,s:Drive){
   x.fillStyle="#e7edf4";x.font="italic bold 33px Arial";x.fillText("AMG",512,53);
   x.font="bold 88px Arial";x.fillText(Math.round(s.speed).toString(),512,159);
   x.font="28px Arial";x.fillText("km/h",512,195);
-  x.fillStyle="#72caff";x.fillRect(376,217,272,3);
+  x.fillStyle="#263645";x.fillRect(398,207,228,12);
+  x.fillStyle=s.fuel<.15?"#ffab2c":"#72dbff";x.fillRect(398,207,228*s.fuel,12);
+  x.font="bold 23px Arial";x.fillText("E",378,221);x.fillText("F",646,221);
+  x.fillStyle=s.braking?"#ff4747":"#a9deff";x.font="bold 25px Arial";
+  x.fillText(s.braking?"BRAKE":"FUEL "+Math.ceil(s.fuel*100)+"%",512,303);
   x.fillStyle="#fff";x.font="bold 36px Arial";x.fillText(!c.engine?"P":s.gear<0?"R":"D"+s.gear,512,268);
   x.fillStyle="#67ff94";if(c.lights)x.fillText("LOW",619,265);
   if(c.signalOn)x.fillText(c.left?"◀":"▶",c.left?378:646,90);
+  x.restore();
 }
 
 export function mercedesCabin(root:T.Group){

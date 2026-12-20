@@ -461,7 +461,7 @@ export function Porsche({
     const signal = !!c.signalOn;
     if (clock.elapsedTime >= car.next || signal !== car.signal) {
       car.signal = signal;
-      car.next = clock.elapsedTime + 0.1;
+      car.next = clock.elapsedTime + 0.05;
       resizeCockpitDisplay(car.ctx, c);
       drawCockpitDisplay(car.ctx, c, s);
       car.screen.needsUpdate = true;

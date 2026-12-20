@@ -78,13 +78,12 @@ export function unlockAudio() {
     void ctx.resume();
   } catch {}
 }
-export function engineAudio(on:boolean,speed:number,gas:number,car:string,gear:number,inside:boolean){
+export function engineAudio(on:boolean,speed:number,gas:number,car:string,gear:number,inside:boolean,rpm:number){
   if(!ctx||!engine||!filter||!volume||!rumble||!pulse||!breath)return;
   const t=ctx.currentTime;
   const porsche=car==="porsche";
   const level=on && car!=="amg" ? Math.max(0,Math.min(1,(t-startTime-.95)/.72)):0;
   const load=Number(gas*(gear<0?-1:1)>0);
-  const rpm=Math.min(7400,Math.max(850,speed*3.6*([0,175,94,66,50,40,32][Math.abs(gear)]??175))+load*390);
   // Three firing events per revolution, plus a quieter bank pulse and air noise.
   const hz=rpm/20;
   const shift=gear>lastGear && load;

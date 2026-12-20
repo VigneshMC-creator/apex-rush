@@ -582,3 +582,22 @@ test("Alpine grades include sustained climbs and descents with opposing gravity"
     assert.ok(coast(0)<coast(Math.PI));
   }
 });
+
+test("instruments follow ignition, load, braking and individual fuel tanks",()=>{
+  const d=new Drive("dunes");
+  const advance=(gas,powered=true,car="amg")=>{
+    for(let i=0;i<60;i++)d.step({...input,gas,powered},car,1/120);
+  };
+  advance(0,false);
+  assert.equal(d.rpm,0);assert.equal(d.fuel,1);
+  advance(0);assert.ok(d.rpm>820 && d.rpm<851);
+  advance(1);advance(1);
+  const rpm=d.rpm;
+  assert.ok(rpm>1300);
+  advance(-1);assert.ok(d.braking && d.rpm<rpm);
+  const left=d.fuel;
+  assert.ok(left<1);
+  d.reset("country");advance(0,false,"porsche");assert.equal(d.fuel,1);
+  advance(0,false);assert.equal(d.fuel,left);assert.equal(d.rpm,0);
+  d.refuel("amg");assert.equal(d.fuel,1);
+});

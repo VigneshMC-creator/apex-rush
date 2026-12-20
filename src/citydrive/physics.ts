@@ -137,6 +137,7 @@ export function valleyRoute(start:{x:number;z:number},end:{x:number;z:number}) {
   return path;
 }
 export type Input = {
+  powered?: boolean;
   gas: number;
   turn: number;
   drift: boolean;
@@ -527,6 +528,20 @@ export class Drive {
   previousWheelDistance = 0;
   wheelDistance = 0;
   braking = false;
+  rpm = 0;
+  fuel = 1;
+  private tanks:Record<Car,number>={"bmw-e30":1,porsche:1,amg:1};
+  refuel(car:Car){ this.fuel=this.tanks[car]=1; }
+  private instruments(input:Input,car:Car,dt:number){
+    const on=input.powered!==false && !this.crashed && this.tanks[car]>0;
+    const load=Number(!this.braking && input.gas*(this.gear<0?-1:1)>0);
+    const ratio=[0,175,94,66,50,40,32][Math.abs(this.gear)]??175;
+    const target=on?Math.min(7400,Math.max(850,this.speed*ratio)+load*390):0;
+    this.rpm=on?this.rpm+(target-this.rpm)*(1-Math.exp(-dt*12)):0;
+    // Approximate a 55 L tank from idle flow, engine speed and load.
+    const flow=on?.85+this.rpm*.0005+load*this.rpm*.005*(input.boost?1.45:1):0;
+    this.fuel=this.tanks[car]=Math.max(0,this.tanks[car]-flow*dt/(3600*55));
+  }
   wetness = 0;
   scenery = indexScenery([]);
   tireSlip = 0;
@@ -550,7 +565,7 @@ export class Drive {
     }
   }
   reset(map = this.map) {
-    Object.assign(this, new Drive(map), { scenery: this.scenery, wetness: this.wetness });
+    Object.assign(this, new Drive(map), { scenery: this.scenery, wetness: this.wetness, tanks:this.tanks,fuel:this.fuel });
   }
   step(input: Input, car: Car, delta: number) {
     this.acc += Math.min(delta, 0.05);
@@ -565,7 +580,8 @@ export class Drive {
       this.trafficTime += 1 / 120;
       this.advanceTraffic(1 / 120, vehicleSpecs[car]);
       if(this.crashed)this.slide(car,1/120);
-      else this.tick(input, car, 1 / 120);
+      else this.tick(input.powered===false||this.tanks[car]<=0?{...input,gas:0}:input, car, 1 / 120);
+      this.instruments(input,car,1/120);
       this.acc -= 1 / 120;
     }
   }

@@ -56,6 +56,8 @@ export type Controls = {
   here?: { x: number; z: number };
   keys: Set<string>;
   reset: number;
+  onEmpty?:()=>void;
+  refuel?:boolean;
   onCrash?: (state: boolean) => void;
   crashed?: boolean;
   left: boolean;
@@ -209,8 +211,10 @@ function DriveSceneImpl({
       turn =
         Number(k.has("KeyA") || k.has("ArrowLeft")) -
         Number(k.has("KeyD") || k.has("ArrowRight"));
+    if(c.refuel){s.refuel(c.car);c.refuel=false;}
     s.step(
       {
+        powered:c.engine,
         gas: c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
         turn,
         drift: k.has("Space"),
@@ -219,6 +223,7 @@ function DriveSceneImpl({
       c.car,
       dt,
     );
+    if(c.engine && !s.fuel)c.onEmpty?.();
     if (!!c.crashed !== s.crashed) {
       c.crashed = s.crashed;
       c.onCrash?.(s.crashed);
@@ -407,7 +412,7 @@ function DriveSceneImpl({
     timer.current += dt;
     if (timer.current >= 0.1) {
       timer.current = 0;
-      engineAudio(c.engine, s.speed / 3.6, gas, c.car, s.gear, !outside(c.mode));
+      engineAudio(c.engine, s.speed / 3.6, gas, c.car, s.gear, !outside(c.mode),s.rpm);
       const currentSpeed = String(Math.round(s.speed));
       hud.current?.setAttribute("aria-valuenow", currentSpeed);
       if (hudSpeed.current) hudSpeed.current.textContent = currentSpeed;

@@ -16,6 +16,7 @@ export function drawCockpitDisplay(x: CanvasRenderingContext2D, c: Controls, s: 
   x.fillStyle = "#080d14";
   x.fillRect(0, 336, 1024, 176);
   x.save();
+  if(c.time==="night"){x.shadowBlur=7;x.shadowColor="#52caff"}
   const centerX = 285,
     centerY = 425,
     dialRadius = 75;
@@ -61,12 +62,16 @@ export function drawCockpitDisplay(x: CanvasRenderingContext2D, c: Controls, s: 
   x.fillText(String(Math.round(s.speed)), centerX, 462);
   x.font = "bold 14px Arial";
   x.fillText("KM/H", centerX, 485);
-  x.font = "bold 65px Arial";
+  x.font="bold 26px Arial";x.fillStyle="#c0efff";
+  x.fillText(Math.round(s.rpm)+" RPM",530,414);
+  x.fillStyle="#304354";x.fillRect(449,441,162,10);
+  x.fillStyle=s.rpm>6400?"#ff5145":"#50dfff";x.fillRect(449,441,162*s.rpm/7500,10);
+  x.fillStyle="#fff";x.font = "bold 65px Arial";
   x.fillText(c.engine ? (s.gear < 0 ? "R" : "D" + s.gear) : "P", 739, 428);
   x.font = "26px Arial";
   x.fillStyle = "#9eb7cc";
   x.fillText(
-    c.keys.has("Space") ? "HANDBRAKE" : c.lights ? "LIGHTS" : "GEAR",
+    c.keys.has("Space") ? "HANDBRAKE" : s.braking?"BRAKE":c.lights ? "LIGHTS" : "GEAR",
     739,
     480,
   );
@@ -80,6 +85,13 @@ export function drawCockpitDisplay(x: CanvasRenderingContext2D, c: Controls, s: 
   x.fillStyle = "white";
   x.font = "bold 76px Arial";
   x.fillText(Math.round(s.speed) + " km/h", 530, 107);
+  x.save();
+  if(c.time==="night"){x.shadowBlur=9;x.shadowColor="#54caff"}
+  x.fillStyle="#263947";x.fillRect(850,92,147,13);
+  x.fillStyle=s.fuel<.15?"#ffad36":"#7ae2ff";
+  x.fillRect(850,92,147*s.fuel,13);
+  x.font="bold 27px Arial";x.fillText("FUEL "+Math.ceil(s.fuel*100)+"%",850,75);
+  x.restore();
   const track = c.apple.track;
   x.font = track ? "34px Arial" : "44px Arial";
   x.fillStyle = "#73dcff";

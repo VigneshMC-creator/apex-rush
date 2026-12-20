@@ -161,6 +161,7 @@ export function App() {
         requestAnimationFrame(() => panel.scrollIntoView({ block: "nearest" }));
       }
     };
+    c.onEmpty=()=>{c.engine=false;setRunning(false);setCameraStatus("Empty tank · Refuel in settings")};
     c.onCrash = state => {
       setCrashed(state);
       if (state) {
@@ -549,6 +550,7 @@ export function App() {
             </select>
           )}
           <button onClick={() => controls.current.reset++}>Reset (R)</button>
+          <button onClick={()=>{controls.current.refuel=true;setCameraStatus("")}}>Refuel</button>
           <select
             aria-label="Weather"
             value={weather}
