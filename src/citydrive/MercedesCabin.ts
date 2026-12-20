@@ -126,6 +126,27 @@ export function mercedesCabin(root:T.Group){
       o.material=mat;owned.add(mat);
     }
   });
+  // The badge and spoke surrounds share chrome. Mask the original star and
+  // ring in wheel space so illumination follows steering and seat movement.
+  const badgeLight={value:0};
+  root.updateMatrixWorld(true);
+  wheel.traverse(o=>{
+    if(!(o instanceof T.Mesh)||o.material.name!=="Chrome.001")return;
+    const geometry=o.geometry.clone(),pos=geometry.attributes.position;
+    const mask=new T.Float32BufferAttribute(new Float32Array(pos.count),1);
+    const v=new T.Vector3();
+    for(let i=0;i<pos.count;i++){
+      v.fromBufferAttribute(pos,i).applyMatrix4(o.matrixWorld);
+      if(Math.hypot(v.x+.349,v.y-.855)<.042 && v.z>-.391)mask.setX(i,1);
+    }
+    geometry.setAttribute("badge",mask);o.geometry=geometry;owned.add(geometry);
+    const mat=o.material as T.MeshStandardMaterial;
+    mat.onBeforeCompile=shader=>{
+      shader.uniforms.badgeLight=badgeLight;
+      shader.vertexShader="attribute float badge; varying float starMask;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nstarMask=badge;");
+      shader.fragmentShader="uniform float badgeLight; varying float starMask;\n"+shader.fragmentShader.replace("#include <emissivemap_fragment>","#include <emissivemap_fragment>\ntotalEmissiveRadiance+=vec3(.48,.84,1.25)*starMask*badgeLight;");
+    };
+  });
   let next=-1,signal=false;
   return {
     click(obj:T.Object3D,uv:T.Vector2,c:Controls,s:Drive){
@@ -133,6 +154,7 @@ export function mercedesCabin(root:T.Group){
     },
     update(c:Controls,s:Drive,t:number,gl:T.WebGLRenderer,scene:T.Scene,inside:boolean){
       pivot.quaternion.setFromAxisAngle(axis,s.renderSteeringWheel);
+      badgeLight.value=c.time==="night"?1:0;
       fill.intensity=inside?(c.interior?.65:c.time==="night"?.085:.16):0;
       setCabinNeon(strip.color,c.neonColor,t);dash.visible=c.dashNeon;doors.visible=c.doorNeon;
       if(t>next||signal!==!!c.signalOn){
