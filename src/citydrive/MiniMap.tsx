@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Controls } from "./DriveScene";
 import type { Drive } from "./physics";
-import { passX,valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
+import { duneX,passX,valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
 import { route } from "./Navigation";
 
 export function MiniMap({ controls }: {controls:{current:Controls}}) {
@@ -21,7 +21,7 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
       ctx.translate(-x,-z);
       ctx.lineCap="round";
       ctx.beginPath();
-      if(map==="alpine"){for(let i=z-140;i<z+140;i+=2)ctx.lineTo(passX(i),i)} else if (map === "valley") {
+      if(map==="alpine"||map==="dunes"){for(let i=z-140;i<z+140;i+=2)ctx.lineTo((map==="dunes"?duneX:passX)(i),i)} else if (map === "valley") {
         ctx.fillStyle="#296679";ctx.fillRect(-1300,-100,2400,200);
         for(const p of valleyLoop) ctx.lineTo(p.x,p.z);
         ctx.closePath();

@@ -51,13 +51,27 @@ export const vehicleSpecs = {
     height: 1.43,
   },
 } as const;
-export type RoadMap = "city" | "highway" | "country" | "valley" | "alpine";
+export type RoadMap = "city" | "highway" | "country" | "valley" | "alpine" | "dunes";
+export const duneX=(z:number)=>115*(1-Math.cos(z/340))+19*(1-Math.cos(z/95));
+export const duneY=(z:number)=>9*(Math.cos(z/210)-1)+2*(1-Math.cos(z/71));
+export const duneWidth=(z:number)=>Math.hypot(1,(duneX(z+1)-duneX(z-1))*.5);
+const duneOffset=(x:number,z:number)=>x-duneX(z);
 export const passLength = 32000;
 export function passX(z:number){
  return 74*(1-Math.cos(z/145))+16*(1-Math.cos(z/44))+5*(1-Math.cos(z/23))+115*(1-Math.cos(z/378));
 }
+// Integrate the grade once per metre. Long ridges alternate with shorter
+// climbs and dips. Smooth saturation keeps every crest below a 17% grade.
+const ridge=new Float64Array(passLength+1025);
+for(let i=1;i<ridge.length;i++){
+  const d=i-.5;
+  const grade=.166*Math.tanh(.42+1.55*Math.cos(d/274)+1.25*Math.sin(d/114)+.94*Math.sin(d/49));
+  ridge[i]=ridge[i-1]+grade;
+}
 export function passY(z:number){
- return -z*.016+26*(1-Math.cos(z/405))+5*(1-Math.cos(z/96))+1.2*(1-Math.cos(z/43));
+  if(z>=0)return -z*ridge[1];
+  const d=Math.min(-z,ridge.length-2),i=Math.floor(d);
+  return ridge[i]+(ridge[i+1]-ridge[i])*(d-i);
 }
 export function passWidth(z:number){
  return Math.hypot(1,(passX(z+1)-passX(z-1))*.5);
@@ -196,6 +210,8 @@ export function exitAt(
   x: number,
   z: number,
 ): RoadMap | undefined {
+  if(map==="city" && z>cityBounds.south-4 && Math.abs(x)<6)return "dunes";
+  if(map==="dunes")return z<=-12000?"highway":z>28?"city":undefined;
   if(map==="alpine")return z<=-passLength?"valley":z>28?"city":undefined;
   if(map==="city" && z<cityBounds.north+4 && Math.abs(x)<6)return "alpine";
   if(map==="valley")return Math.abs(z+42)<6 && x>3.6 && x<6?"city":undefined;
@@ -258,6 +274,7 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
 }
 
 export function roadSurface(map: RoadMap, x: number, z: number) {
+  if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)?"asphalt":"grass";
   if(map==="alpine")return Math.abs(passOffset(x,z))<5.5*passWidth(z)?"asphalt":"grass";
   if (map === "valley") return Math.abs(valleyOffset(x,z)) < 5.5 ? "asphalt" : "grass";
   if (map !== "city")
@@ -270,6 +287,7 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
 }
 
 export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
+  if(map==="dunes")return duneY(z);
   if(map==="alpine")return passY(z);
   if (map === "valley") return valleyHeight(z);
   if (map !== "city")
@@ -521,7 +539,7 @@ export class Drive {
   map: RoadMap = "city";
   constructor(map: RoadMap = "city") {
     this.map = map;
-    if(map==="alpine"){this.previousX=this.x=2.4;this.previousZ=this.z=0;}
+    if(map==="alpine"||map==="dunes"){this.previousX=this.x=2.4;this.previousZ=this.z=0;}
     if (map === "valley") {
       this.previousX = this.x = 2.4;
       this.previousZ = this.z = 173;
@@ -652,9 +670,9 @@ export class Drive {
           this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
       }
     }
-    if (this.map === "valley" || this.map==="alpine") {
-      const valleyOffset=this.map==="alpine"?passOffset:loopOffset;
-      const width=this.map==="alpine"?passWidth(this.z):1;
+    if (this.map === "valley" || this.map==="alpine" || this.map==="dunes") {
+      const valleyOffset=this.map==="dunes"?duneOffset:this.map==="alpine"?passOffset:loopOffset;
+      const width=this.map==="dunes"?duneWidth(this.z):this.map==="alpine"?passWidth(this.z):1;
       const lateral = valleyOffset(this.x,this.z);
       if (Math.abs(lateral)>3.3) {
         const dx = valleyOffset(this.x+.1,this.z)-valleyOffset(this.x-.1,this.z);
@@ -774,17 +792,20 @@ export class Drive {
     const pace = Math.min(1, speed / 24);
     const reversing = target * this.steer < 0;
     const centering = Math.abs(target) < Math.abs(this.steer);
-    const response = reversing ? 16 : centering ? 12 + pace * 5 : 10 - pace * 2;
+    const response = reversing ? 15 + pace * 3 : centering ? 11 + pace * 5 : 10 - pace * 2;
     // Limit the first few ticks of a key press for small lane corrections.
     const step = (target - this.steer) * (1 - Math.exp(-response * dt));
-    const maxStep = lock * (reversing ? 10 : 5.6 - pace * 2) * dt;
+    const maxStep = lock * (reversing ? 10 : 5.6 - pace * 1.9) * dt;
     this.steer += centering && !reversing ? step : Math.max(-maxStep, Math.min(maxStep, step));
     const braking = k.gas * f < -0.5;
     this.handbrake +=
       (Number(k.drift) - this.handbrake) *
       (1 - Math.exp(-(k.drift ? 12 : 5) * dt));
     this.braking = braking || this.handbrake > 0.15;
-    const traction = spec.traction * grip;
+    // Project grade onto the heading, including reversing and cross-slope turns.
+    const grade=this.map==="alpine"?(passY(this.z-1)-passY(this.z+1))*.5*cos:0;
+    const normal=1/Math.hypot(1,grade);
+    const traction = spec.traction * grip * normal;
     const engine =
       spec.acceleration *
       (k.boost ? 1.45 : 1) *
@@ -795,7 +816,12 @@ export class Drive {
     f += (driveForce - 0.00064 * f * Math.abs(f) - rolling) * dt;
     if (this.map === "city" && Math.abs(f) > 0.2)
       f += 9.81 * slope(this.z) * cos * dt;
-    if(this.map==="alpine" && Math.abs(f)>.2) f+=4.905*(passY(this.z+1)-passY(this.z-1))*cos*dt;
+    if(this.map==="dunes")f+=4.905*(duneY(this.z+1)-duneY(this.z-1))*cos*dt;
+    if(grade && (Math.abs(f)>.2 || k.gas!==0)){
+      const before=f;
+      f-=9.81*grade*normal*dt;
+      if(!k.gas && before*f<0)f=0;
+    }
     if (this.map === "valley" && Math.abs(f) > 0.2)
       f += 4.905 * (valleyHeight(this.z+1)-valleyHeight(this.z-1)) * cos * dt;
     const brakeTravel = 4.7 * grip * this.handbrake * dt;
@@ -864,11 +890,12 @@ export function trafficPose(
   time: number,
   out: { x: number; z: number; yaw: number; vx: number; vz: number },
 ) {
-  if(map==="alpine"){
+  if(map==="alpine"||map==="dunes"){
+    const [roadX,width,length]=map==="dunes"?[duneX,duneWidth,12000] as const:[passX,passWidth,passLength] as const;
     const dir=i%2?1:-1;
-    const z=-((i*5250+450-dir*time*(16+i)+passLength*1000)%passLength);
-    out.x=passX(z)-dir*2.4*passWidth(z); out.z=z;
-    out.vz=dir*(16+i);out.vx=out.vz*(passX(z+1)-passX(z-1))*.5;
+    const z=-((i*5250+450-dir*time*(16+i)+length*1000)%length);
+    out.x=roadX(z)-dir*2.4*width(z); out.z=z;
+    out.vz=dir*(16+i);out.vx=out.vz*(roadX(z+1)-roadX(z-1))*.5;
     out.yaw=Math.atan2(out.vx,out.vz);return;
   }
   if (map === "valley") {

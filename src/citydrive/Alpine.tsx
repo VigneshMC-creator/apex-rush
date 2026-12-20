@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
-import {passClear,passX,passY,passWidth,passLength,cityBounds,elevation,valleyHeight,valleyPoint,circuit,vehicleSpecs,type Drive,type RoadMap} from "./physics";
+import {duneX,duneY,duneWidth,passClear,passX,passY,passWidth,passLength,cityBounds,elevation,valleyHeight,valleyPoint,circuit,vehicleSpecs,type Drive,type RoadMap} from "./physics";
 import {seededRandom} from "./LookoutCorridor";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {roadVehicle,createRoadReflection,roadFinish} from "./WetRoad";
@@ -12,15 +12,22 @@ import type {Controls} from "./DriveScene";
 type Props={sim:{current:Drive},controls:{current:Controls}};
 const {sin,cos,abs}=Math;
 const span=192;
-const bank=(z:number,d:number)=>passY(z)-.08+Math.max(0,abs(d)-7)*(.42+.24*sin(z/53+d/66)+.18*cos(z/16+d/92))+
+const alpineBank=(z:number,d:number)=>passY(z)-.08+Math.max(0,abs(d)-7)*(.42+.24*sin(z/53+d/66)+.18*cos(z/16+d/92))+
  Math.max(0,abs(d)-43)*(.32+.26*sin(z/122+d/18));
 function segment(start:number,m:ReturnType<typeof materials>){
+ const {desert}=m;
+ const roadX=desert?duneX:passX, roadY=desert?duneY:passY,width=desert?duneWidth:passWidth;
+ const bank=desert?(z:number,d:number)=>{
+   const r=Math.max(0,abs(d)-7);
+   return duneY(z)-.07+r*(.105+.076*sin(d/19+z/55)+.055*cos(d/27-z/38))+
+     Math.max(0,r-115)*(.25+.11*sin(d/25+z/43)+.08*cos(z/12));
+ }:alpineBank;
  const group=new T.Group(), random=seededRandom(start+78125);
  const parts:T.BufferGeometry[]=[];
  const matrices=new Map<T.Material,T.Matrix4[]>(),colors=new Map<T.Material,T.Color[]>();
  const o=new T.Object3D();
  function add(mat:T.Material,x:number,y:number,z:number,w:number,h:number,l:number,color:string,angle=0,tilt=0){
-   if(mat===m.rock&&!passClear(x,z,Math.max(w,h,l)))return;
+   if(!desert&&mat===m.rock&&!passClear(x,z,Math.max(w,h,l)))return;
    if(mat===m.water&&!passClear(x,z,1))return;
    o.position.set(x,y,z);o.rotation.set(tilt,angle,0,"YXZ");o.scale.set(w,h,l);o.updateMatrix();
    if(!matrices.has(mat)){matrices.set(mat,[]);colors.set(mat,[])}
@@ -32,8 +39,8 @@ function segment(start:number,m:ReturnType<typeof materials>){
      const z=start+i;
      offsets.forEach((d,k)=>{
        const a=pos.length/3,b=a-offsets.length;
-       const x=passX(z)+d*passWidth(z);
-       pos.push(x,land?bank(z,d):passY(z)+base,z);
+       const x=roadX(z)+d*width(z);
+       pos.push(x,land?bank(z,d):roadY(z)+base,z);
        uv.push((land?x:d)/3,z/3);
        if(k&&i)idx.push(b-1,a-1,a,b-1,a,b);
      })
@@ -46,35 +53,52 @@ function segment(start:number,m:ReturnType<typeof materials>){
  for(const side of [-1,1]){
    strip([side*5.15-.075,side*5.15+.075],m.paint,.016);
    strip([6,7,9,12,17,24,34,48,70,95,130,190,260,360,520].map(d=>side*d).sort((a,b)=>a-b),m.grass,0,true);
+   if(desert){
+     strip([side*.13-.055,side*.13+.055],m.yellow,.018);
+     for(let i=0;i<span;i+=12){
+       const z=start+i,x=duneX(z)+side*6.1*duneWidth(z),y=duneY(z);
+       add(m.solid,x,y+.38,z,.09,.84,.12,"#e7e0cb");
+       add(m.solid,x,y+.68,z,.1,.14,.13,"#c56220");
+     }
+     for(let i=0;i<220;i++){
+       const z=start+random()*span,d=side*(7+random()**2*108),x=duneX(z)+d*duneWidth(z),y=bank(z,d);
+       const r=Math.min((abs(d)-6)*.23,.09+random()**4*abs(d)*.1);
+       add(m.rock,x,y-r*.22,z,r,r*.86,r*.8,i%2?"#aa6541":"#884832",random()*4);
+       if(i%3===0&&abs(d)<34)for(let j=0;j<13;j++)
+         add(m.blade,x,y+.18,z,.065,.5+random()*.6,.064,j%2?"#868040":"#b29a59",j*2.4,j*.095);
+     }
+     continue;
+   }
    for(let i=0;i<span;i+=4){
-     const z=start+i,q=z+4,x=passX(z)+side*6*passWidth(z),dx=passX(q)+side*6*passWidth(q)-x;
-     const y=passY(z),dy=passY(q)-y;
+     const z=start+i,q=z+4,x=roadX(z)+side*6*width(z),dx=roadX(q)+side*6*width(q)-x;
+     const y=roadY(z),dy=roadY(q)-y;
      add(m.solid,x,y+.38,z,.115,.85,.14,"#474f55");
      add(m.solid,x+dx/2,y+dy/2+.65,z+2,.13,.26,Math.hypot(4,dx,dy)+.04,"#939ca0",Math.atan2(dx,4),-Math.atan2(dy,Math.hypot(dx,4)));
      if(side===1&&i%12===0){
-       const delta=passX(q)-passX(z);
-       add(m.solid,passX(z)+delta/2,y+dy/2+.018,z+2,.145,.012,Math.hypot(4,delta,dy),"#eee8d5",Math.atan2(delta,4),-Math.atan2(dy,Math.hypot(4,delta)));
+       const delta=roadX(q)-roadX(z);
+       add(m.solid,roadX(z)+delta/2,y+dy/2+.018,z+2,.145,.012,Math.hypot(4,delta,dy),"#eee8d5",Math.atan2(delta,4),-Math.atan2(dy,Math.hypot(4,delta)));
      }
    }
    for(let i=0;i<210;i++){
-     const z=start+random()*span,d=side*(11+random()**1.55*102),x=passX(z)+d*passWidth(z),y=bank(z,d);
-     const h=6+random()*16;
-     if(i%4===0){
+     const z=start+random()*span,d=side*(11+random()**1.55*102),x=roadX(z)+d*width(z),y=bank(z,d);
+     const high=Math.min(1,Math.max(0,(roadY(z)-160)/490));
+     const h=(6+random()*16)*(1-high*.36);
+     if(i%4===0 || (high>.58 && i%3===0)){
        const radius=Math.min((abs(d)-7)*.47,h*.28);
-       add(m.rock,x,y-1,z,radius,radius*1.36,radius,"#777570",random()*4,random()*.6);continue;
+       add(m.rock,x,y-1,z,radius,radius*1.36,radius,high>.58?"#918e86":"#777570",random()*4,random()*.6);continue;
      }
      if(!passClear(x,z,h*.25))continue;
      add(m.bark,x,y+h*.12,z,.016*h,h*1.08,.016*h,"#a38b76");
-     const tint=["#629058","#809a58","#9fa960","#4e825d"][(i>>2)%4];
+     const tint=high>.58?["#365746","#466856","#537865","#406055"][(i>>2)%4]:["#629058","#809a58","#9fa960","#4e825d"][(i>>2)%4];
      add(m.leaf,x,y+h*.56,z,h*.48,h*.94,h*.48,tint,random()*6);
    }
    for(let i=0;i<1050;i++){
      const z=start+random()*span,d=side*(6.52+random()*3),h=.14+random()*.36;
-     add(m.blade,passX(z)+d*passWidth(z),bank(z,d)+h*.32,z,.023,h,.029,i%2?"#879343":"#495f26",random()*5,random()-.5);
+     add(m.blade,roadX(z)+d*width(z),bank(z,d)+h*.32,z,.023,h,.029,i%2?"#879343":"#495f26",random()*5,random()-.5);
    }
  }
- if(start%1536===-192){
-   const z=start+108,x=passX(z)-passWidth(z)*19,y=passY(z);
+ if(!desert&&start%1536===-192){
+   const z=start+108,x=roadX(z)-width(z)*19,y=roadY(z);
    for(let i=0;i<22;i++)add(m.rock,x-7-random()*8,y+6,z+(random()-.5)*25,8,13+random()*12,7,"#63665d",random()*3);
    for(let i=0;i<12;i++)add(m.water,x+random()*2,y+12,z+(random()-.5)*9,.8,24,1.55,"#bfdde5",random());
    for(let i=0;i<42;i++)add(m.rock,x+random()*3,y+6+random()*2,z+(random()-.5)*10,1,1.3,1.1,"#d0e8ea",random()*3);
@@ -120,21 +144,21 @@ function pineTexture(){
  }
  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;return tex;
 }
-function materials(){
+function materials(desert:boolean){
  const t={value:0},wet={value:0},rear=roadVehicle(),mirror=createRoadReflection();
  const asphalt=new T.MeshStandardMaterial({color:0x474c50,roughness:.78});
  asphalt.onBeforeCompile=roadFinish(t,wet,mirror,rear);
- const water=new T.ShaderMaterial({uniforms:{t},vertexShader:`
+ const water=new T.ShaderMaterial({uniforms:{t,light:{value:1}},vertexShader:`
  varying vec3 p;
  void main(){vec4 v=instanceMatrix*vec4(position,1.);p=v.xyz;gl_Position=projectionMatrix*modelViewMatrix*v;}`,
- fragmentShader:`varying vec3 p;uniform float t;
+ fragmentShader:`varying vec3 p;uniform float t,light;
  void main(){float r=sin(p.z*29.+p.x*17.+sin(p.y*.8+t*7.));float f=sin(p.y*2.+t*18.+r*4.);
- gl_FragColor=vec4(mix(vec3(.24,.51,.62),vec3(.94,1.,1.),.46+.25*r+.22*f),1.);
+ gl_FragColor=vec4(light*mix(vec3(.24,.51,.62),vec3(.94,1.,1.),.46+.25*r+.22*f),1.);
  #include <colorspace_fragment>
  }`});
  const barkMap=barkTexture(),leafMap=pineTexture();
- return {t,wet,rear,mirror,asphalt,water,barkMap,leafMap,
-   paint:new T.MeshStandardMaterial({color:0xf2ede2}),grass:new T.MeshStandardMaterial({color:0x71814c}),
+ return {desert,yellow:new T.MeshStandardMaterial({color:0xffba24}),t,wet,rear,mirror,asphalt,water,barkMap,leafMap,
+   paint:new T.MeshStandardMaterial({color:0xf2ede2}),grass:new T.MeshStandardMaterial({color:desert?0xe7ad72:0x71814c}),
    bark:new T.MeshLambertMaterial({map:barkMap}),leaf:new T.MeshLambertMaterial({map:leafMap,alphaTest:.42,side:T.DoubleSide}),
    blade:new T.MeshLambertMaterial(),solid:new T.MeshStandardMaterial(),rock:new T.MeshLambertMaterial({flatShading:true}),
    box:new T.BoxGeometry(),trunk:new T.CylinderGeometry(.7,1,1,6),stone:new T.DodecahedronGeometry(1),cone:pineBranches(),tuft:new T.ConeGeometry(1,1,4)};
@@ -165,22 +189,23 @@ function SunShafts({controls}:Pick<Props,"controls">){
         float streak=pow(.5+.5*sin(36.*a+sin(13.*a)*2.6),5.)*.6+
           pow(.5+.5*sin(72.*a+sin(7.*a)),7.)*.3;
         float fade=(1.-smoothstep(.03,.58,r))*smoothstep(-.11,.16,d.y);
-        float haze=fade*(.08+streak*.24)+.25*exp(-16.*r);
+        float haze=fade*(.08+streak*.085)+.25*exp(-16.*r);
         gl_FragColor=vec4(1.,.84,.54,haze);
       }`}/>
  </mesh>;
 }
 export function Alpine({sim,controls}:Props){
- const m=useMemo(materials,[]),[center,set]=useState(0);
+ const m=useMemo(()=>materials(controls.current.map==="dunes"),[]),[center,set]=useState(0);
  const road=useSurfaceMaps("road",1,1),grass=useSurfaceMaps("grass",1,1);
- useEffect(()=>()=>{for(const v of Object.values(m))if("dispose" in v)v.dispose()},[m]);
+ useEffect(()=>()=>{for(const v of Object.values(m))if(typeof v==="object"&&"dispose" in v)v.dispose()},[m]);
  useEffect(()=>{
    if(road){m.asphalt.map=road.color;m.asphalt.normalMap=road.normal;m.asphalt.normalScale.setScalar(.52);m.asphalt.color.setRGB(2.65,3.04,3.55);m.asphalt.needsUpdate=true}
-   if(grass){m.grass.map=grass.color;m.grass.normalMap=grass.normal;m.grass.color.setRGB(.24,.56,.205);m.grass.needsUpdate=true}
+   if(grass&&!m.desert){m.grass.map=grass.color;m.grass.normalMap=grass.normal;m.grass.color.setRGB(.24,.56,.205);m.grass.needsUpdate=true}
  },[road,grass,m]);
  useFrame(({clock})=>{
     const s=sim.current, tile=Math.floor(s.z/span);
     if(tile!==center)set(tile);
+    m.water.uniforms.light.value=controls.current.time==="night"?.012:controls.current.time==="evening"?.45:1;
     m.t.value=clock.elapsedTime;m.wet.value=s.wetness;
     m.rear.update(s,controls.current);
  });
@@ -216,7 +241,7 @@ export function RoadDetails({map,controls,sim}:Props&{map:RoadMap}){
    }else if(map==="valley"){
      for(let d=0;d<circuit;d+=8){const p=valleyPoint(d);dot(p.x,valleyHeight(p.z),p.z)}
    }else for(let z=cell*48-512;z<cell*48+512;z+=8){
-     if(map==="alpine")dot(passX(z),passY(z),z);else if(abs(z)<192)dot(0,.02,z);
+     if(map==="dunes")dot(duneX(z),duneY(z),z);else if(map==="alpine")dot(passX(z),passY(z),z);else if(abs(z)<192)dot(0,.02,z);
    }
    lamps.count=n;lamps.instanceMatrix.needsUpdate=true;lamps.computeBoundingSphere();
  });
@@ -225,6 +250,7 @@ export function RoadDetails({map,controls,sim}:Props&{map:RoadMap}){
      <boxGeometry args={[.16,.032,.22]}/><meshBasicMaterial ref={light} toneMapped={false}/>
    </instancedMesh>
    {map==="city"&&<Board x={0} y={elevation(-158)} z={-158} text="↑  ALPINE PASS   32 km"/>}
+   {map==="dunes"&&<Board x={duneX(-11970)} y={duneY(-11970)} z={-11970} text="↑  HIGHWAY"/>}
    {map==="valley"&&<Board x={0} y={0} z={8} text="CITY  ↗  KEEP FAR RIGHT"/>}
    {map==="alpine"&&<Board x={passX(-31970)} y={passY(-31970)} z={-31970} text="↑  EMBER VALLEY"/>}
  </>;

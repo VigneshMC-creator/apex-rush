@@ -26,7 +26,7 @@ import {
 import { CityLife } from "./CityLife";
 import { City } from "./City";
 import { PlayerVehicle } from "./PlayerVehicle";
-import { GarageCockpit, garageSeats } from "./GarageCockpit";
+
 import { TireEffects } from "./TireEffects";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
@@ -146,8 +146,8 @@ function DriveSceneImpl({
         const sensitivity = e.pointerType === "touch" ? 0.006 : 0.003;
         head.current.x = T.MathUtils.clamp(
           head.current.x - dx * sensitivity,
-          controls.current.mode === "orbit" ? -20 : -1.15,
-          controls.current.mode === "orbit" ? 20 : 1.15,
+          ["orbit","drone","chase"].includes(controls.current.mode) ? -20 : -1.15,
+          ["orbit","drone","chase"].includes(controls.current.mode) ? 20 : 1.15,
         );
         head.current.y = T.MathUtils.clamp(
           head.current.y - dy * sensitivity,
@@ -278,19 +278,21 @@ function DriveSceneImpl({
         dt,
       );
       const zoom = focus.current;
-      const garageSeat = car === "bmw-e30" && c.mode === "cockpit" ? garageSeats[car] : null;
+
       a.v.set(
         c.mode === "cockpit" ? -0.34 : 0,
         c.mode === "cockpit"
-          ? car !== "bmw-e30"
+          ? car !== "amg"
             ? 0.4
             : 0.333
           : c.mode === "wide"
             ? 0.34
             : vehicleSpecs[car].height * 0.42,
-        c.mode === "cockpit" ? (car !== "bmw-e30" ? 0.24 : 0.31) : c.mode === "wide" ? 0.64 : -1.65,
+        c.mode === "cockpit" ? (car !== "amg" ? 0.24 : 0.31) : c.mode === "wide" ? 0.64 : -1.65,
       );
-      if (garageSeat) a.v.fromArray(garageSeat.eye);
+      if(car==="amg"&&c.mode==="cockpit")a.v.set(-.35,.425,.155);
+      if(car==="amg"&&c.mode==="wide")a.v.set(0,.436,.492);
+
       seat.current = T.MathUtils.damp(seat.current, c.seat / 100, 12, Math.min(dt, 0.05));
       if (c.mode === "cockpit" || c.mode === "wide")
         a.v.z -= seat.current * (1 - zoom);
@@ -303,13 +305,13 @@ function DriveSceneImpl({
             a.e.set(
               look.current.y * (1 - zoom) -
                 0.17 * zoom -
-                (car !== "bmw-e30" && c.mode === "cockpit"
-                  ? 0.092
+                (car !== "amg" && c.mode === "cockpit"
+                  ? car==="bmw-e30"?.164:.092
                   : c.mode === "wide"
                     ? 0.24
-                    : -(garageSeat?.pitch ?? 0)),
+                    : car==="amg"&&c.mode==="cockpit"?.14:0),
               look.current.x * (1 - zoom) +
-                (garageSeat ? Math.sign(garageSeat.eye[0]) * 0.57 : -0.46) * zoom,
+                (car==="amg"?-.53:-.46) * zoom,
               0,
               "YXZ",
             ),
@@ -330,14 +332,14 @@ function DriveSceneImpl({
                 : 0) +
           look.current.x-(c.mode==="chase"?chaseLag.current:0);
         const spec = vehicleSpecs[car];
-        const radius =
-          ((c.mode === "chase" ? ((map==="alpine"||map==="valley") ? 3.9 : 3.36)+pace*.36 : 3) + spec.halfLength) *
+        const radius = c.mode==="drone"?12+pace*4:
+          ((c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes") ? 3.9 : 3.36)+pace*.36 : 3) + spec.halfLength) *
           Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
             radius *
-              (c.mode === "chase" ? ((map==="alpine"||map==="valley") ? .345 : .295) : c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19) +
+              (c.mode==="drone"?.84:c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes") ? .345 : .295) : c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19) +
             look.current.y * 3,
           g.position.z + radius * Math.cos(theta),
         );
@@ -347,14 +349,18 @@ function DriveSceneImpl({
           camera.position.z = g.position.z - radius * Math.cos(theta);
           camera.position.y = g.position.y + radius * 0.48;
         }
+        if(map==="alpine" && (c.mode==="chase"||c.mode==="drone")){
+          const rise=groundHeight(map,camera.position.x,camera.position.z)-street.height;
+          camera.position.y+=rise*(c.mode==="chase"?.82:.5);
+        }
         camera.position.y = Math.max(
           camera.position.y,
           groundHeight(map, camera.position.x, camera.position.z) + 0.62,
         );
-        const lead=c.mode==="chase"?pace*.95:0;
+        const lead=c.mode==="drone"?4+pace*3:c.mode==="chase"?pace*1.5:0;
         camera.lookAt(
           g.position.x-lead*Math.sin(yaw),
-          g.position.y + spec.height * (c.mode === "chase" ? ((map==="alpine"||map==="valley") ? .76 : .39) : 0.06),
+          g.position.y + spec.height * (c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes") ? .58 : .45) : 0.06),
           g.position.z-lead*Math.cos(yaw),
         );
         if(c.mode==="chase")camera.rotateZ(chaseLag.current*.14);
@@ -364,7 +370,7 @@ function DriveSceneImpl({
       c.mode === "cockpit" ? Math.min(0.3, s.speed / 450) : 0;
     speedMotion.current?.style.setProperty("opacity", motion.toFixed(3));
     if (camera instanceof T.PerspectiveCamera) {
-      const far=(map==="alpine"||map==="valley")?900:540;
+      const far=(map==="alpine"||map==="valley"||map==="dunes")?900:540;
       const near = outside(c.mode) ? .32 : .035;
       if(camera.far!==far || camera.near!==near){
         camera.far=far; camera.near=near; camera.updateProjectionMatrix();
@@ -372,10 +378,10 @@ function DriveSceneImpl({
       const fov = T.MathUtils.damp(
         camera.fov,
         (c.mode === "cockpit"
-          ? (car !== "bmw-e30" ? 64 : 66) -
+          ? (car !== "amg" ? 64 : 66) -
             Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
-            ? ((map==="alpine"||map==="valley") && c.mode === "chase" ? 54 : 47)
+            ? ((map==="alpine"||map==="valley"||map==="dunes") && c.mode === "chase" ? 54 : 47)
             : 65) + Math.min(10, s.speed / 25),
         4,
         Math.min(dt, 0.05),
@@ -387,7 +393,7 @@ function DriveSceneImpl({
     }
     if (sun.current) {
       sun.current.position.set(
-        s.x + (time === "evening" ? ((map==="alpine"||map==="valley")?-10:-13) : 34),
+        s.x + (time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes")?-10:-13) : 34),
         groundHeight(map, s.x, s.z) + (time === "evening" ? 10 : 31),
         s.z - (time === "evening" ? 55 : 77),
       );
@@ -424,23 +430,23 @@ function DriveSceneImpl({
             : time === "night"
             ? "#000000"
             : time === "evening"
-              ? ((map==="alpine"||map==="valley")?"#f8b48c":"#c79b79")
+              ? ((map==="alpine"||map==="valley"||map==="dunes")?"#f8b48c":"#c79b79")
               : "#b4bec3",
           map==="alpine"?14:weather === "clear" ? (map==="valley"?90:38) : 32,
-          map==="alpine"?(weather==="clear"?275:165):weather === "clear" ? (map==="valley"?675:315) : 235,
+          map==="alpine"?(weather==="clear"?275:165):weather === "clear" ? (map==="dunes"?575:map==="valley"?675:315) : 235,
         ]}
       />
       <hemisphereLight
         args={[
           time === "evening" ? "#c7d6ff" : "#e6f2ff",
           time === "evening" ? "#886177" : "#898278",
-          time === "night" ? 0.55 : time === "evening" ? ((map==="alpine"||map==="valley")?1.5:.88) : weather === "clear" ? 1.45 : 1.1,
+          time === "night" ? 0.55 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes")?1.5:.88) : weather === "clear" ? 1.45 : 1.1,
         ]}
       />
       <directionalLight
         ref={sun}
         position={[34, 31, -77]}
-        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? ((map==="alpine"||map==="valley")?3.25:1.85) : 4.15}
+        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes")?3.25:1.85) : 4.15}
         color={time === "evening" ? "#ffb475" : "#fff0d6"}
       />
       <Environment resolution={64}>
@@ -465,8 +471,8 @@ function DriveSceneImpl({
         />
       </Environment>
       <RoadDetails key={map} map={map} sim={sim} controls={controls}/>
-      {map==="alpine"?<>
-        <Alpine sim={sim} controls={controls}/>
+      {map==="alpine"||map==="dunes"?<>
+        <Alpine key={map} sim={sim} controls={controls}/>
         <Traffic map={map} sim={sim} night={time!=="day"}/>
       </>:map==="valley"?<>
         <Valley sim={sim} controls={controls}/>
@@ -481,23 +487,10 @@ function DriveSceneImpl({
       <group ref={rig}>
         <Indicators controls={controls} />
         <CrashFX sim={sim} controls={controls} />
-        {car === "bmw-e30" && <WindshieldRain car={car} controls={controls} sim={sim} />}
-        {car !== "bmw-e30" ? (
-          <>
-            {car==="amg" && <PlayerVehicle id="amg" controls={controls} sim={sim}/>}
-            {car==="porsche" && loadPorscheExterior && (
-              <Exterior controls={controls} sim={sim} />
-            )}
-            {loadCabin && <group ref={cabin}>
-              <Porsche controls={controls} sim={sim} />
-            </group>}
-          </>
-        ) : (
-          <group key={car}>
-            <PlayerVehicle id={car} controls={controls} sim={sim} />
-            <GarageCockpit id={car} controls={controls} sim={sim} />
-          </group>
-        )}
+        {car === "amg" && <WindshieldRain car={car} controls={controls} sim={sim} />}
+        {car !== "porsche" && <PlayerVehicle key={car} id={car} controls={controls} sim={sim}/>}
+        {car==="porsche" && loadPorscheExterior && <Exterior controls={controls} sim={sim}/>}
+        {car!=="amg" && loadCabin && <group ref={cabin}><Porsche key={car} controls={controls} sim={sim}/></group>}
         <object3D ref={beamTarget} position={[0, -1.9, -25]} />
         <spotLight
           ref={beam}

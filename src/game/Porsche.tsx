@@ -109,13 +109,13 @@ function createWindshieldSurface(
   return { geometry: overlay, minY, maxY, minZ, maxZ, pointAt };
 }
 
-function prepare(file: { scene: T.Group }) {
+function prepare(file: { scene: T.Group },bmw:boolean) {
   const fill = new T.PointLight(0xfff4e7, 0.85, 1.6, 1.4);
   fill.position.set(-2.36, 0.96, -0.17);
   const body = new T.Group(),
     wheel = new T.Group(),
     owned = new Set<{ dispose(): void }>();
-  const badgeMap = badgeTexture(),
+  const badgeMap = badgeTexture(bmw),
     badge = new T.Mesh(
       new T.PlaneGeometry(0.064, 0.064),
       new T.MeshBasicMaterial({
@@ -427,7 +427,7 @@ export function Porsche({
   sim: { current: Drive };
 }) {
   const file = usePorscheFile(cockpit);
-  const car = useMemo(() => prepare(file), [file]);
+  const car = useMemo(() => prepare(file,controls.current.car==="bmw-e30"), [file]);
   const carRoot = useRef<T.Group>(null);
   useEffect(() => car.dispose, [car]);
   useFrame(({ gl, scene, clock }, dt) => {
@@ -441,7 +441,7 @@ export function Porsche({
       dt,
     );
     if (Math.abs(car.hinge.rotation.y) < 0.0001) car.hinge.rotation.y = 0;
-    if ((c.mode !== "cockpit" && c.mode !== "wide") || c.car === "bmw-e30")
+    if ((c.mode !== "cockpit" && c.mode !== "wide"))
       return;
     for(const panel of car.panels.values())panel.color.set(c.paint[c.car]);
     car.fill.intensity = c.interior

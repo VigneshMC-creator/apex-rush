@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import {
   vehicles,
-  passY,elevation, valleyHeight,
+  duneY,passY,elevation, valleyHeight,
   porscheBodyOffset,
   frontWheelAngle,
   tireContactHeight,
@@ -33,12 +33,10 @@ export const cameras = [
   "orbit",
   "fpv",
   "wide",
+  "drone",
 ] as const;
 export type View = (typeof cameras)[number];
-const roadCameras = ["chase", "front", "side", "orbit", "fpv", "cockpit"] as const;
-export function vehicleCameras(car: Car): readonly View[] {
-  return car !== "bmw-e30" ? cameras : roadCameras;
-}
+export function vehicleCameras(_car: Car): readonly View[] { return cameras; }
 export function outside(view: View) {
   return view !== "wide" && view !== "cockpit" && view !== "fpv";
 }
@@ -272,9 +270,9 @@ function TrafficBand({
       sim.current.renderTraffic(i, p);
       const d = (camera.position.x - p.x) ** 2 + (camera.position.z - p.z) ** 2;
       if (d > 118 ** 2 || d < 22 ** 2 !== near) continue;
-      o.position.set(p.x, map==="alpine"?passY(p.z):map === "city" ? elevation(p.z) : map === "valley" ? valleyHeight(p.z) : 0, p.z);
+      o.position.set(p.x, map==="dunes"?duneY(p.z):map==="alpine"?passY(p.z):map === "city" ? elevation(p.z) : map === "valley" ? valleyHeight(p.z) : 0, p.z);
       o.rotation.set(
-        map==="alpine"?-Math.atan((passY(p.z+1)-passY(p.z-1))/2):map === "city" ? -Math.atan(slope(p.z)) : map === "valley" ? -Math.atan((valleyHeight(p.z+1)-valleyHeight(p.z-1))/2) : 0,
+        map==="dunes"?-Math.atan((duneY(p.z+1)-duneY(p.z-1))/2):map==="alpine"?-Math.atan((passY(p.z+1)-passY(p.z-1))/2):map === "city" ? -Math.atan(slope(p.z)) : map === "valley" ? -Math.atan((valleyHeight(p.z+1)-valleyHeight(p.z-1))/2) : 0,
         p.yaw - Math.PI / 2,
         0,
       );

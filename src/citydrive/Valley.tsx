@@ -279,7 +279,7 @@ export function Valley({sim,controls}:Props){
           c+=vec3(.02,.036,.045)*flow;
           c+=vec3(.73,.29,.12)*dusk*pow(max(dot(normalize(-eye.xz),normalize(vec2(-.182,-1.))),0.),11.)*fresnel;
           float shade=1.-.63*(1.-smoothstep(5.,11.,min(abs(point.x-3.),abs(point.x+437.))));
-          c*=shade*mix(1.,.13,night);
+          c=shade*mix(c,vec3(.001,.003,.007)+vec3(.004,.008,.012)*fresnel,night);
           gl_FragColor=vec4(c,1.);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

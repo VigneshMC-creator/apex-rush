@@ -10,7 +10,7 @@ import {
   cityJunctions,
   isPark,
   slope,
-  exitAt,passClear,passX,passY,passLength,passWidth,
+  duneX, duneY, exitAt,passClear,passX,passY,passLength,passWidth,
   trafficPose,
   green,
   signalPhase,
@@ -547,4 +547,38 @@ test("head-on prop collision dissipates energy while simulation continues",()=>{
  const z=d.z;
  for(let i=0;i<120;i++)d.step(input,"porsche",1/120);
  assert.ok(d.z>z && d.speed===0);
+});
+
+test("Sand Dunes connects the city to the highway and keeps traffic on pavement", () => {
+  assert.equal(exitAt("city",0,cityBounds.south-1),"dunes");
+  assert.equal(exitAt("dunes",duneX(-12000),-12000),"highway");
+  assert.equal(exitAt("dunes",0,29),"city");
+  for(let z=0;z>=-12000;z-=25){
+    assert.equal(groundHeight("dunes",duneX(z),z),duneY(z));
+    assert.equal(roadSurface("dunes",duneX(z),z),"asphalt");
+  }
+  for(let i=0;i<6;i++){
+    const p={};
+    trafficPose("dunes",i,45,p);
+    assert.equal(roadSurface("dunes",p.x,p.z),"asphalt");
+  }
+});
+
+test("Alpine grades include sustained climbs and descents with opposing gravity",()=>{
+  let up=0,down=0;
+  for(let z=0;z>-passLength;z--){
+    const rise=passY(z-1)-passY(z);
+    if(rise>.10)up++;
+    if(rise<-.10)down++;
+  }
+  assert.ok(up>9000 && down>5000);
+  for(const car of cars){
+    const coast=(yaw)=>{
+      const d=new Drive("alpine");
+      Object.assign(d,{yaw,vz:-Math.cos(yaw)*14});
+      d.step({...input,gas:0},car,1/120);
+      return Math.abs(d.vz);
+    };
+    assert.ok(coast(0)<coast(Math.PI));
+  }
 });

@@ -14,7 +14,7 @@ import { outside, useShadow } from "./Vehicles";
 import { automotivePaint, exteriorGlass, rubberDetail } from "./VehicleFinish";
 import { createVehicleReflection } from "./VehicleReflection";
 import type { Controls } from "./DriveScene";
-import { partitionFaces } from "./PorscheWheels";
+import {mercedesCabin} from "./MercedesCabin";
 
 function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
   const root = scene.clone(true);
@@ -179,7 +179,8 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
     if(panel)for(const {tinted} of glazing)tinted.onBeforeCompile=panel.onBeforeCompile;
   }
   const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
-  return { root, wheels,finishes,indicator,bmwLight, lamps, glazing, owned, reflective };
+  const cabin=id==="amg"?mercedesCabin(root):null;
+  return { root,cabin, wheels,finishes,indicator,bmwLight, lamps, glazing, owned, reflective };
 }
 
 export function PlayerVehicle({
@@ -201,6 +202,7 @@ export function PlayerVehicle({
   useEffect(() => reflection.dispose, [reflection]);
   useEffect(
     () => () => {
+      car.cabin?.dispose();
       for (const material of car.owned) material.dispose();
     },
     [car],
@@ -212,7 +214,7 @@ export function PlayerVehicle({
     const lights=controls.current.lights;
     car.indicator.value=controls.current.signalOn?(controls.current.left?-1:1):0;
     car.bmwLight.value.set(lights?4:0,drive.braking?5:lights?1.45:.085);
-    car.root.visible = exterior;
+    car.root.visible = exterior || (id==="amg" && (mode==="wide"||mode==="cockpit"));
     if (shade.current) shade.current.visible = false;
     if (!car.root.visible) return;
     if(id==="amg")for(const finish of car.finishes.values())
@@ -220,6 +222,7 @@ export function PlayerVehicle({
     for (const { mesh, cabin, tinted } of car.glazing)
       mesh.material = tinted;
     car.root.updateWorldMatrix(true, false);
+    car.cabin?.update(controls.current,drive,clock.elapsedTime,gl,scene,!exterior);
     up.setFromMatrixColumn(car.root.matrixWorld, 1).normalize();
     for (const { axle, spin, radius, height, front } of car.wheels) {
       const offset = axle.position.x;
@@ -253,7 +256,10 @@ export function PlayerVehicle({
         <meshBasicMaterial map={shadow} transparent depthWrite={false} />
       </mesh>
 
-      <primitive object={car.root} position={[0, -0.72, 0]} dispose={null} />
+      <primitive onClick={(e:import("@react-three/fiber").ThreeEvent<MouseEvent>)=>{
+        if(e.uv&&e.delta<5&&["cockpit","wide"].includes(controls.current.mode))
+          car.cabin?.click(e.object,e.uv,controls.current,sim.current);
+      }} object={car.root} position={[0, -0.72, 0]} dispose={null} />
     </>
   );
 }

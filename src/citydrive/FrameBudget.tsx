@@ -28,13 +28,13 @@ function motionPass(){
   return {
     render(gl:T.WebGLRenderer,c:Controls){
       const s=c.here as Drive|undefined;
-      if(!s||s.speed<56||c.quality==="low"||c.mode!=="chase"||(c.renderFps??60)<42)return;
+      if(!s||s.speed<56||c.quality==="low"||!["chase","drone","fpv","wide","cockpit"].includes(c.mode)||(c.renderFps??60)<42)return;
       gl.getDrawingBufferSize(size);
       if(source.value?.image.width!==size.x||source.value.image.height!==size.y){
         source.value?.dispose();source.value=new T.FramebufferTexture(size.x,size.y);
         source.value.minFilter=source.value.magFilter=T.LinearFilter;
       }
-      strength.value=.034*T.MathUtils.smoothstep(s.speed,55,192);
+      strength.value=(c.mode==="cockpit"||c.mode==="wide"?.014:.042)*T.MathUtils.smoothstep(s.speed,55,170);
       turn.value=T.MathUtils.clamp(s.yawRate*.23,-.21,.21);
       gl.copyFramebufferToTexture(source.value);
       const clear=gl.autoClear;gl.autoClear=false;
