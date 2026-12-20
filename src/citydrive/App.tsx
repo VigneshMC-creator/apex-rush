@@ -363,11 +363,11 @@ export function App() {
         />
       </Canvas>
       <div className="speed-motion" ref={speedMotion} aria-hidden="true" />
-      {appleMounted && <ApplePanel open={showApple} close={()=>displayApple(false)}
+      {appleMounted && <ApplePanel change={v=>{controls.current.youtube=v}} open={showApple} close={()=>displayApple(false)}
         settings={()=>controls.current.openAudio?.()}/>}
       <button
         className="music-switch"
-        aria-label="Apple Music"
+        aria-label="Apple Music and YouTube"
         onClick={() => accessory("KeyM")}
       >
         ♫
@@ -654,7 +654,7 @@ export function App() {
               displayApple(true);
             }}
           >
-            Apple Music (M)
+            Apple Music / YouTube (M)
           </button>
           <a href={libraryUrl} target="_blank" rel="noopener noreferrer">
             Open Apple Music ↗
@@ -747,7 +747,7 @@ export function App() {
         </details>
         <small>
           Tap the map for a destination. Tap above or below the temperature to
-          adjust it. Press M for Apple Music.
+          adjust it. Press M for Apple Music or YouTube.
         </small>
         <a href="./credits.txt" target="_blank">
           Model credits

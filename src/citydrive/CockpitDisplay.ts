@@ -122,7 +122,10 @@ export function drawCockpitDisplay(x: CanvasRenderingContext2D, c: Controls, s: 
   x.fillRect(493, 229, 531, 107);
   x.fillStyle = "white";
   x.font = "bold 57px Arial";
-  x.fillText(track ? "♫ Now Playing" : "♫ Apple Music", 526, 302);
+  x.fillText(c.youtube?"▶ YouTube":track ? "♫ Now Playing" : "♫ Apple Music", 526, 302);
+  if(c.youtube && document.getElementById("dash-video")){
+    x.fillStyle="#030507";x.fillRect(0,0,1024,336);return;
+  }
   if (c.media) {
     const grad = x.createLinearGradient(0, 0, 990, 330);
     grad.addColorStop(0, "#451c35");
@@ -132,13 +135,17 @@ export function drawCockpitDisplay(x: CanvasRenderingContext2D, c: Controls, s: 
     x.fillStyle = "#fb3f65";
     x.fillRect(0, 0, 18, 336);
     x.font = "bold 51px Arial";
-    x.fillText("♫ Apple Music", 54, 66);
+    x.fillText(c.youtube?"▶ YouTube":"♫ Apple Music", 54, 66);
     x.fillStyle = "#cad0db";
     x.font = "40px Arial";
     x.fillText("Audio", 526, 71);
     x.fillText("Back", 729, 71);
     x.fillStyle = "#fff";
     x.font = "bold 54px Arial";
+    if(c.youtube){
+      x.fillText("YouTube",78,166);
+      x.font="36px Arial";x.fillText("Use the media player to choose a video",78,242);return;
+    }
     const localTitle =
       !track && !c.apple.configured ? c.localTitle : undefined;
     x.fillText(localTitle || c.apple.title, 78, 144, 760);
@@ -186,7 +193,7 @@ export function operateCockpitDisplay(c: Controls, s: Drive, u: number, v: numbe
   if (c.media) {
     if (v < 110 && u > 700) c.media = false;
     else if (v < 110 && u > 460) c.openAudio?.();
-    else if (c.apple.showingTab) return;
+    else if (c.youtube || c.apple.showingTab) return;
     else if (v > 200 && u < 235 && !c.apple.configured) c.toggleMusic?.();
     else if (v > 200)
       c.appleAction?.(u < 247 ? "previous" : u > 777 ? "next" : "toggle");

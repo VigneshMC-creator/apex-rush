@@ -1,3 +1,4 @@
+import {projectVideo} from "./DashVideo";
 import { Alpine, RoadDetails } from "./Alpine";
 
 import { Valley } from "./Valley";
@@ -56,6 +57,7 @@ export type Controls = {
   here?: { x: number; z: number };
   keys: Set<string>;
   reset: number;
+  youtube?:boolean;
   onEmpty?:()=>void;
   refuel?:boolean;
   onCrash?: (state: boolean) => void;
@@ -396,6 +398,7 @@ function DriveSceneImpl({
         camera.updateProjectionMatrix();
       }
     }
+    if(c.youtube && g)projectVideo(camera,g,car==="amg",c.mode==="cockpit"||c.mode==="wide");
     if (sun.current) {
       sun.current.position.set(
         s.x + (time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes")?-10:-13) : 34),

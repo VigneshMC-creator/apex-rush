@@ -601,3 +601,12 @@ test("instruments follow ignition, load, braking and individual fuel tanks",()=>
   advance(0,false);assert.equal(d.fuel,left);assert.equal(d.rpm,0);
   d.refuel("amg");assert.equal(d.fuel,1);
 });
+
+import {youtubeLink} from "../src/citydrive/youtube.ts";
+test("YouTube links only embed validated videos and playlists",()=>{
+  for(const url of ["https://youtu.be/M7lc1UVf-VE","https://music.youtube.com/watch?v=M7lc1UVf-VE","https://www.youtube.com/shorts/M7lc1UVf-VE"])
+    assert.equal(youtubeLink(url).src,"https://www.youtube-nocookie.com/embed/M7lc1UVf-VE?playsinline=1");
+  assert.match(youtubeLink("https://youtube.com/playlist?list=PL1234567890").src,/videoseries/);
+  assert.equal(youtubeLink("https://youtube.com.example.org/watch?v=M7lc1UVf-VE"),undefined);
+  assert.equal(youtubeLink("https://youtu.be/invalid"),undefined);
+});
