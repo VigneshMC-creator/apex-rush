@@ -74,6 +74,11 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
       owned.add(tinted);
       object.material = tinted;
       glazing.push({mesh:object,cabin:original,tinted});
+    } else if(id==="amg" && ["Leather","Material_1908","red_speed","red_speed_77"].includes(original.name)){
+      const leather=original.clone();
+      leather.color.set("#272627");leather.metalness=0;leather.roughness=.69;
+      leather.emissive.set(0);
+      object.material=leather;owned.add(leather);
     } else if (id==="amg"&&/glass/i.test(original.name)){
       const pane=original.clone();
       pane.transparent=true;pane.depthWrite=false;
@@ -95,7 +100,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
         finish = automotivePaint(original);
         // Recolor neutral paint only. Keep the baked badges, lamps, trim and plate.
         if(id==="amg"){
-          finish.color.set("#134da4");finish.map=null;
+          finish.map=null;
           finish.vertexColors=false;
         }else finish.onBeforeCompile=shader=>{
           shader.uniforms.bmwLight=bmwLight;
@@ -151,7 +156,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
     if(panel)for(const {tinted} of glazing)tinted.onBeforeCompile=panel.onBeforeCompile;
   }
   const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
-  return { root, wheels,bmwLight, lamps, glazing, owned, reflective };
+  return { root, wheels,finishes,bmwLight, lamps, glazing, owned, reflective };
 }
 
 export function PlayerVehicle({
@@ -186,6 +191,8 @@ export function PlayerVehicle({
     car.root.visible = exterior;
     if (shade.current) shade.current.visible = false;
     if (!car.root.visible) return;
+    if(id==="amg")for(const finish of car.finishes.values())
+      finish.color.set(controls.current.paint.amg);
     for (const { mesh, cabin, tinted } of car.glazing)
       mesh.material = tinted;
     car.root.updateWorldMatrix(true, false);

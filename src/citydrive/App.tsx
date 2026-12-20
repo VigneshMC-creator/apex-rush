@@ -72,6 +72,7 @@ export function App() {
   const [temp, setTemp] = useState(initial.temp);
   const controls = useRef<Controls>({
       ...initial,
+      paint:{amg:"#134da4",porsche:"#e8e9e5","bmw-e30":"#080a10"},
       seat,
       apple,
       music: false,
@@ -533,9 +534,11 @@ export function App() {
           {car !== "bmw-e30" && (
             <select
               aria-label="Body paint"
-              defaultValue="#e8e9e5"
-              onChange={(e) => (controls.current.paint = e.target.value)}
+              key={car}
+              defaultValue={controls.current.paint[car]}
+              onChange={(e) => (controls.current.paint[car] = e.target.value)}
             >
+              <option value="#134da4">Metallic blue</option>
               <option value="#e8e9e5">Pearl white</option>
               <option value="#1263ea">Cobalt blue</option>
               <option value="#b4bec9">Silver</option>

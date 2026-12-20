@@ -52,7 +52,7 @@ export type Controls = {
   renderFps?: number;
   car: Car;
   mode: View;
-  paint?: string;
+  paint: Record<Car,string>;
   here?: { x: number; z: number };
   keys: Set<string>;
   reset: number;

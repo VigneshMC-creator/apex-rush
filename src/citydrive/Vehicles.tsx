@@ -596,7 +596,7 @@ export function Exterior({
     if (shade.current) {
       car.reflection.update(gl, scene, clock.elapsedTime, c, car.body, shade.current, car.reflective, vehicleSpecs.porsche.height);
     }
-    for (const m of car.paints) m.color.set(c.paint || "#e8e9e5");
+    for (const m of car.paints) m.color.set(c.paint.porsche);
     for (const material of car.lamps) {
       material.emissive.set("#d6ecff");
       material.emissiveIntensity = c.lights ? 8.5 : 0;

@@ -219,6 +219,7 @@ function prepare(file: { scene: T.Group }) {
   left.position.copy(right.position);
   left.quaternion.copy(right.quaternion);
   source.updateMatrixWorld(true);
+  const panels=new Map<T.MeshStandardMaterial,T.MeshPhysicalMaterial>();
   const doorMeshes = new Set<T.Object3D>();
   left.traverse((m) => doorMeshes.add(m));
   source.traverse((o) => {
@@ -232,6 +233,15 @@ function prepare(file: { scene: T.Group }) {
     const id = o.userData.sourceMesh;
 
     let mat = o.material as T.MeshStandardMaterial;
+    if(mat.name==="body_main"){
+      let paint=panels.get(mat);
+      if(!paint){
+        paint=new T.MeshPhysicalMaterial({side:mat.side,aoMap:mat.aoMap,
+          metalness:.62,roughness:.225,clearcoat:1,clearcoatRoughness:.105,envMapIntensity:1.26});
+        panels.set(mat,paint);owned.add(paint);
+      }
+      mat=paint;
+    }
     if (mat.name === "windows_dots") {
       const glass = mat.clone();
       glass.color.set("#bbd8e5");
@@ -389,6 +399,7 @@ function prepare(file: { scene: T.Group }) {
     throw new Error("Porsche glass material did not include a windshield");
   owned.add(windshield.geometry);
   return {
+    panels,
     accent,
     dashStrip,
     doorStrips,
@@ -432,6 +443,7 @@ export function Porsche({
     if (Math.abs(car.hinge.rotation.y) < 0.0001) car.hinge.rotation.y = 0;
     if ((c.mode !== "cockpit" && c.mode !== "wide") || c.car === "bmw-e30")
       return;
+    for(const panel of car.panels.values())panel.color.set(c.paint[c.car]);
     car.fill.intensity = c.interior
       ? 2.25
       : c.time === "night"
