@@ -72,13 +72,14 @@ export function projectVideo(camera:T.Camera,rig:T.Object3D,amg:boolean,inside:b
   if(amg){
     a.set(-.1038,.2964,-.5223,1);b.set(.1374,.2964,-.5223,1);d.set(-.1038,.1605,-.5123,1);
   }else{
-    a.set(-.122,.1458,-.4594,1);b.set(.2094,.1458,-.4594,1);d.set(-.122,.0356,-.4515,1);
+    // The padded dash lip covers the upper 11 mm of this panel.
+    a.set(-.118,.134,-.4586,1);b.set(.203,.134,-.4586,1);d.set(-.118,.039,-.4518,1);
   }
   for(const v of [a,b,d]){
     v.applyMatrix4(clip);
     v.x=(v.x+v.w)*innerWidth*.5;v.y=(v.w-v.y)*innerHeight*.5;
   }
   el.style.visibility=Math.min(a.w,b.w,d.w)<.03?"hidden":"";
-  b.sub(a).multiplyScalar(1/(amg?640:1080));d.sub(a).multiplyScalar(1/360);
+  b.sub(a).multiplyScalar(1/(amg?640:1216));d.sub(a).multiplyScalar(1/360);
   el.style.transform="matrix3d("+[b.x,b.y,0,b.w,d.x,d.y,0,d.w,0,0,1,0,a.x,a.y,0,a.w].join(",")+")";
 }

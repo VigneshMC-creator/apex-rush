@@ -932,7 +932,7 @@ body {
 .game .apple-player.compact>:not(button){display:none}
 #dash-video{position:fixed;top:80px;right:12px;z-index:12;width:min(360px,94vw);aspect-ratio:16/9;background:black;overflow:hidden;border-radius:6px;transform-origin:0 0}
 #dash-video[data-panel]{left:0;top:0;width:640px;height:360px;border-radius:40px 40px 34px 34px}
-#dash-video[data-panel="wide"]{width:1080px;border-radius:8px;clip-path:polygon(0 0,89% 0,92% 5%,100% 63%,100% 100%,0 100%)}
+#dash-video[data-panel="wide"]{width:1216px;border-radius:8px;clip-path:polygon(0 0,92% 0,95% 5%,100% 57%,100% 100%,0 100%)}
 #dash-video iframe{display:block;width:100%;height:100%;border:0}
 .apple-player input[type=range]{accent-color:#ff4667;cursor:pointer}
 @media(max-width:800px){.game .apple-player.youtube:not(.compact){top:auto;bottom:4px;max-height:40dvh}}
