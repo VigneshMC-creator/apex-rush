@@ -269,13 +269,16 @@ export function DrivingSky({ night, sunset, overcast = false }: { night:boolean;
     return texture;
   }, []);
   useEffect(() => () => clouds.dispose(), [clouds]);
+  const moonMap=useMemo(()=>new T.TextureLoader().load(import.meta.env.BASE_URL+"moon.png"),[]);
+  useEffect(()=>()=>moonMap.dispose(),[moonMap]);
   const uniforms = useMemo(
     () => ({
+      moonMap:{value:moonMap},
       night: {value:false}, evening: { value: false },
       overcast: { value: false },
       noiseMap: { value: clouds },
     }),
-    [clouds],
+    [clouds,moonMap],
   );
   useEffect(() => {
     uniforms.night.value=night; uniforms.evening.value = sunset;
@@ -296,17 +299,21 @@ export function DrivingSky({ night, sunset, overcast = false }: { night:boolean;
         fragmentShader={`
           varying vec3 direction;
           uniform bool night, evening;
+          uniform sampler2D moonMap;
           uniform sampler2D noiseMap;
           uniform bool overcast;
           void main() {
             vec3 d = normalize(direction);
             float y = max(d.y, 0.0);
             if(night){
-              vec2 uv=(d.xy-vec2(.14,.225))/.035;
+              vec3 center=normalize(vec3(.14,.211,-1.));
+              vec3 right=normalize(cross(center,vec3(0.,1.,0.)));
+              vec2 uv=vec2(dot(d,right),dot(d,cross(right,center)))/.052;
               float r=length(uv);
-              float maria=texture2D(noiseMap,.5+uv*.14).r;
-              float moon=(1.-smoothstep(.965,1.,r))*(.6+.85*maria)+.12*exp(-1.8*r);
-              gl_FragColor=vec4(vec3(.82,.88,.99)*moon*.82*step(d.z,0.),1.);return;
+              vec3 disc=texture2D(moonMap,vec2(.5,.515)+uv*vec2(.387,.421)).rgb;
+              vec3 glow=vec3(.055,.065,.085)*exp(-3.*abs(r-1.));
+              gl_FragColor=vec4((disc*(1.-smoothstep(.994,1.012,r))+glow)*step(0.,dot(d,center)),1.);
+              return;
             }
             vec3 sun = evening ? normalize(vec3(-.182, .179, -1.)) : normalize(vec3(.24, .225, -.9));
             float dist = distance(d, sun);

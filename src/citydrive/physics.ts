@@ -546,7 +546,8 @@ export class Drive {
       this.previousSteer = this.steer;
       this.trafficTime += 1 / 120;
       this.advanceTraffic(1 / 120, vehicleSpecs[car]);
-      if (!this.crashed) this.tick(input, car, 1 / 120);
+      if(this.crashed)this.slide(car,1/120);
+      else this.tick(input, car, 1 / 120);
       this.acc -= 1 / 120;
     }
   }
@@ -576,6 +577,161 @@ export class Drive {
     this.vz *= scale;
   }
 
+  crashAge=0;
+  hitX=0;
+  hitZ=-1;
+
+  private strike(nx:number,nz:number,restitution=.16){
+    const incoming=-(this.vx*nx+this.vz*nz);
+    if(incoming<=0)return;
+    const tangent=this.vx*nz-this.vz*nx;
+    const bounce=incoming>1?Math.min(5,incoming*restitution):0;
+    const slide=tangent*Math.max(.48,1-Math.max(0,incoming-5)*.022);
+    this.vx=nx*bounce+nz*slide;
+    this.vz=nz*bounce-nx*slide;
+    const severity=Math.min(1,incoming/15);
+    if(!this.crashed && severity>this.impact){
+      this.hitX=-nx*Math.cos(this.yaw)+nz*Math.sin(this.yaw);
+      this.hitZ=-nx*Math.sin(this.yaw)-nz*Math.cos(this.yaw);
+    }
+    this.impact=Math.max(this.impact,severity);
+    if(incoming>5){
+      this.yawRate+=Math.max(-1.6,Math.min(1.6,tangent*.085))*severity;
+      this.roll+=this.hitX*.10*severity;
+      this.pitch+=this.hitZ*.105*severity;
+    }
+  }
+
+  // Wrecks retain tangential momentum but never accept throttle or steering.
+  private slide(car:Car,dt:number){
+    this.crashAge+=dt;
+    const speed=Math.hypot(this.vx,this.vz);
+    const drag=Math.max(0,1-(8.4-2*this.wetness+speed*.65)*dt/Math.max(speed,.001));
+    this.vx*=drag;this.vz*=drag;
+    this.yaw+=this.yawRate*dt;
+    this.yawRate*=Math.exp(-3.3*dt);
+    this.steer*=Math.exp(-4*dt);
+    this.pitch*=Math.exp(-6*dt);this.roll*=Math.exp(-6*dt);
+    this.resolveContacts(car,dt);
+    this.speed=3.6*Math.hypot(this.vx,this.vz);
+    this.wheelDistance-=(this.vx*Math.sin(this.yaw)+this.vz*Math.cos(this.yaw))*dt*.48;
+    this.tireSlip=Math.min(.85,this.speed/48);
+  }
+
+  private resolveContacts(car:Car,dt:number){
+    this.impact *= Math.exp(-5 * dt);
+    const spec=vehicleSpecs[car],s=Math.sin(this.yaw),c=Math.cos(this.yaw);
+    this.x += this.vx * dt;
+    this.z += this.vz * dt;
+    if (this.map === "city") {
+      // Blocks do not overlap, so only the current block can contact the car.
+      const block = cityBlock(this.x, this.z);
+      const building = block && buildingsByCenter.get(block.x * 1024 + block.z);
+      if (building && building !== parking && !isPark(building)) {
+        const radius = building.w / 2 + spec.halfWidth + 0.26;
+        this.contactSolid(building.x, building.z, radius, radius);
+      }
+      for (const x of [-9.6, 9.6]) {
+        this.contactSolid(
+          x,
+          corridorBridgeCenter,
+          0.46 + spec.halfWidth,
+          0.925 + spec.halfWidth,
+        );
+      }
+    }
+    const cx = Math.floor(this.x / sceneryCell);
+    const cz = Math.floor(this.z / sceneryCell);
+    const extentX = Math.abs(c) * spec.halfWidth + Math.abs(s) * spec.halfLength;
+    const extentZ = Math.abs(s) * spec.halfWidth + Math.abs(c) * spec.halfLength;
+    for (let row = cz - 1; row <= cz + 1; row++) {
+      for (let col = cx - 1; col <= cx + 1; col++) {
+        const props = this.scenery.get(sceneryKey(col, row));
+        if (!props) continue;
+        for (const prop of props)
+          this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
+      }
+    }
+    if (this.map === "valley" || this.map==="alpine") {
+      const valleyOffset=this.map==="alpine"?passOffset:loopOffset;
+      const width=this.map==="alpine"?passWidth(this.z):1;
+      const lateral = valleyOffset(this.x,this.z);
+      if (Math.abs(lateral)>3.3) {
+        const dx = valleyOffset(this.x+.1,this.z)-valleyOffset(this.x-.1,this.z);
+        const dz = valleyOffset(this.x,this.z+.1)-valleyOffset(this.x,this.z-.1);
+        const mag = Math.max(.001,Math.hypot(dx,dz));
+        const nx=dx/mag*Math.sign(lateral), nz=dz/mag*Math.sign(lateral);
+        const extent = spec.halfWidth*Math.abs(c*nx-s*nz) + spec.halfLength*Math.abs(s*nx+c*nz);
+        const overlap = (Math.abs(lateral)-5.94*width)*.2/mag + extent;
+        if (overlap > 0) {
+          this.x -= nx*overlap; this.z -= nz*overlap;
+          this.strike(-nx,-nz);
+        }
+      }
+    } else {
+      const edge =
+        this.map === "city"
+          ? cityBounds.east + 5
+          : this.map === "highway"
+            ? 8
+            : 4;
+      if (Math.abs(this.x) > edge) {
+        this.x = Math.sign(this.x) * edge;
+        this.strike(-Math.sign(this.x),0);
+      }
+      const end =
+        this.map === "city"
+          ? this.z > 0
+            ? cityBounds.south + 5
+            : -cityBounds.north + 5
+          : 191;
+      if (Math.abs(this.z) > end) {
+        this.z = Math.sign(this.z) * end;
+        this.strike(0,-Math.sign(this.z));
+      }
+    }
+    for (let i = 0; i < (this.map === "city" ? vehicles : 6); i++) {
+      const t = this.traffic[i];
+
+      const dx = this.x - t.x,
+        dz = this.z - t.z;
+      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
+      const a = Math.cos(this.yaw),
+        b = Math.sin(this.yaw),
+        c = Math.cos(t.yaw),
+        d = Math.sin(t.yaw);
+      let depth = Infinity,
+        nx = 0,
+        nz = 0;
+      for (let j = 0; j < 4; j++) {
+        const x = j === 0 ? a : j === 1 ? b : j === 2 ? c : d,
+          z = j === 0 ? -b : j === 1 ? a : j === 2 ? -d : c;
+        const dist = dx * x + dz * z;
+        const overlap =
+          spec.halfWidth * Math.abs(x * a - z * b) +
+          spec.halfLength * Math.abs(x * b + z * a) +
+          0.92 * Math.abs(x * c - z * d) +
+          2.05 * Math.abs(x * d + z * c) -
+          Math.abs(dist);
+        if (overlap <= 0) {
+          depth = 0;
+          break;
+        }
+        if (overlap < depth) {
+          depth = overlap;
+          nx = x * (dist < 0 ? -1 : 1);
+          nz = z * (dist < 0 ? -1 : 1);
+        }
+      }
+      if (depth > 0) {
+        this.x += nx * (depth + 0.015);
+        this.z += nz * (depth + 0.015);
+        // Only remove the player's inward velocity. Never inherit NPC momentum.
+        this.strike(nx,nz,0);
+      }
+    }
+  }
+
   private contactSolid(x: number, z: number, halfX: number, halfZ: number) {
     const dx = this.x - x;
     const dz = this.z - z;
@@ -585,23 +741,11 @@ export class Drive {
     if (overlapX < overlapZ) {
       const side = Math.sign(dx || 1);
       this.x = x + side * halfX;
-      if (this.vx * side < 0) {
-        this.impact = Math.max(
-          this.impact,
-          Math.min(1, Math.abs(this.vx) / 15),
-        );
-        this.vx *= -0.15;
-      }
+      this.strike(side,0);
     } else {
       const side = Math.sign(dz || 1);
       this.z = z + side * halfZ;
-      if (this.vz * side < 0) {
-        this.impact = Math.max(
-          this.impact,
-          Math.min(1, Math.abs(this.vz) / 15),
-        );
-        this.vz *= -0.15;
-      }
+      this.strike(0,side);
     }
   }
 
@@ -690,128 +834,13 @@ export class Drive {
     this.vx = -s * f + c * l;
     this.vz = -c * f - s * l;
     this.limitSpeed();
-    this.x += this.vx * dt;
-    this.z += this.vz * dt;
-    if (this.map === "city") {
-      // Blocks do not overlap, so only the current block can contact the car.
-      const block = cityBlock(this.x, this.z);
-      const building = block && buildingsByCenter.get(block.x * 1024 + block.z);
-      if (building && building !== parking && !isPark(building)) {
-        const radius = building.w / 2 + spec.halfWidth + 0.26;
-        this.contactSolid(building.x, building.z, radius, radius);
-      }
-      for (const x of [-9.6, 9.6]) {
-        this.contactSolid(
-          x,
-          corridorBridgeCenter,
-          0.46 + spec.halfWidth,
-          0.925 + spec.halfWidth,
-        );
-      }
-    }
-    const cx = Math.floor(this.x / sceneryCell);
-    const cz = Math.floor(this.z / sceneryCell);
-    const extentX = Math.abs(c) * spec.halfWidth + Math.abs(s) * spec.halfLength;
-    const extentZ = Math.abs(s) * spec.halfWidth + Math.abs(c) * spec.halfLength;
-    for (let row = cz - 1; row <= cz + 1; row++) {
-      for (let col = cx - 1; col <= cx + 1; col++) {
-        const props = this.scenery.get(sceneryKey(col, row));
-        if (!props) continue;
-        for (const prop of props)
-          this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
-      }
-    }
-    if (this.map === "valley" || this.map==="alpine") {
-      const valleyOffset=this.map==="alpine"?passOffset:loopOffset;
-      const width=this.map==="alpine"?passWidth(this.z):1;
-      const lateral = valleyOffset(this.x,this.z);
-      if (Math.abs(lateral)>3.3) {
-        const dx = valleyOffset(this.x+.1,this.z)-valleyOffset(this.x-.1,this.z);
-        const dz = valleyOffset(this.x,this.z+.1)-valleyOffset(this.x,this.z-.1);
-        const mag = Math.max(.001,Math.hypot(dx,dz));
-        const nx=dx/mag*Math.sign(lateral), nz=dz/mag*Math.sign(lateral);
-        const extent = spec.halfWidth*Math.abs(c*nx-s*nz) + spec.halfLength*Math.abs(s*nx+c*nz);
-        const overlap = (Math.abs(lateral)-5.94*width)*.2/mag + extent;
-        if (overlap > 0) {
-          this.x -= nx*overlap; this.z -= nz*overlap;
-          const outward = Math.max(0,this.vx*nx+this.vz*nz);
-          this.vx -= nx*outward; this.vz -= nz*outward;
-          this.impact = Math.max(this.impact,Math.min(1,outward/15));
-        }
-      }
-    } else {
-      const edge =
-        this.map === "city"
-          ? cityBounds.east + 5
-          : this.map === "highway"
-            ? 8
-            : 4;
-      if (Math.abs(this.x) > edge) {
-        this.x = Math.sign(this.x) * edge;
-        if (this.x * this.vx > 0) { this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.vx) / 15)); this.vx *= -0.2; }
-      }
-      const end =
-        this.map === "city"
-          ? this.z > 0
-            ? cityBounds.south + 5
-            : -cityBounds.north + 5
-          : 191;
-      if (Math.abs(this.z) > end) {
-        this.z = Math.sign(this.z) * end;
-        if (this.z * this.vz > 0) { this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.vz) / 15)); this.vz *= -0.2; }
-      }
-    }
-    this.impact *= Math.exp(-5 * dt);
-    for (let i = 0; i < (this.map === "city" ? vehicles : 6); i++) {
-      const t = this.traffic[i];
-
-      const dx = this.x - t.x,
-        dz = this.z - t.z;
-      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
-      const a = Math.cos(this.yaw),
-        b = Math.sin(this.yaw),
-        c = Math.cos(t.yaw),
-        d = Math.sin(t.yaw);
-      let depth = Infinity,
-        nx = 0,
-        nz = 0;
-      for (let j = 0; j < 4; j++) {
-        const x = j === 0 ? a : j === 1 ? b : j === 2 ? c : d,
-          z = j === 0 ? -b : j === 1 ? a : j === 2 ? -d : c;
-        const dist = dx * x + dz * z;
-        const overlap =
-          spec.halfWidth * Math.abs(x * a - z * b) +
-          spec.halfLength * Math.abs(x * b + z * a) +
-          0.92 * Math.abs(x * c - z * d) +
-          2.05 * Math.abs(x * d + z * c) -
-          Math.abs(dist);
-        if (overlap <= 0) {
-          depth = 0;
-          break;
-        }
-        if (overlap < depth) {
-          depth = overlap;
-          nx = x * (dist < 0 ? -1 : 1);
-          nz = z * (dist < 0 ? -1 : 1);
-        }
-      }
-      if (depth > 0) {
-        this.x += nx * (depth + 0.015);
-        this.z += nz * (depth + 0.015);
-        // Only remove the player's inward velocity. Never inherit NPC momentum.
-        const vn = this.vx * nx + this.vz * nz;
-        if (vn < 0) {
-          this.vx -= vn * nx;
-          this.vz -= vn * nz;
-
-          this.impact = Math.max(this.impact, Math.min(1, -vn / 15));
-        }
-      }
-    }
+    this.resolveContacts(car,dt);
     this.limitSpeed();
-    if (this.impact >= 0.78) {
+    if (this.impact >= 0.72) {
       this.crashed = true;
-      this.vx = this.vz = this.yawRate = this.speed = this.tireSlip = 0;
+      this.speed=Math.hypot(this.vx,this.vz)*3.6;
+      this.tireSlip=0;
+      this.crashAge=0;
       this.braking = true;
       return;
     }

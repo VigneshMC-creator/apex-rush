@@ -420,9 +420,10 @@ test("hard impact disables driving until reset", () => {
   d.z = -190.95; d.vz = -21;
   d.step(input,"porsche",1/60);
   assert.ok(d.crashed);
-  assert.equal(d.speed,0);
+  assert.ok(d.vz>0 && d.speed>0 && d.speed<20);
   for(let i=0;i<60;i++) d.step(input,"porsche",1/60);
-  assert.equal(d.z,-191);
+  assert.ok(d.z>-191 && d.z<-188);
+  assert.equal(d.speed,0);
   d.reset();
   assert.equal(d.crashed,false);
   d.step(input,"porsche",1/60);
@@ -520,4 +521,30 @@ test("a sustained turn builds grip and countersteering changes direction promptl
     for(let i=0;i<30;i++)step(-1);
     assert.ok(d.yawRate<0 && d.renderSteeringWheel<0);
   }
+});
+
+test("oblique guardrail impact rebounds and slides without steering or throttle",()=>{
+ const a=new Drive("valley"),b=new Drive("valley");
+ for(const d of [a,b]){
+   Object.assign(d,{x:4.98,vx:22,vz:-17});
+   d.step(input,"amg",1/60);
+   assert.ok(d.crashed && d.vx<0 && d.vz<0 && d.speed>10);
+ }
+ for(let i=0;i<240;i++){
+   a.step({...input,turn:1},"amg",1/60);
+   b.step({...input,gas:0},"amg",1/60);
+ }
+ assert.equal(a.z,b.z);assert.ok(a.z<172 && a.speed===0);
+ assert.ok(a.crashAge>3 && a.yaw!==0);
+ a.reset();assert.equal(a.crashAge,0);
+});
+test("head-on prop collision dissipates energy while simulation continues",()=>{
+ const d=new Drive("city");
+ Object.assign(d,{x:-34,z:-31,vz:-22});
+ d.scenery=indexScenery([{x:-34,z:-34,halfX:.18,halfZ:.18}]);
+ for(let i=0;i<7;i++)d.step(input,"porsche",1/120);
+ assert.ok(d.crashed && d.vz>0 && d.speed<20);
+ const z=d.z;
+ for(let i=0;i<120;i++)d.step(input,"porsche",1/120);
+ assert.ok(d.z>z && d.speed===0);
 });

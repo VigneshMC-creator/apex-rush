@@ -2,14 +2,15 @@ import { starterSamples } from "./starter";
 let starter: AudioBuffer | undefined,
   crank: AudioBufferSourceNode | undefined,
   startTime = -Infinity;
-export function ignition(on: boolean) {
+export function ignition(on: boolean,silent=false) {
   if (!ctx || !volume) return;
   const now = ctx.currentTime;
-  exhaust?.mute(now);
+  rumble?.gain.setTargetAtTime(0,now,.035);
   crank?.stop();
   crank = undefined;
   volume.gain.cancelScheduledValues(now);
   volume.gain.setTargetAtTime(0, now, 0.045);
+  if(silent){startTime=now;return;}
   if (!on) {
     clickAudio();
     startTime = -Infinity;
@@ -31,6 +32,7 @@ export function ignition(on: boolean) {
   };
   source.start();
 }
+let lastGear=1,rumble:GainNode|undefined,breath:GainNode|undefined,pulse:OscillatorNode|undefined;
 let ctx: AudioContext | undefined,
   engine: OscillatorNode | undefined,
   volume: GainNode | undefined,
@@ -61,99 +63,39 @@ export function unlockAudio() {
       volume.gain.value = 0;
       engine.connect(filter).connect(volume).connect(ctx.destination);
       engine.start();
+      pulse=ctx.createOscillator();
+      pulse.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(9),new Float32Array([0,.54,.1,.37,.08,.19,.03,.09,.05])));
+      rumble=ctx.createGain();rumble.gain.value=0;
+      const air=ctx.createBufferSource(),noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
+      const data=noise.getChannelData(0);
+      for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
+      air.buffer=noise;air.loop=true;
+      breath=ctx.createGain();breath.gain.value=0;
+      const pipe=ctx.createBiquadFilter();pipe.type="lowpass";pipe.frequency.value=740;
+      pulse.connect(rumble).connect(pipe);air.connect(breath).connect(pipe);
+      pipe.connect(ctx.destination);pulse.start();air.start();
     }
     void ctx.resume();
   } catch {}
 }
-function makeExhaust(context:AudioContext,buffers:AudioBuffer[]){
-  const tone=context.createBiquadFilter();
-  tone.type="lowpass";tone.Q.value=.42;
-  const master=context.createGain();master.gain.value=0;
-  tone.connect(master).connect(context.destination);
-  const voices=buffers.map(buffer=>{
-    const gain=context.createGain();
-    gain.gain.value=0;
-    gain.connect(tone);
-    return {buffer,source:null as AudioBufferSourceNode|null,gain};
-  });
-  let playing=false,previousGear=1;
-  function mute(t:number){
-    if(!playing)return;
-    master.gain.cancelScheduledValues(t);master.gain.setTargetAtTime(0,t,.035);
-    for(const voice of voices)voice.source?.stop(t+.18);
-    playing=false;
-  }
-  function update(t:number,speed:number,gas:number,gear:number,inside:boolean){
-    if(!playing){
-      for(const voice of voices){
-        const src=context.createBufferSource();
-        src.buffer=voice.buffer;src.loop=true;
-        src.connect(voice.gain);src.start();voice.source=src;
-      }
-      playing=true;previousGear=gear;
-    }
-    const throttle=Number(gear<0?gas<0:gas>0);
-    const rpm=Math.min(6700,Math.max(760,speed*3.6*([0,160,88,61,46,37,29][Math.abs(gear)]??160))+throttle*490);
-    const mix=(x:number)=>Math.min(1,Math.max(0,x));
-    const low=mix((rpm-800)/1150),high=mix((rpm-2200)/1850)*(.52+.48*throttle);
-    const levels=[Math.sqrt(1-low),Math.sqrt(low*(1-high)),Math.sqrt(high)];
-    const rates=[rpm/760,rpm/1950,rpm/4450];
-    voices.forEach(({source,gain},i)=>{
-      source!.playbackRate.setTargetAtTime(Math.max(.62,Math.min(2.25,rates[i])),t,.09);
-      gain.gain.setTargetAtTime(levels[i],t,.065);
-    });
-    tone.frequency.setTargetAtTime((inside?490:1300)+throttle*(inside?380:1750),t,.09);
-    const shift=gear>previousGear&&previousGear>0&&throttle;
-    previousGear=gear;
-    const level=(inside?.65:1)*(.22+.23*throttle+.08*low)*mix((t-startTime-.66)/.57);
-    master.gain.setTargetAtTime(shift?level*.32:level,t,shift?.025:.064);
-  }
-  return {update,mute};
-}
-let exhaust:ReturnType<typeof makeExhaust>|undefined;
-let loadingExhaust=false;
-async function prepareExhaust(context:AudioContext){
-  loadingExhaust=true;
-  try{
-    const samples=await Promise.all(["idle","cruise","load"].map(async name=>{
-      const response=await fetch(import.meta.env.BASE_URL+"c63-"+name+".wav");
-      if(!response.ok)throw Error("Missing exhaust audio");
-      return context.decodeAudioData(await response.arrayBuffer());
-    }));
-    exhaust=makeExhaust(context,samples);
-  }catch{
-    // Keep the base engine audible if a sample cannot be retrieved.
-    setTimeout(()=>{loadingExhaust=false},30000);
-  }
-}
-export function engineAudio(on: boolean, speed: number, gas: number,amg=false,gear=1,inside=false) {
-  if (!ctx || !engine || !volume || !filter) return;
-  const t = ctx.currentTime;
-  if(amg&&on&&!exhaust&&!loadingExhaust)void prepareExhaust(ctx);
-  if(amg&&on&&exhaust){
-    volume.gain.setTargetAtTime(0,t,.05);
-    exhaust.update(t,speed,gas,gear,inside);
-    return;
-  }
-  exhaust?.mute(t);
-  engine.frequency.setTargetAtTime(
-    42 + Math.min(245, speed * 4.1 + Math.abs(gas) * 24),
-    t,
-    0.12,
-  );
-  filter.frequency.setTargetAtTime(
-    245 + speed * 12 + Math.abs(gas) * 195,
-    t,
-    0.15,
-  );
-  volume.gain.setTargetAtTime(
-    on
-      ? (0.075 + Math.abs(gas) * 0.06) *
-          Math.max(0, Math.min(1, (t - startTime - 1.27) / 0.68))
-      : 0,
-    t,
-    0.12,
-  );
+export function engineAudio(on:boolean,speed:number,gas:number,car:string,gear:number,inside:boolean){
+  if(!ctx||!engine||!filter||!volume||!rumble||!pulse||!breath)return;
+  const t=ctx.currentTime;
+  const porsche=car==="porsche";
+  const level=on && car!=="amg" ? Math.max(0,Math.min(1,(t-startTime-.95)/.72)):0;
+  const load=Number(gas*(gear<0?-1:1)>0);
+  const rpm=Math.min(7400,Math.max(850,speed*3.6*([0,175,94,66,50,40,32][Math.abs(gear)]??175))+load*390);
+  // Three firing events per revolution, plus a quieter bank pulse and air noise.
+  const hz=rpm/20;
+  const shift=gear>lastGear && load;
+  lastGear=gear;
+  engine.frequency.setTargetAtTime(porsche?hz:42+Math.min(245,speed*4.1+Math.abs(gas)*24),t,.12);
+  pulse.frequency.setTargetAtTime(hz*.5,t,.12);
+  filter.frequency.setTargetAtTime(porsche?(inside?310:480)+hz*1.4+load*(inside?190:530):245+speed*12+Math.abs(gas)*195,t,.11);
+  const mix=level*(porsche&&inside?.72:1)*(porsche&&shift?.48:1);
+  volume.gain.setTargetAtTime(mix*(.075+(porsche?load:Math.abs(gas))*.06),t,.075);
+  rumble.gain.setTargetAtTime(porsche?mix*(.034+.052*load):0,t,.09);
+  breath.gain.setTargetAtTime(porsche?mix*(.014+.072*load):0,t,.1);
 }
 export function clickAudio(start = false) {
   if (!ctx) return;

@@ -236,7 +236,7 @@ export function TireEffects({
     }
     // Share a fixed pool and draw call with the tire spray. Spawn at the
     // interpolated outlets, then let exhaust disperse in world coordinates.
-    const running = c.engine && !s.crashed && performance.now() >= (c.startUntil ?? 0);
+    const running = c.car!=="amg" && c.engine && !s.crashed && performance.now() >= (c.startUntil ?? 0);
     if (running && now >= e.nextExhaust) {
       const startup = performance.now() - (c.startUntil ?? 0) < 1300;
       const throttle = c.keys.has("KeyW") || c.keys.has("ArrowUp");

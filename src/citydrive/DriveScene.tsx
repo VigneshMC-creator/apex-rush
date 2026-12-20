@@ -401,7 +401,7 @@ function DriveSceneImpl({
     timer.current += dt;
     if (timer.current >= 0.1) {
       timer.current = 0;
-      engineAudio(c.engine, s.speed / 3.6, gas, c.car==="amg", s.gear, !outside(c.mode));
+      engineAudio(c.engine, s.speed / 3.6, gas, c.car, s.gear, !outside(c.mode));
       const currentSpeed = String(Math.round(s.speed));
       hud.current?.setAttribute("aria-valuenow", currentSpeed);
       if (hudSpeed.current) hudSpeed.current.textContent = currentSpeed;

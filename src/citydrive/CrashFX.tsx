@@ -5,35 +5,69 @@ import type { Drive } from "./physics";
 import type { Controls } from "./DriveScene";
 
 // Work in vehicle coordinates, leaving cached GLBs and moving wheels untouched.
-function buckle(body:T.Object3D, rig:T.Object3D) {
-  body.updateWorldMatrix(true,true);
-  const inv = rig.matrixWorld.clone().invert();
-  const original = new Map<T.Mesh,T.BufferGeometry>();
-  const p = new T.Vector3();
+function buckle(body:T.Object3D,rig:T.Object3D,drive:Drive){
+  const original=new Map<T.Mesh,T.BufferGeometry>();
+  const hit=new T.Vector3(drive.hitX,0,drive.hitZ).normalize();
+  const reach=Math.abs(hit.x)*.92+Math.abs(hit.z)*2.2;
+  const jobs:T.Mesh[]=[];
   body.traverse(mesh=>{
-    if (!(mesh instanceof T.Mesh) || mesh instanceof T.InstancedMesh) return;
-    const toRig = inv.clone().multiply(mesh.matrixWorld);
-    const geo = mesh.geometry as T.BufferGeometry;
-    if (!geo.boundingBox) geo.computeBoundingBox();
-    if (!geo.boundingBox || geo.boundingBox.clone().applyMatrix4(toRig).min.z > -1.2) return;
-    const local = toRig.clone().invert();
-    const copy = geo.clone();
-    const pos = copy.attributes.position;
-    for(let i=0;i<pos.count;i++){
-      p.fromBufferAttribute(pos,i).applyMatrix4(toRig);
-      const crush = T.MathUtils.smoothstep(-p.z,1.22,2.25);
-      if(!crush) continue;
-      p.y += crush*(.14+.085*Math.sin(10*p.x+5*p.z));
-      p.z += crush*(.39+.1*Math.cos(p.x*6));
-      p.x *= 1+crush*.058;
-      p.applyMatrix4(local);
-      pos.setXYZ(i,p.x,p.y,p.z);
-    }
-    copy.computeBoundingSphere();
-    original.set(mesh,geo);
-    mesh.geometry=copy;
+    if(mesh instanceof T.Mesh && !(mesh instanceof T.InstancedMesh) && mesh.geometry.attributes.position)
+      jobs.push(mesh);
   });
-  return ()=>original.forEach((geo,m)=>{m.geometry.dispose();m.geometry=geo});
+  // Process visible panels first and yield between small vertex batches.
+  function* deform(){
+    const p=new T.Vector3();
+    for(const mesh of jobs){
+      mesh.updateWorldMatrix(true,false);
+      const toRig=rig.matrixWorld.clone().invert().multiply(mesh.matrixWorld);
+      const geo=mesh.geometry as T.BufferGeometry;
+      if(geo.boundingBox){
+        const box=geo.boundingBox.clone().applyMatrix4(toRig);
+        if((hit.x>0?box.max.x:box.min.x)*hit.x+(hit.z>0?box.max.z:box.min.z)*hit.z<reach*.55)continue;
+      }
+      const source=geo.attributes.position;
+      const local=toRig.clone().invert();
+      const array=new Float32Array(source.count*3);
+      let changed=false;
+      for(let i=0;i<source.count;i++){
+        p.fromBufferAttribute(source,i).applyMatrix4(toRig);
+        const crush=T.MathUtils.smoothstep(p.dot(hit),reach*.55,reach);
+        if(crush>0){
+          changed=true;
+          const along=p.x*hit.z-p.z*hit.x;
+          p.y+=crush*(.09+.072*Math.sin(11*along+5*p.z));
+          p.addScaledVector(hit,-crush*(.32+.08*Math.cos(along*7)));
+        }
+        p.applyMatrix4(local).toArray(array,i*3);
+        if((i&1023)===1023)yield;
+      }
+      if(!changed)continue;
+      // Replace only the position attribute. Keep the cached GLB immutable.
+      const copy=new T.BufferGeometry();
+      copy.index=geo.index;copy.groups=geo.groups;
+      copy.attributes={...geo.attributes,position:new T.BufferAttribute(array,3)};
+      copy.boundingSphere=geo.boundingSphere?.clone()??null;
+      if(copy.boundingSphere)copy.boundingSphere.radius*=1.3;
+      original.set(mesh,geo);mesh.geometry=copy;
+      yield;
+    }
+  }
+  const work=deform();
+  let done=false;
+  return {
+    advance(){
+      if(done)return;
+      const end=performance.now()+1.25;
+      do{done=!!work.next().done}while(!done&&performance.now()<end);
+    },
+    restore(){
+      for(const [mesh,geo] of original){
+        const copy=mesh.geometry;mesh.geometry=geo;
+        copy.index=null;copy.attributes={position:copy.attributes.position};
+        copy.dispose();
+      }
+    }
+  };
 }
 
 function plume(){
@@ -47,7 +81,7 @@ function plume(){
   const group=new T.Group();
   const light=new T.PointLight(0xff500c,0,6);
   light.position.set(.34,.51,-2.12);
-  group.add(light);
+  // Keep the light count stable through impact and repair.
   const particles=Array.from({length:58},(_,i)=>{
     const smoke=i<24, spark=i>=46;
     const mat=new T.SpriteMaterial({map,transparent:true,depthWrite:false,
@@ -63,8 +97,8 @@ function plume(){
 export function CrashFX({sim,controls}:{sim:{current:Drive};controls:{current:Controls}}){
   const fx=useMemo(plume,[]);
   const damaged=useRef<T.Object3D|null>(null);
-  const restore=useRef<(()=>void)|undefined>(undefined);
-  useEffect(()=>()=>{restore.current?.();fx.map.dispose();fx.particles.forEach(p=>p.mat.dispose())},[fx]);
+  const damage=useRef<ReturnType<typeof buckle>|undefined>(undefined);
+  useEffect(()=>()=>{damage.current?.restore();fx.map.dispose();fx.particles.forEach(p=>p.mat.dispose())},[fx]);
   useFrame(({clock})=>{
     const rig=fx.group.parent;
     if(!rig)return;
@@ -72,11 +106,12 @@ export function CrashFX({sim,controls}:{sim:{current:Drive};controls:{current:Co
     fx.group.visible=active;
     const body=active?rig.getObjectByName(controls.current.car==="porsche"?"Porsche exterior":controls.current.car):null;
     if(damaged.current!==(body??null)){
-      restore.current?.();
-      restore.current=body?buckle(body,rig):undefined;
+      damage.current?.restore();
+      damage.current=body?buckle(body,rig,sim.current):undefined;
       damaged.current=body??null;
     }
-    if(!active)return;
+    if(!active){fx.light.intensity=0;return}
+    damage.current?.advance();
     const t=clock.elapsedTime;
     fx.light.intensity=15+3*Math.sin(t*37)+4*Math.sin(t*21);
     for(const {sprite,mat,smoke,spark,seed} of fx.particles){
@@ -91,5 +126,5 @@ export function CrashFX({sim,controls}:{sim:{current:Drive};controls:{current:Co
       if(!smoke&&!spark)mat.color.setRGB(1,.025+.39*(1-life)**4,.004);
     }
   });
-  return <primitive object={fx.group}/>;
+  return <><primitive object={fx.group}/><primitive object={fx.light}/></>;
 }

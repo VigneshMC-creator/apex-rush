@@ -167,7 +167,7 @@ export function App() {
         c.engine = false;
         setRunning(false);
         c.keys.clear();
-        cameraView("side");
+        if(!outside(c.mode))cameraView("chase");
       } else {
         ++request.current;
         setCameraStatus("");
@@ -205,7 +205,7 @@ export function App() {
     if (key === "KeyB" && !c.crashed) {
       c.engine = !c.engine;
       setRunning(c.engine);
-      ignition(c.engine);
+      ignition(c.engine,c.car==="amg");
       c.startUntil = c.engine ? performance.now() + 720 : 0;
       if (c.engine) {
         c.door = false;
