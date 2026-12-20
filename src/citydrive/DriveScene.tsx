@@ -1,3 +1,6 @@
+import { RaceWorld } from "./RaceWorld";
+import type { Friends } from "./Friends";
+import type { Race, Position } from "./Race";
 import {projectVideo} from "./DashVideo";
 import { Alpine, RoadDetails } from "./Alpine";
 
@@ -14,7 +17,7 @@ import { Environment, Lightformer } from "@react-three/drei";
 import * as T from "three";
 import { engineAudio, clickAudio } from "./audio";
 import {
-  exitAt,
+  exitAt, duneX, duneWidth,
   cityBounds,
   MAX_SPEED_KMH,
   chassisContact,
@@ -34,6 +37,9 @@ import { Porsche } from "../game/Porsche";
 import type { NeonColor, Weather } from "./settings";
 import { Rainfall, WindshieldRain } from "./Rain";
 export type Controls = {
+  friends?:Friends;
+  race?:Race;
+  spawn?:Position;
   apple: import("./apple").ApplePlayer;
   media?: boolean;
   center?: () => void;
@@ -202,10 +208,26 @@ function DriveSceneImpl({
       c.door = false;
       c.media = false;
       s.reset(c.map);
+      if(c.spawn){
+        const p=c.spawn;c.spawn=undefined;
+        s.x=s.previousX=p.x+Math.sin(p.yaw)*8;
+        s.z=s.previousZ=p.z+Math.cos(p.yaw)*8;
+        s.yaw=s.previousYaw=p.yaw;
+      }
+      if(c.race&&!c.race.result){
+        if(!c.race.placed&&c.map==="dunes")c.race.place(s);
+        else if(c.race.placed){c.friends?.cancel();c.race.result="cancelled"}
+      }
 
       last.current = c.reset;
     }
     s.map = c.map;
+    const race=c.race;
+    const net=c.friends;
+    s.remoteObstacle=net?.host&&net.connected&&net.remote?.map===c.map&&performance.now()-net.received<2000?net.remote:undefined;
+    s.trafficSync=net?.connected&&!net.host&&net.traffic?.map===c.map&&performance.now()-net.trafficReceived<2500?net.traffic:undefined;
+    s.closedCourse=!!race?.placed&&c.map==="dunes";
+    const waiting=s.closedCourse&&!race!.result&&race!.countdown>0;
     s.wetness = T.MathUtils.damp(s.wetness, c.weather === "clear" ? 0 : 1, 1.5, Math.min(dt, 0.05));
     const gas =
         Number(k.has("KeyW") || k.has("ArrowUp")) -
@@ -217,14 +239,17 @@ function DriveSceneImpl({
     s.step(
       {
         powered:c.engine,
-        gas: c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
-        turn,
+        gas: !waiting && c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
+        turn:waiting?0:turn,
         drift: k.has("Space"),
         boost: k.has("ShiftLeft") || k.has("ShiftRight"),
       },
       c.car,
       dt,
     );
+    if(waiting){s.vx=s.vz=0;race!.place(s)}
+    race?.advance(Math.min(dt,.05),s);
+    c.friends?.tick({x:s.x,z:s.z,yaw:s.yaw,speed:s.speed,map:c.map,car:c.car,paint:c.paint[c.car],time:c.time,weather:c.weather},race,s);
     if(c.engine && !s.fuel)c.onEmpty?.();
     if (!!c.crashed !== s.crashed) {
       c.crashed = s.crashed;
@@ -232,7 +257,13 @@ function DriveSceneImpl({
     }
     c.here = s;
     const nextMap = exitAt(c.map, s.x, s.z);
-    if (nextMap && !s.crashed) c.travel?.(nextMap);
+    if(nextMap&&!s.crashed){
+      if(c.map==="snow"&&nextMap==="dunes"){
+        const z=-11965;
+        c.spawn={x:duneX(z)-2.4*duneWidth(z),z,yaw:Math.PI+Math.atan2(duneX(z+1)-duneX(z-1),2),speed:0,map:"dunes",car:c.car,time:c.time,weather:c.weather};
+      }
+      c.travel?.(nextMap);
+    }
     if (!ready.current) {
       ready.current = true;
       onReady();
@@ -340,13 +371,13 @@ function DriveSceneImpl({
           look.current.x-(c.mode==="chase"?chaseLag.current:0);
         const spec = vehicleSpecs[car];
         const radius = c.mode==="drone"?12+pace*4:
-          ((c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes") ? 3.9 : 3.36)+pace*.36 : 3) + spec.halfLength) *
+          ((c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") ? 3.9 : 3.36)+pace*.36 : 3) + spec.halfLength) *
           Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
             radius *
-              (c.mode==="drone"?.84:c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes") ? .345 : .295) : c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19) +
+              (c.mode==="drone"?.84:c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") ? .345 : .295) : c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19) +
             look.current.y * 3,
           g.position.z + radius * Math.cos(theta),
         );
@@ -356,7 +387,7 @@ function DriveSceneImpl({
           camera.position.z = g.position.z - radius * Math.cos(theta);
           camera.position.y = g.position.y + radius * 0.48;
         }
-        if(map==="alpine" && (c.mode==="chase"||c.mode==="drone")){
+        if((map==="alpine"||map==="dunes"||map==="snow") && (c.mode==="chase"||c.mode==="drone")){
           const rise=groundHeight(map,camera.position.x,camera.position.z)-street.height;
           camera.position.y+=rise*(c.mode==="chase"?.82:.5);
         }
@@ -367,7 +398,7 @@ function DriveSceneImpl({
         const lead=c.mode==="drone"?4+pace*3:c.mode==="chase"?pace*1.5:0;
         camera.lookAt(
           g.position.x-lead*Math.sin(yaw),
-          g.position.y + spec.height * (c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes") ? .58 : .45) : 0.06),
+          g.position.y + spec.height * (c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") ? .58 : .45) : 0.06),
           g.position.z-lead*Math.cos(yaw),
         );
         if(c.mode==="chase")camera.rotateZ(chaseLag.current*.14);
@@ -377,7 +408,7 @@ function DriveSceneImpl({
       c.mode === "cockpit" ? Math.min(0.3, s.speed / 450) : 0;
     speedMotion.current?.style.setProperty("opacity", motion.toFixed(3));
     if (camera instanceof T.PerspectiveCamera) {
-      const far=(map==="alpine"||map==="valley"||map==="dunes")?900:540;
+      const far=(map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?900:540;
       const near = outside(c.mode) ? .32 : .035;
       if(camera.far!==far || camera.near!==near){
         camera.far=far; camera.near=near; camera.updateProjectionMatrix();
@@ -388,7 +419,7 @@ function DriveSceneImpl({
           ? (car !== "amg" ? 64 : 66) -
             Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
-            ? ((map==="alpine"||map==="valley"||map==="dunes") && c.mode === "chase" ? 54 : 47)
+            ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") && c.mode === "chase" ? 54 : 47)
             : 65) + Math.min(10, s.speed / 25),
         4,
         Math.min(dt, 0.05),
@@ -401,7 +432,7 @@ function DriveSceneImpl({
     if(c.youtube && g)projectVideo(camera,g,car==="amg",c.mode==="cockpit"||c.mode==="wide");
     if (sun.current) {
       sun.current.position.set(
-        s.x + (time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes")?-10:-13) : 34),
+        s.x + (time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?-10:-13) : 34),
         groundHeight(map, s.x, s.z) + (time === "evening" ? 10 : 31),
         s.z - (time === "evening" ? 55 : 77),
       );
@@ -438,23 +469,23 @@ function DriveSceneImpl({
             : time === "night"
             ? "#000000"
             : time === "evening"
-              ? ((map==="alpine"||map==="valley"||map==="dunes")?"#f8b48c":"#c79b79")
+              ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?"#f8b48c":"#c79b79")
               : "#b4bec3",
-          map==="alpine"?14:weather === "clear" ? (map==="valley"?90:38) : 32,
-          map==="alpine"?(weather==="clear"?275:165):weather === "clear" ? (map==="dunes"?575:map==="valley"?675:315) : 235,
+          map==="snow"?35:map==="alpine"?14:weather === "clear" ? (map==="valley"?90:38) : 32,
+          map==="snow"?(weather==="clear"?425:230):map==="alpine"?(weather==="clear"?275:165):weather === "clear" ? (map==="dunes"?575:map==="valley"?675:315) : 235,
         ]}
       />
       <hemisphereLight
         args={[
           time === "evening" ? "#c7d6ff" : "#e6f2ff",
           time === "evening" ? "#886177" : "#898278",
-          time === "night" ? 0.55 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes")?1.5:.88) : weather === "clear" ? 1.45 : 1.1,
+          time === "night" ? 0.55 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?1.5:.88) : weather === "clear" ? 1.45 : 1.1,
         ]}
       />
       <directionalLight
         ref={sun}
         position={[34, 31, -77]}
-        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes")?3.25:1.85) : 4.15}
+        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?3.25:1.85) : 4.15}
         color={time === "evening" ? "#ffb475" : "#fff0d6"}
       />
       <Environment resolution={64}>
@@ -478,8 +509,9 @@ function DriveSceneImpl({
           scale={[6, 2.5, 1]}
         />
       </Environment>
+      <RaceWorld controls={controls}/>
       <RoadDetails key={map} map={map} sim={sim} controls={controls}/>
-      {map==="alpine"||map==="dunes"?<>
+      {map==="alpine"||map==="dunes"||map==="snow"?<>
         <Alpine key={map} sim={sim} controls={controls}/>
         <Traffic map={map} sim={sim} night={time!=="day"}/>
       </>:map==="valley"?<>

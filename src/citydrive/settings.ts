@@ -37,7 +37,7 @@ export function restore(low: boolean): Settings {
       quality: ["low", "medium", "high"],
       car: ["porsche", "bmw-e30", "amg"] satisfies Car[],
       weather: Object.keys(weatherOptions),
-      map: ["city", "country", "highway", "valley", "alpine","dunes"],
+      map: ["city", "country", "highway", "valley", "alpine","dunes","snow"],
       time: ["day", "evening", "night"],
       neonColor: Object.keys(neonColors),
     })) {

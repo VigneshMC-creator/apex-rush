@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import { duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
+import { snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
 export type Point = { x: number; z: number; name?: string };
 const streets = [
   "Westgate",
@@ -145,7 +145,7 @@ export function drawMap(
   ctx.lineWidth = city ? Math.max(3, zoom * 6) : 20;
   ctx.strokeStyle = "#31455a";
   ctx.beginPath();
-  if(c.map==="alpine"||c.map==="dunes"){for(let i=s.z-280;i<s.z+280;i+=2)ctx.lineTo(X((c.map==="dunes"?duneX:passX)(i)),Z(i))} else if(c.map==="valley"){
+  if(c.map==="alpine"||c.map==="dunes"||c.map==="snow"){for(let i=s.z-280;i<s.z+280;i+=2)ctx.lineTo(X((c.map==="snow"?snowX:c.map==="dunes"?duneX:passX)(i)),Z(i))} else if(c.map==="valley"){
     ctx.lineWidth=Math.max(3,zoom*10);
     for(const p of valleyLoop) ctx.lineTo(X(p.x),Z(p.z));
     ctx.closePath();
@@ -169,7 +169,7 @@ export function drawMap(
     ? street(s)
     : c.map === "highway"
       ? "Highway"
-      : c.map==="dunes"?"Sand Dunes · "+(12+s.z/1000).toFixed(1)+" km": c.map==="valley" ? "Ember Valley" : c.map==="alpine"?"Alpine Pass · "+Math.max(0,32+s.z/1000).toFixed(1)+" km" : "Country road";
+      : c.map==="snow"?"Frost Summit · "+Math.max(0,30+s.z/1000).toFixed(1)+" km": c.map==="dunes"?"Sand Dunes · "+(12+s.z/1000).toFixed(1)+" km": c.map==="valley" ? "Ember Valley" : c.map==="alpine"?"Alpine Pass · "+Math.max(0,32+s.z/1000).toFixed(1)+" km" : "Country road";
   if (target) {
     const points = c.map==="valley" ? valleyRoute(s,target) : route(s, target);
     ctx.strokeStyle = "#ffbd57";
@@ -240,7 +240,8 @@ export function Navigation({
     c.media = false;
     refresh((t) => t + 1);
   };
-  if(c.map==="dunes")return <section className="routing"><strong>Sand Dunes</strong><p>{(12+here.z/1000).toFixed(1)} km north to Highway · South to V City</p><button onClick={()=>set()}>Return to drive</button></section>;
+  if(c.map==="snow")return <section className="routing"><strong>Frost Summit</strong><p>{Math.max(0,30+here.z/1000).toFixed(1)} km to Alpine Pass · Return to Sand Dunes</p><button onClick={()=>set()}>Return to drive</button></section>;
+  if(c.map==="dunes")return <section className="routing"><strong>Sand Dunes</strong><p>{(12+here.z/1000).toFixed(1)} km north to Frost Summit · South to V City</p><button onClick={()=>set()}>Return to drive</button></section>;
   if(c.map==="alpine")return <section className="routing"><strong>Alpine Pass</strong>
      <p>{(32+here.z/1000).toFixed(1)} km north to Ember Valley · {Math.abs(here.z/1000).toFixed(1)} km south to City</p>
      <button onClick={()=>set()}>Return to drive</button></section>;

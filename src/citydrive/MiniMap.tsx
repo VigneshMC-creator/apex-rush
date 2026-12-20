@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Controls } from "./DriveScene";
 import type { Drive } from "./physics";
-import { duneX,passX,valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
+import { trafficCount,snowX,duneX,passX,valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
 import { route } from "./Navigation";
 
 export function MiniMap({ controls }: {controls:{current:Controls}}) {
@@ -21,7 +21,7 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
       ctx.translate(-x,-z);
       ctx.lineCap="round";
       ctx.beginPath();
-      if(map==="alpine"||map==="dunes"){for(let i=z-140;i<z+140;i+=2)ctx.lineTo((map==="dunes"?duneX:passX)(i),i)} else if (map === "valley") {
+      if(map==="alpine"||map==="dunes"||map==="snow"){for(let i=z-140;i<z+140;i+=2)ctx.lineTo((map==="snow"?snowX:map==="dunes"?duneX:passX)(i),i)} else if (map === "valley") {
         ctx.fillStyle="#296679";ctx.fillRect(-1300,-100,2400,200);
         for(const p of valleyLoop) ctx.lineTo(p.x,p.z);
         ctx.closePath();
@@ -44,7 +44,8 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
         ctx.fillStyle="#ffc44e";ctx.beginPath();ctx.arc(destination.x,destination.z,5,0,7);ctx.fill();
       }
       ctx.fillStyle="#ff8d68";
-      for (const car of (here as Drive).traffic.slice(0,map==="city"?undefined:6)) ctx.fillRect(car.x-1.6,car.z-1.6,3.2,3.2);
+      for (const car of ((here as Drive).closedCourse?[]:(here as Drive).traffic.slice(0,trafficCount(map)))) ctx.fillRect(car.x-1.6,car.z-1.6,3.2,3.2);
+      const friend=controls.current.friends?.remote;if(friend?.map===map&&controls.current.friends?.connected){ctx.fillStyle="#54ceff";ctx.beginPath();ctx.arc(friend.x,friend.z,3.5,0,Math.PI*2);ctx.fill()}
       ctx.restore();
       ctx.fillStyle="white";ctx.strokeStyle="#18222b";ctx.lineWidth=3;
       ctx.beginPath();ctx.moveTo(160,158);ctx.lineTo(176,205);ctx.lineTo(160,196);ctx.lineTo(144,205);ctx.closePath();ctx.stroke();ctx.fill();

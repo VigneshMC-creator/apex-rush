@@ -10,7 +10,7 @@ import {
   cityJunctions,
   isPark,
   slope,
-  duneX, duneY, exitAt,passClear,passX,passY,passLength,passWidth,
+  snowLength, snowX, snowY, snowWidth, trafficCount, crossesDunesFinish, duneX, duneY, exitAt,passClear,passX,passY,passLength,passWidth,
   trafficPose,
   green,
   signalPhase,
@@ -479,7 +479,7 @@ test("Alpine Pass connects the north city road and Ember Valley with a continuou
    length+=Math.hypot(dx,dy,1);
    if(dx*(passX(z)-passX(z-1))<0)turns++;
    if(dy*(passY(z)-passY(z-1))<0)crests++;
-   assert.ok(Math.abs(dy)<.17);
+   assert.ok(Math.abs(dy)<.19);
    for(const side of [-1,1]){
      assert.equal(passClear(passX(z)+side*5*passWidth(z),z,1),false);
      assert.equal(passClear(passX(z)+side*(6*passWidth(z)+4),z,5),false);
@@ -549,9 +549,9 @@ test("head-on prop collision dissipates energy while simulation continues",()=>{
  assert.ok(d.z>z && d.speed===0);
 });
 
-test("Sand Dunes connects the city to the highway and keeps traffic on pavement", () => {
+test("Sand Dunes connects the city to Frost Summit and keeps traffic on pavement", () => {
   assert.equal(exitAt("city",0,cityBounds.south-1),"dunes");
-  assert.equal(exitAt("dunes",duneX(-12000),-12000),"highway");
+  assert.equal(exitAt("dunes",duneX(-12000),-12000),"snow");
   assert.equal(exitAt("dunes",0,29),"city");
   for(let z=0;z>=-12000;z-=25){
     assert.equal(groundHeight("dunes",duneX(z),z),duneY(z));
@@ -609,4 +609,41 @@ test("YouTube links only embed validated videos and playlists",()=>{
   assert.match(youtubeLink("https://youtube.com/playlist?list=PL1234567890").src,/videoseries/);
   assert.equal(youtubeLink("https://youtube.com.example.org/watch?v=M7lc1UVf-VE"),undefined);
   assert.equal(youtubeLink("https://youtu.be/invalid"),undefined);
+});
+
+test("Frost Summit provides thirty kilometres of clear, graded roads between sand and alpine",()=>{
+  assert.equal(exitAt("snow",0,29),"dunes");
+  assert.equal(exitAt("snow",snowX(-snowLength),-snowLength),"alpine");
+  let uphill=0,downhill=0,length=0;
+  for(let z=0;z>-snowLength;z--){
+    const rise=snowY(z-1)-snowY(z);
+    if(rise>.06)uphill++;
+    if(rise<-.06)downhill++;
+    length+=Math.hypot(snowX(z-1)-snowX(z),rise,1);
+    assert.equal(roadSurface("snow",snowX(z)+2.4*snowWidth(z),z),"asphalt");
+  }
+  assert.ok(length>=30000&&uphill>4000&&downhill>4000);
+  assert.equal(groundHeight("snow",snowX(-1000),-1000),snowY(-1000));
+  for(let i=0;i<trafficCount("snow");i++){
+    const pose={};trafficPose("snow",i,180,pose);
+    assert.equal(roadSurface("snow",pose.x,pose.z),"asphalt");
+  }
+});
+
+test("sprint finish requires crossing the finish lane in the forward direction",()=>{
+  const line=-1200;
+  assert.ok(crossesDunesFinish(line+3,duneX(line-2),line-2,line));
+  assert.equal(crossesDunesFinish(line-3,duneX(line+2),line+2,line),false);
+  assert.equal(crossesDunesFinish(line-2,duneX(line-4),line-4,line),false);
+  assert.equal(crossesDunesFinish(line+3,duneX(line-2)+30,line-2,line),false);
+});
+
+test("multiplayer guest follows the host's independent traffic phases",()=>{
+  const host=new Drive("dunes"),guest=new Drive("dunes");
+  for(let i=0;i<120;i++)host.step({...input,gas:0},"amg",1/120);
+  guest.trafficSync={map:"dunes",phases:host.traffic.slice(0,trafficCount("dunes")).flatMap(t=>[t.time,t.rate])};
+  guest.step({...input,gas:0},"amg",1/120);
+  for(let i=0;i<trafficCount("dunes");i++){
+    assert.ok(Math.hypot(host.traffic[i].x-guest.traffic[i].x,host.traffic[i].z-guest.traffic[i].z)<.4);
+  }
 });

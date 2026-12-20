@@ -1,3 +1,6 @@
+import { Friends } from "./Friends";
+import { Race, type Position } from "./Race";
+import { RacePanel } from "./RaceWorld";
 import { ApplePanel } from "./ApplePanel";
 import { cabinMusic } from "./CabinMusic";
 import { MiniMap } from "./MiniMap";
@@ -70,13 +73,15 @@ export function App() {
     try { localStorage.setItem("apex.seat.cm", String(cm)); } catch { /* Session only */ }
   }
   const [temp, setTemp] = useState(initial.temp);
+  const [friends]=useState(()=>new Friends());
   const controls = useRef<Controls>({
       ...initial,
+      friends,
       paint:{amg:"#134da4",porsche:"#e8e9e5","bmw-e30":"#080a10"},
       seat,
       apple,
       music: false,
-      mode: initial.car === "porsche" && !["alpine","valley","dunes"].includes(initial.map) ? "cockpit" : "chase",
+      mode: initial.car === "porsche" && !["alpine","valley","dunes","snow"].includes(initial.map) ? "cockpit" : "chase",
       keys: new Set(),
       reset: 0,
       left: false,
@@ -96,9 +101,9 @@ export function App() {
   const [mode, setMode] = useState<View>(controls.current.mode),
     [quality, setQuality] = useState(initial.quality),
     [pendingQuality, setPendingQuality] = useState(initial.quality);
-  const [porscheExteriorReady, setPorscheExteriorReady] = useState(["alpine","valley","dunes"].includes(initial.map) && initial.car==="porsche");
+  const [porscheExteriorReady, setPorscheExteriorReady] = useState(["alpine","valley","dunes","snow"].includes(initial.map) && initial.car==="porsche");
   const exteriorLoaded = useRef(porscheExteriorReady);
-  const [cabinReady,setCabinReady]=useState(!["alpine","valley","dunes"].includes(initial.map) && initial.car==="porsche");
+  const [cabinReady,setCabinReady]=useState(!["alpine","valley","dunes","snow"].includes(initial.map) && initial.car==="porsche");
   const cabinLoaded=useRef(cabinReady);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
@@ -176,6 +181,9 @@ export function App() {
     };
     c.appleAction = (action) => void apple.action(action, music.current);
     c.travel = (v) => {
+      if(c.race?.placed&&!c.race.result&&v!=="dunes"){
+        c.friends?.cancel();c.race.result="cancelled";
+      }
       c.destination = undefined;
       c.map = v;
       c.reset++;
@@ -300,7 +308,11 @@ export function App() {
       }
       if (!e.repeat) accessory(e.code);
       if (!e.repeat && e.code === "KeyC") toggle();
-      if (!e.repeat && e.code === "KeyR") controls.current.reset++;
+      if (!e.repeat && e.code === "KeyR") {
+        const c=controls.current;
+        c.friends?.cancel();if(c.race&&!c.race.result)c.race.result="cancelled";
+        c.reset++;
+      }
     };
     const up = (e: KeyboardEvent) => controls.current.keys.delete(e.code);
     const blur = () => {
@@ -322,14 +334,39 @@ export function App() {
     setDisplayProgress(100);
     requestAnimationFrame(()=>requestAnimationFrame(()=>setReady(true)));
   }, []);
+  function startRace(race:Race){
+    const c=controls.current;
+    c.race=race;
+    c.keys.clear();
+    c.travel?.("dunes");
+    if(!c.engine){unlockAudio();ignition(true,c.car==="amg");c.engine=true;setRunning(true)}
+    c.startUntil=0;
+    cameraView("chase");
+    displayApple(false);
+  }
+  useEffect(()=>{
+    friends.onStart=startRace;
+    friends.onResult=win=>{if(controls.current.race)controls.current.race.result=win?"win":"loss"};
+    friends.onCancel=()=>{if(controls.current.race&&!controls.current.race.result)controls.current.race.result="cancelled"};
+    friends.onFollow=(p:Position)=>{
+      const c=controls.current;
+      if(c.race&&!c.race.result)return;
+      if(c.map!==p.map||!c.here||Math.hypot(c.here.x-p.x,c.here.z-p.z)>120 || Math.hypot(c.here.x-p.x,c.here.z-p.z)<4){
+        c.spawn=p;c.travel?.(p.map);
+      }
+      c.time=p.time;setTime(p.time);c.weather=p.weather;setWeather(p.weather);
+    };
+    return ()=>{friends.onStart=undefined;friends.onResult=undefined;friends.onCancel=undefined;friends.onFollow=undefined;friends.close()};
+  },[friends]);
   return (
     <main className={outside(mode) ? "game exterior" : "game"}>
       {outside(mode) && <select aria-label="Travel to" title="Travel to another map" value={map}
         style={{position:"absolute",zIndex:5,left:"3%",top:"15%",background:"#101822bc",border:"1px solid #ffffff40",borderRadius:16,color:"white",padding:"6px 10px",fontSize:12}}
         onChange={e=>controls.current.travel?.(e.target.value as Controls["map"])}>
         <option value="city">V City</option><option value="dunes">Sand Dunes</option><option value="valley">Ember Valley</option>
-        <option value="alpine">Alpine Pass</option><option value="country">Country road</option><option value="highway">Highway</option>
+        <option value="snow">Frost Summit · 30 km</option><option value="alpine">Alpine Pass</option><option value="country">Country road</option><option value="highway">Highway</option>
       </select>}
+      <RacePanel controls={controls} start={()=>startRace(new Race("ai",true))}/>
       {outside(mode) && <MiniMap controls={controls} />}
       {crashed && <button className="wreck" onClick={() => controls.current.reset++}>
         Engine fire · Press R or tap to reset
@@ -484,7 +521,7 @@ export function App() {
             }}
           >
             <option value="dunes">Sand Dunes · 12 km</option>
-            <option value="alpine">Alpine Pass · 32+ km</option>
+            <option value="snow">Frost Summit · 30 km</option><option value="alpine">Alpine Pass · 32+ km</option>
             <option value="valley">Ember Valley · Mountain loop</option>
             <option value="city">V City</option>
             <option value="highway">Highway</option>

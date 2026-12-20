@@ -4,8 +4,8 @@ import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import {
-  vehicles,
-  duneY,passY,elevation, valleyHeight,
+  vehicles,trafficCount,
+  snowY,duneY,passY,elevation, valleyHeight,
   porscheBodyOffset,
   frontWheelAngle,
   tireContactHeight,
@@ -266,13 +266,13 @@ function TrafficBand({
     } = temp;
     let count = 0,
       shadowCount = 0;
-    for (let i = 0; i < (map === "city" ? vehicles : 6); i++) {
+    for (let i = 0; !sim.current.closedCourse && i < trafficCount(map); i++) {
       sim.current.renderTraffic(i, p);
       const d = (camera.position.x - p.x) ** 2 + (camera.position.z - p.z) ** 2;
       if (d > 118 ** 2 || d < 22 ** 2 !== near) continue;
-      o.position.set(p.x, map==="dunes"?duneY(p.z):map==="alpine"?passY(p.z):map === "city" ? elevation(p.z) : map === "valley" ? valleyHeight(p.z) : 0, p.z);
+      o.position.set(p.x, map==="snow"?snowY(p.z):map==="dunes"?duneY(p.z):map==="alpine"?passY(p.z):map === "city" ? elevation(p.z) : map === "valley" ? valleyHeight(p.z) : 0, p.z);
       o.rotation.set(
-        map==="dunes"?-Math.atan((duneY(p.z+1)-duneY(p.z-1))/2):map==="alpine"?-Math.atan((passY(p.z+1)-passY(p.z-1))/2):map === "city" ? -Math.atan(slope(p.z)) : map === "valley" ? -Math.atan((valleyHeight(p.z+1)-valleyHeight(p.z-1))/2) : 0,
+        map==="snow"?-Math.atan((snowY(p.z+1)-snowY(p.z-1))/2):map==="dunes"?-Math.atan((duneY(p.z+1)-duneY(p.z-1))/2):map==="alpine"?-Math.atan((passY(p.z+1)-passY(p.z-1))/2):map === "city" ? -Math.atan(slope(p.z)) : map === "valley" ? -Math.atan((valleyHeight(p.z+1)-valleyHeight(p.z-1))/2) : 0,
         p.yaw - Math.PI / 2,
         0,
       );

@@ -51,21 +51,29 @@ export const vehicleSpecs = {
     height: 1.43,
   },
 } as const;
-export type RoadMap = "city" | "highway" | "country" | "valley" | "alpine" | "dunes";
+export type RoadMap = "city" | "highway" | "country" | "valley" | "alpine" | "dunes" | "snow";
 export const duneX=(z:number)=>115*(1-Math.cos(z/340))+19*(1-Math.cos(z/95));
-export const duneY=(z:number)=>9*(Math.cos(z/210)-1)+2*(1-Math.cos(z/71));
+export const duneY=(z:number)=>34*(Math.cos(z/245)-1)+6*(1-Math.cos(z/98))+6*Math.sin(-z/450);
+export const snowLength=30000;
+export const snowX=(z:number)=>90*(1-Math.cos(z/190))+38*(1-Math.cos(z/71))+120*(1-Math.cos(z/490));
+export const snowY=(z:number)=>.014*-z+32*(1-Math.cos(z/270))+9*(1-Math.cos(z/110))+4*Math.sin(-z/95);
+export const snowWidth=(z:number)=>Math.hypot(1,(snowX(z+1)-snowX(z-1))*.5);
+const snowOffset=(x:number,z:number)=>x-snowX(z);
 export const duneWidth=(z:number)=>Math.hypot(1,(duneX(z+1)-duneX(z-1))*.5);
 const duneOffset=(x:number,z:number)=>x-duneX(z);
+export function crossesDunesFinish(previousZ:number,x:number,z:number,line:number){
+ return previousZ>line&&z<=line&&Math.abs(x-duneX(z))<5.9*duneWidth(z);
+}
 export const passLength = 32000;
 export function passX(z:number){
  return 74*(1-Math.cos(z/145))+16*(1-Math.cos(z/44))+5*(1-Math.cos(z/23))+115*(1-Math.cos(z/378));
 }
 // Integrate the grade once per metre. Long ridges alternate with shorter
-// climbs and dips. Smooth saturation keeps every crest below a 17% grade.
+// climbs and dips. Smooth saturation keeps every crest below a 19% grade.
 const ridge=new Float64Array(passLength+1025);
 for(let i=1;i<ridge.length;i++){
   const d=i-.5;
-  const grade=.166*Math.tanh(.42+1.55*Math.cos(d/274)+1.25*Math.sin(d/114)+.94*Math.sin(d/49));
+  const grade=.184*Math.tanh(.42+1.55*Math.cos(d/274)+1.25*Math.sin(d/114)+.94*Math.sin(d/49));
   ridge[i]=ridge[i-1]+grade;
 }
 export function passY(z:number){
@@ -212,7 +220,8 @@ export function exitAt(
   z: number,
 ): RoadMap | undefined {
   if(map==="city" && z>cityBounds.south-4 && Math.abs(x)<6)return "dunes";
-  if(map==="dunes")return z<=-12000?"highway":z>28?"city":undefined;
+  if(map==="snow")return z<=-snowLength?"alpine":z>28?"dunes":undefined;
+  if(map==="dunes")return z<=-12000?"snow":z>28?"city":undefined;
   if(map==="alpine")return z<=-passLength?"valley":z>28?"city":undefined;
   if(map==="city" && z<cityBounds.north+4 && Math.abs(x)<6)return "alpine";
   if(map==="valley")return Math.abs(z+42)<6 && x>3.6 && x<6?"city":undefined;
@@ -275,6 +284,7 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
 }
 
 export function roadSurface(map: RoadMap, x: number, z: number) {
+  if(map==="snow")return Math.abs(snowOffset(x,z))<5.5*snowWidth(z)?"asphalt":"grass";
   if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)?"asphalt":"grass";
   if(map==="alpine")return Math.abs(passOffset(x,z))<5.5*passWidth(z)?"asphalt":"grass";
   if (map === "valley") return Math.abs(valleyOffset(x,z)) < 5.5 ? "asphalt" : "grass";
@@ -288,6 +298,7 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
 }
 
 export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
+  if(map==="snow")return snowY(z);
   if(map==="dunes")return duneY(z);
   if(map==="alpine")return passY(z);
   if (map === "valley") return valleyHeight(z);
@@ -430,7 +441,10 @@ export const parked = [
   [-33, 14],
   [-15, 14],
 ];
-export const vehicles = 16 + parked.length;
+const parkedEnd=16+parked.length;
+export const vehicles=96;
+export const trafficCount=(map:RoadMap)=>map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
+const parkedTraffic=(map:RoadMap,i:number)=>map==="city"&&i>=16&&i<parkedEnd;
 const steeringRatio = 5;
 const sceneryCell = 12;
 export type SceneryCollider = { x: number; z: number; halfX: number; halfZ: number };
@@ -461,12 +475,35 @@ export class Drive {
   trafficTime = 0;
   impact = 0;
   crashed = false;
+  closedCourse=false;
+  remoteObstacle?:{x:number;z:number;yaw:number;car:Car};
+  trafficSync?:{map:RoadMap;phases:number[]};
+  private appliedTraffic?:{map:RoadMap;phases:number[]};
+  private followTraffic(dt:number){
+    const snapshot=this.trafficSync;
+    if(!snapshot||snapshot.map!==this.map)return false;
+    const first=this.appliedTraffic?.map!==snapshot.map;
+    const changed=this.appliedTraffic!==snapshot;
+    this.appliedTraffic=snapshot;
+    for(let i=0;i<trafficCount(this.map);i++){
+      const t=this.traffic[i],phase=snapshot.phases[i*2],rate=snapshot.phases[i*2+1];
+      if(!Number.isFinite(phase)||!Number.isFinite(rate))continue;
+      if(changed){
+        const error=phase-t.time;
+        t.time=first||Math.abs(error)>.6?phase:t.time+error*.55;
+      }
+      t.previous=t.time;t.time+=dt*rate;
+      trafficPose(this.map,i,t.time,t);t.vx*=rate;t.vz*=rate;t.rate=rate;
+    }
+    return true;
+  }
   private advanceTraffic(dt: number, spec: (typeof vehicleSpecs)[Car]) {
-    const count = this.map === "city" ? vehicles : 6;
+    if(this.followTraffic(dt))return;
+    const count = trafficCount(this.map);
     for (let i = 0; i < count; i++) {
       const t = this.traffic[i];
       trafficPose(this.map, i, t.time, t);
-      if (i >= 16) continue;
+      if (parkedTraffic(this.map,i)) continue;
       const forwardX = Math.sin(t.yaw), forwardZ = Math.cos(t.yaw);
       const dx = this.x - t.x, dz = this.z - t.z;
       const ahead = dx * forwardX + dz * forwardZ;
@@ -475,17 +512,28 @@ export class Drive {
       const sin = Math.abs(Math.sin(t.yaw - this.yaw));
       const width = spec.halfWidth * cos + spec.halfLength * sin;
       const length = spec.halfLength * cos + spec.halfWidth * sin;
+      const updateGap=Math.floor(this.trafficTime*15)!==Math.floor((this.trafficTime-dt)*15)||this.trafficTime<dt*2;
       let gap = ahead >= 0 && across < width + 1.15 ? ahead - length - 3.4 : Infinity;
+      const remote=this.remoteObstacle;
+      if(remote){
+        const otherSpec=vehicleSpecs[remote.car],x=remote.x-t.x,z=remote.z-t.z;
+        const a=x*forwardX+z*forwardZ,b=Math.abs(x*forwardZ-z*forwardX);
+        const ca=Math.abs(Math.cos(t.yaw-remote.yaw)),sa=Math.abs(Math.sin(t.yaw-remote.yaw));
+        const w=otherSpec.halfWidth*ca+otherSpec.halfLength*sa;
+        const l=otherSpec.halfLength*ca+otherSpec.halfWidth*sa;
+        if(a>=0&&b<w+1.15)gap=Math.min(gap,a-l-3.4);
+      }
       // A following driver must also yield to a queue behind the player.
-      for (let j = 0; j < Math.min(16, count); j++) {
+      if(updateGap)for (let j = 0; j < count; j++) {
         const other = this.traffic[j];
-        if (j === i || t.yaw !== other.yaw) continue;
+        if (j === i || Math.abs(other.x-t.x)>40 || Math.abs(other.z-t.z)>40 || Math.abs(Math.sin((t.yaw-other.yaw)/2))>.3) continue;
         const x = other.x - t.x, z = other.z - t.z;
         const distance = x * forwardX + z * forwardZ;
         if (distance > 0 && Math.abs(x * forwardZ - z * forwardX) < 1.9)
           gap = Math.min(gap, distance - 5.4);
       }
-      const scale = Math.min(1, Math.max(0, gap / 8));
+      if(updateGap)t.queueScale=Math.min(1, Math.max(0, gap / Math.max(8,Math.hypot(t.vx,t.vz)*.9)));
+      const scale=Math.min(t.queueScale,Math.min(1,Math.max(0,gap/Math.max(8,Math.hypot(t.vx,t.vz)*.9))));
       t.previous = t.time;
       // At a stop line hold for the next global green after yielding.
       const phase = i % 2 ? 8 : 0;
@@ -500,6 +548,7 @@ export class Drive {
         t.time += dt * scale;
       }
       trafficPose(this.map, i, t.time, t);
+      t.rate=Math.max(0,Math.min(1,(t.time-t.previous)/dt));
       t.vx *= scale;
       t.vz *= scale;
     }
@@ -509,7 +558,7 @@ export class Drive {
     trafficPose(this.map, i, t.previous + (t.time - t.previous) * this.alpha, pose);
   }
   traffic = Array.from({ length: vehicles }, () => ({
-    time: 0, previous: 0,
+    time: 0, previous: 0, queueScale:1,rate:0,
     x: 0,
     z: 0,
     yaw: 0,
@@ -554,7 +603,7 @@ export class Drive {
   map: RoadMap = "city";
   constructor(map: RoadMap = "city") {
     this.map = map;
-    if(map==="alpine"||map==="dunes"){this.previousX=this.x=2.4;this.previousZ=this.z=0;}
+    if(map==="alpine"||map==="dunes"||map==="snow"){this.previousX=this.x=2.4;this.previousZ=this.z=0;}
     if (map === "valley") {
       this.previousX = this.x = 2.4;
       this.previousZ = this.z = 173;
@@ -578,7 +627,7 @@ export class Drive {
       this.previousWheelDistance = this.wheelDistance;
       this.previousSteer = this.steer;
       this.trafficTime += 1 / 120;
-      this.advanceTraffic(1 / 120, vehicleSpecs[car]);
+      if(!this.closedCourse)this.advanceTraffic(1 / 120, vehicleSpecs[car]);
       if(this.crashed)this.slide(car,1/120);
       else this.tick(input.powered===false||this.tanks[car]<=0?{...input,gas:0}:input, car, 1 / 120);
       this.instruments(input,car,1/120);
@@ -686,9 +735,9 @@ export class Drive {
           this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
       }
     }
-    if (this.map === "valley" || this.map==="alpine" || this.map==="dunes") {
-      const valleyOffset=this.map==="dunes"?duneOffset:this.map==="alpine"?passOffset:loopOffset;
-      const width=this.map==="dunes"?duneWidth(this.z):this.map==="alpine"?passWidth(this.z):1;
+    if (this.map === "valley" || this.map==="alpine" || this.map==="dunes" || this.map==="snow") {
+      const valleyOffset=this.map==="snow"?snowOffset:this.map==="dunes"?duneOffset:this.map==="alpine"?passOffset:loopOffset;
+      const width=this.map==="snow"?snowWidth(this.z):this.map==="dunes"?duneWidth(this.z):this.map==="alpine"?passWidth(this.z):1;
       const lateral = valleyOffset(this.x,this.z);
       if (Math.abs(lateral)>3.3) {
         const dx = valleyOffset(this.x+.1,this.z)-valleyOffset(this.x-.1,this.z);
@@ -724,7 +773,7 @@ export class Drive {
         this.strike(0,-Math.sign(this.z));
       }
     }
-    for (let i = 0; i < (this.map === "city" ? vehicles : 6); i++) {
+    for (let i = 0; !this.closedCourse && i < trafficCount(this.map); i++) {
       const t = this.traffic[i];
 
       const dx = this.x - t.x,
@@ -792,7 +841,7 @@ export class Drive {
     const old = f;
     const surface = roadSurface(this.map, this.x, this.z);
     const baseGrip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.42 : 1;
-    const grip = baseGrip * (1 - this.wetness * (surface === "concrete" ? 0.32 : 0.24));
+    const grip = baseGrip * (this.map==="snow"?.73:1) * (1 - this.wetness * (surface === "concrete" ? 0.32 : 0.24));
     const rollingResistance =
       surface === "concrete" ? 0.18 : surface === "grass" ? 0.62 : 0.12;
     // Blend parking lock into the angle needed for a grip-limited turn.
@@ -819,7 +868,8 @@ export class Drive {
       (1 - Math.exp(-(k.drift ? 12 : 5) * dt));
     this.braking = braking || this.handbrake > 0.15;
     // Project grade onto the heading, including reversing and cross-slope turns.
-    const grade=this.map==="alpine"?(passY(this.z-1)-passY(this.z+1))*.5*cos:0;
+    const height=this.map==="snow"?snowY:this.map==="alpine"?passY:this.map==="dunes"?duneY:undefined;
+    const grade=height?(height(this.z-1)-height(this.z+1))*.5*cos:0;
     const normal=1/Math.hypot(1,grade);
     const traction = spec.traction * grip * normal;
     const engine =
@@ -832,7 +882,6 @@ export class Drive {
     f += (driveForce - 0.00064 * f * Math.abs(f) - rolling) * dt;
     if (this.map === "city" && Math.abs(f) > 0.2)
       f += 9.81 * slope(this.z) * cos * dt;
-    if(this.map==="dunes")f+=4.905*(duneY(this.z+1)-duneY(this.z-1))*cos*dt;
     if(grade && (Math.abs(f)>.2 || k.gas!==0)){
       const before=f;
       f-=9.81*grade*normal*dt;
@@ -906,18 +955,19 @@ export function trafficPose(
   time: number,
   out: { x: number; z: number; yaw: number; vx: number; vz: number },
 ) {
-  if(map==="alpine"||map==="dunes"){
-    const [roadX,width,length]=map==="dunes"?[duneX,duneWidth,12000] as const:[passX,passWidth,passLength] as const;
+  if(map==="alpine"||map==="dunes"||map==="snow"){
+    const [roadX,width,length]=map==="snow"?[snowX,snowWidth,snowLength] as const:map==="dunes"?[duneX,duneWidth,12000] as const:[passX,passWidth,passLength] as const;
     const dir=i%2?1:-1;
-    const z=-((i*5250+450-dir*time*(16+i)+length*1000)%length);
+    const speed=16+i%10;
+    const z=-((i*length/trafficCount(map)+85-dir*time*speed+length*1000)%length);
     out.x=roadX(z)-dir*2.4*width(z); out.z=z;
-    out.vz=dir*(16+i);out.vx=out.vz*(roadX(z+1)-roadX(z-1))*.5;
+    out.vz=dir*speed;out.vx=out.vz*(roadX(z+1)-roadX(z-1))*.5;
     out.yaw=Math.atan2(out.vx,out.vz);return;
   }
   if (map === "valley") {
     const direction=i%2===0 ? 1 : -1;
-    const speed=direction*(15+i);
-    const d= 192 + i*circuit/6 + time*speed;
+    const speed=direction*(15+i%7);
+    const d= 192 + i*circuit/trafficCount(map) + time*speed;
     const p=valleyPoint(d,direction*2.4), ahead=valleyPoint(d+direction*.2,direction*2.4);
     out.x=p.x; out.z=p.z;
     out.vx=(ahead.x-p.x)*Math.abs(speed)*5;
@@ -925,7 +975,7 @@ export function trafficPose(
     out.yaw=Math.atan2(out.vx,out.vz);
     return;
   }
-  if (map === "city" && i >= 16) {
+  if (parkedTraffic(map,i)) {
     const [x, z] = parked[i - 16];
     out.x = x;
     out.z = z;
@@ -933,6 +983,7 @@ export function trafficPose(
     out.vx = out.vz = 0;
     return;
   }
+  if(map==="city"&&i>=parkedEnd)i=i-parkedEnd+16;
   const horizontal = map === "city" && i % 2 === 0;
   const sign = i % 4 < 2 ? 1 : -1;
   let speed = 7 + (i % 3),
@@ -951,7 +1002,7 @@ export function trafficPose(
           : cityGrid.south - cityGrid.north)) *
         48 -
       (horizontal ? -cityBounds.west : -cityBounds.north);
-    lane += ((Math.floor(i / 2) % 5) - 2) * 48;
+    lane += ((Math.floor(i / 2) % 11) + (horizontal?cityGrid.north+1:cityGrid.west+1)) * 48;
   }
   v *= sign;
   if (map === "city" && !horizontal && sign < 0)
