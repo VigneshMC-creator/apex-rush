@@ -13,3 +13,9 @@ The source includes the original assets and credits in public. The packaged site
 
 ## Driver visibility
 Open Scene settings and adjust Driver seat from 12 cm back to 12 cm forward. Reset seat returns to the original position. The browser remembers the adjustment. Q and E operate the left and right turn signals. The Porsche mirrors use a shared rear view every frame, with different angles for the left, center and right glass. Brake light spill follows the rear axle and changes with road wetness.
+
+## Ember Valley
+New sessions start at sunset on the Ember Valley mountain loop. Use Settings → Map to switch maps. Select a landmark under Navigation for routing. The initial chase view loads only the Porsche exterior. The cockpit downloads when first requested. Exhaust vapor begins after ignition.
+
+## Music
+Press M or click ♫ for the official Apple Music player. Pick a track or paste a public Apple Music song, album, or playlist link. Minimize keeps the player mounted. Use Stop to unload it. The optional companion reports track information from the separate Apple Music website. Full playback depends on Apple account access. The cabin bass slider processes local files and compatible radio streams only.

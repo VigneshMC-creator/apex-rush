@@ -29,7 +29,7 @@ export function createVehicleReflection() {
     ) {
       // Give the wet-road reflection the extra scene pass during rain.
       // Paint still uses the scene environment or its last complete capture.
-      if (!body.parent || !materials.length || controls.weather !== "clear") return;
+      if (!body.parent || !materials.length || controls.weather !== "clear" || controls.quality === "low") return;
       const key = controls.time + controls.map + controls.weather;
       const fps = controls.renderFps ?? 60;
       body.parent.getWorldPosition(position);

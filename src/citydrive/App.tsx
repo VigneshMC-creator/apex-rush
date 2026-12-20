@@ -1,3 +1,5 @@
+import { ApplePanel } from "./ApplePanel";
+import { cabinMusic } from "./CabinMusic";
 import { MiniMap } from "./MiniMap";
 import { MAX_SPEED_KMH } from "./physics";
 import { Navigation, tollywoodLookout } from "./Navigation";
@@ -26,13 +28,24 @@ function horn() {
 import { unlockAudio, ignition } from "./audio";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Canvas } from "@react-three/fiber";
-import { prepareExterior, transfer } from "./PorscheFiles";
+import { prepareCabin, prepareExterior, transfer } from "./PorscheFiles";
 import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import { neonColors, weatherOptions, restore, save, type Settings } from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 export function App() {
   const [crashed, setCrashed] = useState(false);
+  const [showApple,setShowApple]=useState(false);
+  const [appleMounted,setAppleMounted]=useState(false);
+  function displayApple(open:boolean){
+    controls.current.media=open;
+    if(open){
+      music.current?.pause();
+      setMenu(false);
+      setAppleMounted(true);
+    }
+    setShowApple(open);
+  }
   const [apple] = useState(() => new ApplePlayer());
   useEffect(() => apple.listenForTab(), [apple]);
   const request = useRef(0);
@@ -62,7 +75,7 @@ export function App() {
       seat,
       apple,
       music: false,
-      mode: initial.car === "porsche" ? "cockpit" : "chase",
+      mode: initial.car === "porsche" && initial.map !== "valley" ? "cockpit" : "chase",
       keys: new Set(),
       reset: 0,
       left: false,
@@ -82,8 +95,10 @@ export function App() {
   const [mode, setMode] = useState<View>(controls.current.mode),
     [quality, setQuality] = useState(initial.quality),
     [pendingQuality, setPendingQuality] = useState(initial.quality);
-  const [porscheExteriorReady, setPorscheExteriorReady] = useState(false);
-  const exteriorLoaded = useRef(false);
+  const [porscheExteriorReady, setPorscheExteriorReady] = useState(initial.map === "valley" && initial.car==="porsche");
+  const exteriorLoaded = useRef(porscheExteriorReady);
+  const [cabinReady,setCabinReady]=useState(initial.map!=="valley" && initial.car==="porsche");
+  const cabinLoaded=useRef(cabinReady);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
     [running, setRunning] = useState(false),
@@ -107,17 +122,37 @@ export function App() {
   useEffect(() => {
     save({ quality, car, temp, map, time, neonColor, weather });
   }, [quality, car, temp, map, time, neonColor, weather]);
+  const [bass,setBass]=useState(()=>{
+    try {
+      const saved=localStorage.getItem("apex.bass");
+      if(saved!==null && Number(saved)>=0 && Number(saved)<=10)return Number(saved);
+    } catch {}
+    return 6;
+  });
+  const fx=useRef<ReturnType<typeof cabinMusic>|null>(null);
+  const inside=mode==="cockpit" || mode==="wide";
+  useEffect(()=>{fx.current?.set(inside,bass)},[inside,bass]);
+  function enableMusic(player: HTMLAudioElement) {
+    try {
+      fx.current??=cabinMusic(player);
+      fx.current.set(inside,bass);
+      void fx.current.resume().catch(()=>setMediaError("Tap play to enable audio."));
+    } catch { /* Keep native playback if Web Audio is unavailable. */ }
+  }
   const music = useRef<HTMLAudioElement>(null),
     fileUrl = useRef("");
   useEffect(
     () => () => {
+      fx.current?.dispose();
       if (fileUrl.current) URL.revokeObjectURL(fileUrl.current);
     },
     [],
   );
   useEffect(() => {
     const c = controls.current;
+    c.openApple = () => displayApple(true);
     c.openAudio = () => {
+      displayApple(false);
       setMenu(true);
       const panel = document.querySelector("details");
       if (panel) {
@@ -141,6 +176,10 @@ export function App() {
     c.travel = (v) => {
       c.destination = undefined;
       c.map = v;
+      if (v==="valley") {
+        c.time="evening";
+        setTime("evening");
+      }
       c.reset++;
       setMap(v);
     };
@@ -169,7 +208,7 @@ export function App() {
       c.startUntil = c.engine ? performance.now() + 720 : 0;
       if (c.engine) {
         c.door = false;
-        c.media = false;
+        displayApple(false);
       }
     }
     if (key === "KeyQ") {
@@ -189,9 +228,7 @@ export function App() {
     }
     if (key === "KeyO" && c.car === "porsche" && !c.engine) c.door = !c.door;
     if (key === "KeyM") {
-      const next = !c.media;
-      cameraView("cockpit");
-      c.media = next;
+      displayApple(!c.media);
     }
     if (key === "KeyI") c.interior = !c.interior;
     if (key === "KeyX") setDashNeon((c.dashNeon = !c.dashNeon));
@@ -200,8 +237,23 @@ export function App() {
   };
   const cameraView = (v: View) => {
     const c = controls.current;
+    displayApple(false);
     const token = ++request.current;
     setCameraStatus("");
+    if(c.car==="porsche" && (v==="cockpit"||v==="wide") && !cabinLoaded.current) {
+      setCameraStatus("Loading Porsche cockpit…");
+      prepareCabin().then(()=>{
+        if(request.current!==token)return;
+        cabinLoaded.current=true;
+        setCabinReady(true);
+        setCameraStatus("");
+        c.mode=v;
+        setMode(v);
+      }).catch(()=>{
+        if(request.current===token)setCameraStatus("Cockpit unavailable · Press C to retry");
+      });
+      return;
+    }
     if (c.car === "porsche" && outside(v) && !exteriorLoaded.current) {
       setCameraStatus("Loading Porsche exterior…");
       prepareExterior().then(() => {
@@ -245,7 +297,7 @@ export function App() {
       controls.current.keys.add(e.code);
       if (e.code === "Escape") {
         setMenu(false);
-        controls.current.media = false;
+        displayApple(false);
         controls.current.center?.();
       }
       if (!e.repeat) accessory(e.code);
@@ -284,7 +336,7 @@ export function App() {
           devicePixelRatio,
           quality === "high" ? 1.5 : quality === "medium" ? 1 : 0.8,
         )}
-        camera={{ near: 0.035, far: 540, fov: 60 }}
+        camera={{ near: 0.035, far: map==="valley"?900:540, fov: 60 }}
         gl={{
           antialias: initial.quality !== "low",
           powerPreference: "high-performance",
@@ -294,6 +346,7 @@ export function App() {
         <DriveScene
           car={car}
           loadPorscheExterior={porscheExteriorReady}
+          loadCabin={cabinReady}
           controls={controls}
           hud={hud}
           hudSpeed={hudSpeed}
@@ -306,6 +359,8 @@ export function App() {
         />
       </Canvas>
       <div className="speed-motion" ref={speedMotion} aria-hidden="true" />
+      {appleMounted && <ApplePanel open={showApple} close={()=>displayApple(false)}
+        settings={()=>controls.current.openAudio?.()}/>}
       <button
         className="music-switch"
         aria-label="Apple Music"
@@ -350,6 +405,7 @@ export function App() {
         aria-expanded={menu}
         onClick={() => {
           controls.current.keys.clear();
+          displayApple(false);
           setMenu((v) => !v);
         }}
       >
@@ -423,6 +479,7 @@ export function App() {
               controls.current.travel?.(v);
             }}
           >
+            <option value="valley">Ember Valley · Mountain loop</option>
             <option value="city">V City</option>
             <option value="highway">Highway</option>
             <option value="country">Country road</option>
@@ -585,9 +642,7 @@ export function App() {
           <summary>Media console</summary>
           <button
             onClick={() => {
-              cameraView("cockpit");
-              controls.current.media = true;
-              setMenu(false);
+              displayApple(true);
             }}
           >
             Apple Music (M)
@@ -612,6 +667,7 @@ export function App() {
                 if (fileUrl.current) URL.revokeObjectURL(fileUrl.current);
                 fileUrl.current = URL.createObjectURL(f);
                 controls.current.localTitle = f.name;
+                enableMusic(music.current);
                 music.current.src = fileUrl.current;
                 setMediaError("");
                 void music.current
@@ -631,6 +687,7 @@ export function App() {
               onChange={(e) => {
                 if (!music.current || !e.target.value) return;
                 controls.current.localTitle = e.target.selectedOptions[0].text;
+                enableMusic(music.current);
                 music.current.src = e.target.value;
                 setMediaError("");
                 void music.current
@@ -651,10 +708,23 @@ export function App() {
               </option>
             </select>
           </label>
+          <div className="seat-adjust">
+            <label htmlFor="bass">Cabin bass <output>+{bass} dB</output></label>
+            <input id="bass" type="range" min="0" max="10" step="1" value={bass}
+              onChange={e=>{
+                setBass(e.currentTarget.valueAsNumber);
+                try{localStorage.setItem("apex.bass",e.currentTarget.value)}catch{}
+              }}/>
+            <small>Local music and radio · Full sound inside, softer outside</small>
+          </div>
           <audio
+            crossOrigin="anonymous"
+            onPlay={()=>{void fx.current?.resume()}}
             ref={music}
             onPlaying={() => {
               apple.pause();
+              setAppleMounted(false);
+              displayApple(false);
               controls.current.music = true;
             }}
             onPause={() => (controls.current.music = false)}
@@ -691,7 +761,7 @@ export function App() {
           </div>
           <span>
             {car !== "porsche" ? "Preparing streets…" : displayProgress >= 99
-              ? "Preparing cockpit…"
+              ? "Preparing vehicle…"
               : "Loading Porsche 911" + (downloadMB ? " · " + downloadMB + " MB" : "…")}
           </span>
           {car === "porsche" && <a href="?light" style={{color:"#aacbe4"}}>Use lighter BMW</a>}

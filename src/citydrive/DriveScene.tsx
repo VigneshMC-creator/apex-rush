@@ -1,6 +1,7 @@
+import { Valley } from "./Valley";
+import { Traffic } from "./Vehicles";
 import { Indicators } from "./Indicators";
 import { CrashFX } from "./CrashFX";
-import { Suspense } from "react";
 import { Exterior, outside, type View } from "./Vehicles";
 import { cityDetailLayer } from "./LookoutCorridor";
 import { DrivingSky } from "./Scenery";
@@ -35,6 +36,7 @@ export type Controls = {
   media?: boolean;
   center?: () => void;
   localTitle?: string;
+  openApple?: () => void;
   openAudio?: () => void;
   appleAction?: (command: "previous" | "next" | "toggle") => void;
   travel?: (map: RoadMap) => void;
@@ -83,12 +85,14 @@ function DriveSceneImpl({
   onReady,
   car,
   loadPorscheExterior,
+  loadCabin,
 }: {
   map: RoadMap;
   time: Controls["time"];
   weather: Weather;
   car: Car;
   loadPorscheExterior: boolean;
+  loadCabin: boolean;
   onReady: () => void;
   controls: { current: Controls };
   hud: { current: HTMLDivElement | null };
@@ -322,13 +326,13 @@ function DriveSceneImpl({
           look.current.x;
         const spec = vehicleSpecs[car];
         const radius =
-          ((c.mode === "chase" ? 3.36 : 3) + spec.halfLength) *
+          ((c.mode === "chase" ? (map === "valley" ? 3.9 : 3.36) : 3) + spec.halfLength) *
           Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
             radius *
-              (c.mode === "chase" ? 0.295 : c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19) +
+              (c.mode === "chase" ? (map === "valley" ? .345 : .295) : c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19) +
             look.current.y * 3,
           g.position.z + radius * Math.cos(theta),
         );
@@ -344,7 +348,7 @@ function DriveSceneImpl({
         );
         camera.lookAt(
           g.position.x,
-          g.position.y + spec.height * (c.mode === "chase" ? 0.39 : 0.06),
+          g.position.y + spec.height * (c.mode === "chase" ? (map === "valley" ? .76 : .39) : 0.06),
           g.position.z,
         );
       }
@@ -353,13 +357,18 @@ function DriveSceneImpl({
       c.mode === "cockpit" ? Math.min(0.3, s.speed / 450) : 0;
     speedMotion.current?.style.setProperty("opacity", motion.toFixed(3));
     if (camera instanceof T.PerspectiveCamera) {
+      const far=map==="valley"?900:540;
+      const near = outside(c.mode) ? .32 : .035;
+      if(camera.far!==far || camera.near!==near){
+        camera.far=far; camera.near=near; camera.updateProjectionMatrix();
+      }
       const fov = T.MathUtils.damp(
         camera.fov,
         (c.mode === "cockpit"
           ? (car === "porsche" ? 64 : 66) -
             Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
-            ? 47
+            ? (map === "valley" && c.mode === "chase" ? 54 : 47)
             : 65) + Math.min(10, s.speed / 25),
         4,
         Math.min(dt, 0.05),
@@ -371,7 +380,7 @@ function DriveSceneImpl({
     }
     if (sun.current) {
       sun.current.position.set(
-        s.x + (time === "evening" ? -13 : 34),
+        s.x + (time === "evening" ? (map==="valley"?-10:-13) : 34),
         groundHeight(map, s.x, s.z) + (time === "evening" ? 10 : 31),
         s.z - (time === "evening" ? 55 : 77),
       );
@@ -412,23 +421,23 @@ function DriveSceneImpl({
             : time === "night"
             ? "#101b30"
             : time === "evening"
-              ? "#c79b79"
+              ? (map==="valley"?"#f8b48c":"#c79b79")
               : "#b4bec3",
-          weather === "clear" ? 38 : 32,
-          weather === "clear" ? 315 : 235,
+          weather === "clear" ? (map==="valley"?90:38) : 32,
+          weather === "clear" ? (map==="valley"?675:315) : 235,
         ]}
       />
       <hemisphereLight
         args={[
           time === "evening" ? "#c7d6ff" : "#e6f2ff",
           time === "evening" ? "#886177" : "#898278",
-          time === "night" ? 0.55 : time === "evening" ? 0.88 : weather === "clear" ? 1.45 : 1.1,
+          time === "night" ? 0.55 : time === "evening" ? (map==="valley"?1.5:.88) : weather === "clear" ? 1.45 : 1.1,
         ]}
       />
       <directionalLight
         ref={sun}
         position={[34, 31, -77]}
-        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? 1.85 : 4.15}
+        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? (map==="valley"?3.25:1.85) : 4.15}
         color={time === "evening" ? "#ffb475" : "#fff0d6"}
         castShadow
         shadow-mapSize={controls.current.quality === "high" ? [2048, 2048] : [1024, 1024]}
@@ -459,8 +468,13 @@ function DriveSceneImpl({
           scale={[6, 2.5, 1]}
         />
       </Environment>
+      {map==="valley"?<>
+        <Valley sim={sim} controls={controls}/>
+        <Traffic map={map} sim={sim} night={time!=="day"}/>
+      </>:<>
       <City map={map} night={time !== "day"} sim={sim} controls={controls} />
       <CityLife key={map} sim={sim} map={map} night={time !== "day"} />
+      </>}
       <Rainfall controls={controls} sim={sim} />
       <FrameBudget controls={controls} />
       <TireEffects sim={sim} controls={controls} />
@@ -471,13 +485,11 @@ function DriveSceneImpl({
         {car === "porsche" ? (
           <>
             {loadPorscheExterior && (
-              <Suspense fallback={null}>
-                <Exterior controls={controls} sim={sim} />
-              </Suspense>
+              <Exterior controls={controls} sim={sim} />
             )}
-            <group ref={cabin}>
+            {loadCabin && <group ref={cabin}>
               <Porsche controls={controls} sim={sim} />
-            </group>
+            </group>}
           </>
         ) : (
           <group key={car}>

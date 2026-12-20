@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import { cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
+import { valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
 export type Point = { x: number; z: number; name?: string };
 const streets = [
   "Westgate",
@@ -145,7 +145,11 @@ export function drawMap(
   ctx.lineWidth = city ? Math.max(3, zoom * 6) : 20;
   ctx.strokeStyle = "#31455a";
   ctx.beginPath();
-  for (let i: number = cityGrid.west; i <= cityGrid.east; i++) {
+  if(c.map==="valley"){
+    ctx.lineWidth=Math.max(3,zoom*10);
+    for(const p of valleyLoop) ctx.lineTo(X(p.x),Z(p.z));
+    ctx.closePath();
+  } else for (let i: number = cityGrid.west; i <= cityGrid.east; i++) {
     if (!city && i !== 0) continue;
     ctx.moveTo(X(i * 48), Z(cityBounds.north));
     ctx.lineTo(X(i * 48), Z(city ? cityBounds.south : 192));
@@ -165,9 +169,9 @@ export function drawMap(
     ? street(s)
     : c.map === "highway"
       ? "Highway"
-      : "Country road";
+      : c.map==="valley" ? "Ember Valley" : "Country road";
   if (target) {
-    const points = route(s, target);
+    const points = c.map==="valley" ? valleyRoute(s,target) : route(s, target);
     ctx.strokeStyle = "#ffbd57";
     ctx.lineWidth = 9;
     ctx.beginPath();
@@ -228,7 +232,8 @@ export function Navigation({
     return () => clearInterval(timer);
   }, []);
   const city = c.map === "city",
-    list = city ? places : returns,
+    valley = c.map==="valley",
+    list = valley ? valleyStops : city ? places : returns,
     here = c.here || places[0];
   const set = (p?: Point) => {
     c.destination = p;
@@ -241,7 +246,7 @@ export function Navigation({
       <small>{city ? street(here) : c.map}</small>
       <svg
         viewBox={
-          city
+          valley ? "-650 -1120 860 2240" : city
             ? `${cityBounds.west - 23} ${cityBounds.north - 19} ${cityBounds.east - cityBounds.west + 46} ${cityBounds.south - cityBounds.north + 42}`
             : "-100 -211 200 422"
         }
@@ -253,10 +258,11 @@ export function Navigation({
             m.inverse(),
           );
           const hit = list.find((v) => Math.hypot(p.x - v.x, p.y - v.z) < 23);
+          if(valley){set(list.reduce((a,b)=>Math.hypot(p.x-a.x,p.y-a.z)<Math.hypot(p.x-b.x,p.y-b.z)?a:b));return}
           set(hit || (city ? pin(p.x, p.y) : returns[0]));
         }}
       >
-        {streets.map((_, i) =>
+        {valley ? <polygon points={valleyLoop.map(p=>p.x+","+p.z).join(" ")} stroke="#8eaabb" strokeWidth={22} fill="none"/> : streets.map((_, i) =>
           city || i === -cityGrid.west ? (
             <path
               key={i}
@@ -284,7 +290,7 @@ export function Navigation({
             fill="none"
             stroke="#ffbc64"
             strokeWidth="8"
-            points={route(here, c.destination)
+            points={(valley?valleyRoute:route)(here, c.destination)
               .map((p) => p.x + "," + p.z)
               .join(" ")}
           />

@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import {
   vehicles,
-  elevation,
+  elevation, valleyHeight,
   porscheBodyOffset,
   frontWheelAngle,
   tireContactHeight,
@@ -272,9 +272,9 @@ function TrafficBand({
       sim.current.renderTraffic(i, p);
       const d = (camera.position.x - p.x) ** 2 + (camera.position.z - p.z) ** 2;
       if (d > 118 ** 2 || d < 22 ** 2 !== near) continue;
-      o.position.set(p.x, map === "city" ? elevation(p.z) : 0, p.z);
+      o.position.set(p.x, map === "city" ? elevation(p.z) : map === "valley" ? valleyHeight(p.z) : 0, p.z);
       o.rotation.set(
-        map === "city" ? -Math.atan(slope(p.z)) : 0,
+        map === "city" ? -Math.atan(slope(p.z)) : map === "valley" ? -Math.atan((valleyHeight(p.z+1)-valleyHeight(p.z-1))/2) : 0,
         p.yaw - Math.PI / 2,
         0,
       );

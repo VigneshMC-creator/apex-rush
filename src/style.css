@@ -913,3 +913,13 @@ body {
 .seat-adjust output {color:#8bdfff}
 .game aside .seat-adjust input {display:block;width:100%;accent-color:#ff465a;margin:10px 0;cursor:pointer}
 .game aside .seat-adjust button {padding:2px 9px;font-size:12px;min-height:26px;width:auto}
+
+.game .apple-player:not([hidden]){position:fixed;z-index:16;right:14px;top:72px;width:min(391px,calc(100vw - 28px));max-height:calc(100dvh - 84px);box-sizing:border-box;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;display:grid;gap:12px;padding:15px;color:#fff;background:#0d1624fa;border:1px solid #ffffff38;box-shadow:0 15px 60px #0007;border-radius:18px;font:14px system-ui}
+.apple-head,.apple-links,.apple-player form{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.apple-head strong{font-size:18px;color:#ff7793}
+.apple-player iframe{display:block;width:100%;border:0;height:clamp(175px,40vh,380px);border-radius:12px}
+.game .apple-player button,.apple-player input{position:static;border:1px solid #ffffff26;background:#1d2c42;color:white;padding:8px 10px;border-radius:9px;font:600 12px system-ui;cursor:pointer}
+.apple-player input{min-width:0;flex:1;height:auto;cursor:text;font-weight:400}
+.game .apple-player button[type=submit]{background:#d32b52}
+.apple-player a{color:#ff92ab;font-weight:600;font-size:13px}
+.apple-player small{color:#ccd6e2;line-height:1.4}

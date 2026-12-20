@@ -1,3 +1,4 @@
+import { galvanizedSteel } from "./Rail";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import { buildings, elevation, groundHeight, isPark, parking } from "./physics";
@@ -394,6 +395,8 @@ function CorridorLamps({ dusk }: { dusk: boolean }) {
 const bridgeDeck = elevation(bridgeZ + 2) + 5.5;
 
 function CorridorFootbridge() {
+  const steel=useMemo(galvanizedSteel,[]);
+  useLayoutEffect(()=>()=>steel.dispose(),[steel]);
   const railing = useRef<T.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = railing.current!;
@@ -449,8 +452,8 @@ function CorridorFootbridge() {
       <instancedMesh ref={railing} args={[undefined, undefined, 34]}>
         <boxGeometry args={[0.065, 1.02, 0.065]} />
         <meshStandardMaterial
-          color="#737b79"
-          metalness={0.37}
+          map={steel} color="#cad1d5"
+          metalness={0.52}
           roughness={0.69}
         />
       </instancedMesh>

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Controls } from "./DriveScene";
 import type { Drive } from "./physics";
-import { cityBounds, parkLinks, linkCenter } from "./physics";
+import { valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
 import { route } from "./Navigation";
 
 export function MiniMap({ controls }: {controls:{current:Controls}}) {
@@ -21,7 +21,11 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
       ctx.translate(-x,-z);
       ctx.lineCap="round";
       ctx.beginPath();
-      if (map === "city") {
+      if (map === "valley") {
+        ctx.fillStyle="#296679";ctx.fillRect(-1300,-100,2400,200);
+        for(const p of valleyLoop) ctx.lineTo(p.x,p.z);
+        ctx.closePath();
+      } else if (map === "city") {
         const {west,east,north,south}=cityBounds;
         for(let a=west;a<=east;a+=48){ctx.moveTo(a,north);ctx.lineTo(a,south)}
         for(let b=north;b<=south;b+=48){ctx.moveTo(west,b);ctx.lineTo(east,b)}
@@ -33,14 +37,14 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
       } else {ctx.moveTo(0,-191);ctx.lineTo(0,191)}
       ctx.lineWidth=map==="highway"?13:6;ctx.strokeStyle="#859597";ctx.stroke();
       if(destination){
-        const path=map==="city"?route(here,destination):[here,destination];
+        const path=map==="valley"?valleyRoute(here,destination):map==="city"?route(here,destination):[here,destination];
         ctx.beginPath();ctx.moveTo(x,z);
         for(const p of path)ctx.lineTo(p.x,p.z);
         ctx.strokeStyle="#ffc44e";ctx.lineWidth=3.8;ctx.stroke();
         ctx.fillStyle="#ffc44e";ctx.beginPath();ctx.arc(destination.x,destination.z,5,0,7);ctx.fill();
       }
       ctx.fillStyle="#ff8d68";
-      for (const car of (here as Drive).traffic) ctx.fillRect(car.x-1.6,car.z-1.6,3.2,3.2);
+      for (const car of (here as Drive).traffic.slice(0,map==="city"?undefined:6)) ctx.fillRect(car.x-1.6,car.z-1.6,3.2,3.2);
       ctx.restore();
       ctx.fillStyle="white";ctx.strokeStyle="#18222b";ctx.lineWidth=3;
       ctx.beginPath();ctx.moveTo(160,158);ctx.lineTo(176,205);ctx.lineTo(160,196);ctx.lineTo(144,205);ctx.closePath();ctx.stroke();ctx.fill();

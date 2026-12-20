@@ -94,7 +94,9 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
       ctx.endQuery(ext.TIME_ELAPSED_EXT);
       state.active = false;
     }
-    if (dt > 0 && dt < 1) {
+    // Do not treat startup shader compilation as sustained GPU pressure.
+    if (clock.elapsedTime < 1 || document.hidden) return;
+    if (dt > 0 && dt < 0.25) {
       state.cpu += performance.now() - state.start;
       state.elapsed += dt;
       state.frames++;
@@ -108,7 +110,7 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     const max = controls.current.weather === "rain-4k"
       ? Math.min(2, 3840 / width, 2160 / height)
       : Math.min(
-      devicePixelRatio,
+      devicePixelRatio, Math.sqrt((quality === "high" ? 3900000 : 2100000) / (width * height)),
       quality === "high" ? 2 : quality === "medium" ? 1.25 : 1,
     );
     controls.current.renderFps = fps;
@@ -125,12 +127,12 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
         ...gl.info.memory,
       },
     });
-    state.stable = fps > 58 ? state.stable + 1 : 0;
+    state.stable = fps > 56 ? state.stable + 1 : 0;
     const next = Math.min(
       max,
       Math.max(
-        quality === "high" ? 0.95 : quality === "medium" ? 0.78 : 0.52,
-        dpr + (fps < 39 ? -0.085 : state.stable >= 3 ? 0.05 : 0),
+        quality === "high" ? 0.83 : quality === "medium" ? 0.67 : 0.52,
+        dpr + (fps < 25 ? -0.18 : fps < 40 ? -0.085 : state.stable >= 3 ? 0.05 : 0),
       ),
     );
     if (Math.abs(next - dpr) > 0.01) {

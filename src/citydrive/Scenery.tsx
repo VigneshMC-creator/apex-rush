@@ -301,10 +301,10 @@ export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; over
           void main() {
             vec3 d = normalize(direction);
             float y = max(d.y, 0.0);
-            vec3 sun = evening ? normalize(vec3(-.24, .189, -1.)) : normalize(vec3(.34, .31, -.77));
+            vec3 sun = evening ? normalize(vec3(-.182, .179, -1.)) : normalize(vec3(.34, .31, -.77));
             float dist = distance(d, sun);
             vec3 col = evening
-              ? mix(vec3(.89, .40, .19), vec3(.085, .105, .24), smoothstep(.07, .57, y))
+              ? mix(vec3(1.38, .45, .17), vec3(.084, .092, .25), smoothstep(.08, .48, y))
               : mix(vec3(.72, .81, .87), vec3(.20, .425, .78), smoothstep(0.0, .92, y));
             vec2 uv = d.xz / (y + .38) * .037 + vec2(.19, .54);
             float cloud = texture2D(noiseMap, uv).r * .57
@@ -318,7 +318,12 @@ export function DrivingSky({ sunset, overcast = false }: { sunset: boolean; over
             col = mix(col, cloudTint, cover * (evening ? .69 : .95));
             col += (evening ? vec3(.95, .51, .21) : vec3(.63, .55, .36))
               * exp(-dist * (evening ? 11. : 8.));
-            col += vec3(1., .94, .81) * (1. - smoothstep(.013, .017, dist)) * (1. - cover);
+            if(evening){
+              float cirrus=texture2D(noiseMap,uv*vec2(1.6,9.)).r;
+              col+=vec3(.64,.22,.1)*smoothstep(.52,.77,cirrus)*smoothstep(.04,.18,y);
+              col+=vec3(1.9,.79,.17)*exp(-dist*13.);
+              col+=vec3(8.,5.,1.8)*(1.-smoothstep(.033,.035,dist));
+            }
             if (!evening) {
               // Angular streaks in the sky shader avoid a separate full-screen lighting pass.
               vec3 tangent = normalize(cross(sun, vec3(0., 1., 0.)));

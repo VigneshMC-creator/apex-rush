@@ -15,7 +15,7 @@ function load(path: string) {
   let file = files.get(path);
   if (!file) {
     file = loader.loadAsync(path, event => {
-      if (path === cockpit) {
+      if (path === cockpit || path === exterior) {
         transfer.bytes = event.loaded;
         transfer.total = event.total;
       }
@@ -29,6 +29,9 @@ function load(path: string) {
 }
 export function usePorscheFile(path: string) {
   return use(load(path));
+}
+export function prepareCabin() {
+  return load(cockpit).catch(error=>{ files.delete(cockpit); throw error; });
 }
 export function prepareExterior() {
   return Promise.all([load(exterior), load(grille)]);

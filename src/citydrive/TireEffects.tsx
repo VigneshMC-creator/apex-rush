@@ -1,11 +1,16 @@
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as T from "three";
-import { groundHeight, roadSurface, type Drive } from "./physics";
+import { groundHeight, roadSurface, vehicleSpecs, type Drive } from "./physics";
 import type { Controls } from "./DriveScene";
 
 const segmentLimit = 420;
-const puffLimit = 90;
+const puffLimit = 108;
+const outlets = {
+  porsche: [-.53,.53],
+  "bmw-e30": [-.58],
+  "ferrari-laferrari": [-.65,.65],
+} as const;
 const vertexShader = `
   attribute float amount;
   attribute float spread;
@@ -117,6 +122,7 @@ export function TireEffects({
       born: new Float32Array(segmentLimit).fill(-100),
       darkness: new Float32Array(segmentLimit),
       puffs: Array.from({ length: puffLimit }, () => ({
+        exhaust: false,
         life: 0,
         duration: 1.9,
         opacity: 0,
@@ -128,6 +134,7 @@ export function TireEffects({
       nextPuff: 0,
       lastReset: -1,
       nextEmission: 0,
+      nextExhaust: 0,
     };
   }, []);
   useEffect(
@@ -147,6 +154,7 @@ export function TireEffects({
       e = effects;
     if (e.lastReset !== c.reset) {
       e.lastReset = c.reset;
+      e.nextExhaust = now;
       e.markOpacity.array.fill(0);
       e.puffOpacity.array.fill(0);
       e.markOpacity.needsUpdate = e.puffOpacity.needsUpdate = true;
@@ -202,6 +210,7 @@ export function TireEffects({
             groundHeight(s.map, tireX, tireZ) + 0.008 + 0.16,
             tireZ,
           );
+          puff.exhaust = false;
           puff.duration = spray > 0.1 ? 0.72 : 1.9;
           puff.life = puff.duration;
           puff.opacity = spray > 0.1 ? 0.12 + spray * 0.26 : 0.23 + slip * 0.32;
@@ -225,18 +234,48 @@ export function TireEffects({
       e.markOpacity.needsUpdate = true;
       e.marks.visible = visible;
     }
-    if (e.cloud.visible || slip > 0.22 || spray > 0.1) {
+    // Share a fixed pool and draw call with the tire spray. Spawn at the
+    // interpolated outlets, then let exhaust disperse in world coordinates.
+    const running = c.engine && !s.crashed && performance.now() >= (c.startUntil ?? 0);
+    if (running && now >= e.nextExhaust) {
+      const startup = performance.now() - (c.startUntil ?? 0) < 1300;
+      const throttle = c.keys.has("KeyW") || c.keys.has("ArrowUp");
+      const power = startup ? 1 : throttle ? .7 : .22;
+      const pulse = .83 + .17 * Math.sin(now * 29);
+      const yaw = T.MathUtils.lerp(s.previousYaw, s.yaw, s.alpha);
+      const x = T.MathUtils.lerp(s.previousX, s.x, s.alpha);
+      const z = T.MathUtils.lerp(s.previousZ, s.z, s.alpha);
+      const rear = vehicleSpecs[c.car].halfLength + .015;
+      const sin = Math.sin(yaw), cos = Math.cos(yaw);
+      const flow = (1.05 + power * 1.8) * pulse;
+      for (const offset of outlets[c.car]) {
+        const slot = e.nextPuff++ % puffLimit;
+        const puff = e.puffs[slot];
+        const px = x + rear * sin + offset * cos;
+        const pz = z + rear * cos - offset * sin;
+        e.puffPosition.setXYZ(slot,px,groundHeight(s.map,px,pz) + (c.car === "porsche" ? .23 : .29),pz);
+        puff.exhaust = true;
+        puff.duration = .95 - .58 * Math.min(1, s.speed / 90);
+        puff.life = puff.duration;
+        puff.opacity = (.115 + .23 * power) * pulse * (1 - .6 * Math.min(1, s.speed / 130));
+        puff.vx = flow * sin + s.vx * .54 + (Math.random() - .5) * .31;
+        puff.vz = flow * cos + s.vz * .54 + (Math.random() - .5) * .31;
+      }
+      e.nextExhaust = now + (c.quality === "low" ? .087 : .046);
+    }
+    if (running || e.cloud.visible || slip > 0.22 || spray > 0.1) {
       let visible = false;
       for (let i = 0; i < puffLimit; i++) {
         const puff = e.puffs[i];
         if (puff.life <= 0) continue;
         puff.life = Math.max(0, puff.life - dt);
         e.puffOpacity.setX(i, puff.opacity * (puff.life / puff.duration) ** 1.3);
-        e.spread.setX(i, 0.52 + (puff.duration - puff.life) * 1.08);
+        const age = puff.duration - puff.life;
+        e.spread.setX(i, puff.exhaust ? .125 + age * .95 : .52 + age * 1.08);
         e.puffPosition.setXYZ(
           i,
           e.puffPosition.getX(i) + puff.vx * dt,
-          e.puffPosition.getY(i) + dt * 0.43,
+          e.puffPosition.getY(i) + dt * (puff.exhaust ? .11 + age * .72 : .43),
           e.puffPosition.getZ(i) + puff.vz * dt,
         );
         visible ||= puff.life > 0;

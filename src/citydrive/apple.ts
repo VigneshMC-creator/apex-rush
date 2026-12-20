@@ -1,4 +1,4 @@
-export const libraryUrl = "https://music.apple.com/in/library/songs";
+export const libraryUrl = "https://music.apple.com/library/songs";
 type Track = {
   title: string;
   artist: string;
@@ -107,7 +107,7 @@ export class ApplePlayer {
     if (!track)
       return this.configured
         ? "Apple Music library"
-        : "Get the tab companion in Settings";
+        : "Choose a track in the player";
     return [
       track.artist,
       track.state === "playing"

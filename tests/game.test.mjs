@@ -428,3 +428,41 @@ test("hard impact disables driving until reset", () => {
   d.step(input,"porsche",1/60);
   assert.ok(d.speed>0);
 });
+import {circuit,valleyHeight,valleyOffset,valleyPoint,valleyRoute,valleyStops} from "../src/citydrive/physics.ts";
+
+test("Ember Valley loop closes with continuous road grade and lane offsets",()=>{
+  assert.deepEqual(valleyPoint(0),valleyPoint(circuit));
+  for(let d=0;d<circuit;d+=1){
+    const p=valleyPoint(d), q=valleyPoint(d+1), lane=valleyPoint(d,2.4);
+    assert.ok(Math.abs(valleyOffset(p.x,p.z))<1e-6);
+    assert.ok(Math.abs(valleyOffset(lane.x,lane.z)-2.4)<1e-6);
+    assert.ok(Math.hypot(p.x-q.x,p.z-q.z)<1.2);
+    assert.ok(Math.abs(valleyHeight(p.z)-valleyHeight(q.z))<.1);
+    assert.equal(roadSurface("valley",p.x,p.z),"asphalt");
+    assert.equal(exitAt("valley",p.x,p.z),undefined);
+  }
+});
+test("Valley traffic remains on the road across the joins",()=>{
+  const out={x:0,z:0,yaw:0,vx:0,vz:0};
+  for(let i=0;i<6;i++)for(let t=0;t<340;t+=.5){
+    trafficPose("valley",i,t,out);
+    assert.ok(Math.abs(Math.abs(valleyOffset(out.x,out.z))-2.4)<1e-6);
+    assert.ok(Number.isFinite(out.yaw));
+  }
+});
+test("route across valley follows the loop and does not cut through hills",()=>{
+  const route=valleyRoute(valleyStops[0],valleyStops[2]);
+  assert.ok(route.length>170);
+  for(const p of route)assert.ok(Math.abs(valleyOffset(p.x,p.z))<.1);
+});
+test("valley guardrails constrain the car and reset restores the bridge approach",()=>{
+  const d=new Drive("valley");
+  d.x=5;d.vx=24;
+  d.step(input,"porsche",1/60);
+  assert.ok(d.x<=5.01 && d.crashed);
+  d.reset();
+  assert.equal(d.z,173);
+  assert.ok(!d.crashed);
+  for(let i=0;i<600;i++)d.step(input,"porsche",1/60);
+  assert.ok(d.z<0 && d.speed>100 && !d.crashed);
+});

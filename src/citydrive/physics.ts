@@ -51,7 +51,57 @@ export const vehicleSpecs = {
     height: 1.06,
   },
 } as const;
-export type RoadMap = "city" | "highway" | "country";
+export type RoadMap = "city" | "highway" | "country" | "valley";
+
+// Distances run north from the south bend, then around both river crossings.
+const radius = 220, run = 1600, arc = Math.PI * radius;
+export const circuit = 2 * (run + arc);
+function sweep(z: number) {
+  const u = Math.max(0, Math.min(1, (Math.abs(z) - 210) / 590));
+  return 44 * Math.sin(Math.PI * u) ** 2 * Math.sin(2 * Math.PI * u);
+}
+export function valleyHeight(z: number) {
+  const u = Math.min(1, Math.max(0, (Math.abs(z) - 145) / 710));
+  return (z < 0 ? 38 : 24) * (1 - Math.cos(Math.PI * u)) / 2;
+}
+export function valleyPoint(distance: number, offset = 0) {
+  let d = ((distance % circuit) + circuit) % circuit;
+  const southbound = d >= run + arc;
+  if (southbound) d -= run + arc;
+  const sign = southbound ? -1 : 1;
+  if (d < run) {
+    const z = sign * (800 - d);
+    return {x: -radius + sign * (radius + sweep(z) + offset), z};
+  }
+  const a = (d - run) / radius;
+  return {x: -radius + sign * (radius + offset) * Math.cos(a),
+    z: -sign * (800 + (radius + offset) * Math.sin(a))};
+}
+export function valleyOffset(x:number,z:number) {
+  const dz = Math.abs(z) - 800;
+  return (dz > 0 ? Math.hypot(x + radius, dz) : Math.abs(x + radius) - sweep(z)) - radius;
+}
+export const valleyLoop = Array.from({length: 384}, (_,i)=>valleyPoint(i*circuit/384));
+export const valleyStops = [
+  {name:"Ember Bridge",x:0,z:0}, {name:"Summit Bend",x:-220,z:-1020},
+  {name:"West Viaduct",x:-440,z:0}, {name:"Pine Ridge",x:-220,z:1020}
+];
+export function valleyRoute(start:{x:number;z:number},end:{x:number;z:number}) {
+  const nearest=(p:typeof start)=>{
+    let best=Infinity, index=0;
+    valleyLoop.forEach((v,i)=>{
+      const dist=(v.x-p.x)**2+(v.z-p.z)**2;
+      if(dist<best){best=dist;index=i}
+    });
+    return index;
+  };
+  const n=valleyLoop.length, a=nearest(start), b=nearest(end);
+  const dir=(b-a+n)%n <= n/2 ? 1 : -1;
+  const path=[start];
+  for(let i=a;i!==b;i=(i+dir+n)%n) path.push(valleyLoop[i]);
+  path.push(end);
+  return path;
+}
 export type Input = {
   gas: number;
   turn: number;
@@ -126,6 +176,7 @@ export function exitAt(
   x: number,
   z: number,
 ): RoadMap | undefined {
+  if (map === "valley") return undefined;
   if (map !== "city") return z < -182 ? "city" : undefined;
   if (Math.abs(z) < 6 && Math.abs(x) > cityBounds.east - 4)
     return x > 0 ? "highway" : "country";
@@ -185,6 +236,7 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
 }
 
 export function roadSurface(map: RoadMap, x: number, z: number) {
+  if (map === "valley") return Math.abs(valleyOffset(x,z)) < 5.5 ? "asphalt" : "grass";
   if (map !== "city")
     return Math.abs(x) <= (map === "highway" ? 9 : 4.5) ? "asphalt" : "grass";
   const block = cityBlock(x, z);
@@ -195,6 +247,7 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
 }
 
 export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
+  if (map === "valley") return valleyHeight(z);
   if (map !== "city")
     return roadSurface(map, x, z) === "asphalt" ? 0.021 : 0.015;
   const block = cityBlock(x, z);
@@ -444,6 +497,10 @@ export class Drive {
   map: RoadMap = "city";
   constructor(map: RoadMap = "city") {
     this.map = map;
+    if (map === "valley") {
+      this.previousX = this.x = 2.4;
+      this.previousZ = this.z = 173;
+    }
     if (map === "city") {
       this.previousX = this.x = parking.x;
       this.previousZ = this.z = parking.z + 5;
@@ -557,6 +614,8 @@ export class Drive {
     f += (driveForce - 0.00064 * f * Math.abs(f) - rolling) * dt;
     if (this.map === "city" && Math.abs(f) > 0.2)
       f += 9.81 * slope(this.z) * cos * dt;
+    if (this.map === "valley" && Math.abs(f) > 0.2)
+      f += 4.905 * (valleyHeight(this.z+1)-valleyHeight(this.z-1)) * cos * dt;
     const brakeTravel = 4.7 * grip * this.handbrake * dt;
     f -= Math.sign(f) * Math.min(Math.abs(f), brakeTravel);
     if (this.handbrake > 0.9 && Math.abs(f) < 1.4) f = 0;
@@ -622,25 +681,43 @@ export class Drive {
           this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
       }
     }
-    const edge =
-      this.map === "city"
-        ? cityBounds.east + 5
-        : this.map === "highway"
-          ? 8
-          : 4;
-    if (Math.abs(this.x) > edge) {
-      this.x = Math.sign(this.x) * edge;
-      if (this.x * this.vx > 0) { this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.vx) / 15)); this.vx *= -0.2; }
-    }
-    const end =
-      this.map === "city"
-        ? this.z > 0
-          ? cityBounds.south + 5
-          : -cityBounds.north + 5
-        : 191;
-    if (Math.abs(this.z) > end) {
-      this.z = Math.sign(this.z) * end;
-      if (this.z * this.vz > 0) { this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.vz) / 15)); this.vz *= -0.2; }
+    if (this.map === "valley") {
+      const lateral = valleyOffset(this.x,this.z);
+      if (Math.abs(lateral)>3.3) {
+        const dx = valleyOffset(this.x+.1,this.z)-valleyOffset(this.x-.1,this.z);
+        const dz = valleyOffset(this.x,this.z+.1)-valleyOffset(this.x,this.z-.1);
+        const mag = Math.max(.001,Math.hypot(dx,dz));
+        const nx=dx/mag*Math.sign(lateral), nz=dz/mag*Math.sign(lateral);
+        const extent = spec.halfWidth*Math.abs(c*nx-s*nz) + spec.halfLength*Math.abs(s*nx+c*nz);
+        const overlap = (Math.abs(lateral)-5.94)*.2/mag + extent;
+        if (overlap > 0) {
+          this.x -= nx*overlap; this.z -= nz*overlap;
+          const outward = Math.max(0,this.vx*nx+this.vz*nz);
+          this.vx -= nx*outward; this.vz -= nz*outward;
+          this.impact = Math.max(this.impact,Math.min(1,outward/15));
+        }
+      }
+    } else {
+      const edge =
+        this.map === "city"
+          ? cityBounds.east + 5
+          : this.map === "highway"
+            ? 8
+            : 4;
+      if (Math.abs(this.x) > edge) {
+        this.x = Math.sign(this.x) * edge;
+        if (this.x * this.vx > 0) { this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.vx) / 15)); this.vx *= -0.2; }
+      }
+      const end =
+        this.map === "city"
+          ? this.z > 0
+            ? cityBounds.south + 5
+            : -cityBounds.north + 5
+          : 191;
+      if (Math.abs(this.z) > end) {
+        this.z = Math.sign(this.z) * end;
+        if (this.z * this.vz > 0) { this.impact = Math.max(this.impact, Math.min(1, Math.abs(this.vz) / 15)); this.vz *= -0.2; }
+      }
     }
     this.impact *= Math.exp(-5 * dt);
     for (let i = 0; i < (this.map === "city" ? vehicles : 6); i++) {
@@ -716,6 +793,17 @@ export function trafficPose(
   time: number,
   out: { x: number; z: number; yaw: number; vx: number; vz: number },
 ) {
+  if (map === "valley") {
+    const direction=i%2===0 ? 1 : -1;
+    const speed=direction*(15+i);
+    const d= 192 + i*circuit/6 + time*speed;
+    const p=valleyPoint(d,direction*2.4), ahead=valleyPoint(d+direction*.2,direction*2.4);
+    out.x=p.x; out.z=p.z;
+    out.vx=(ahead.x-p.x)*Math.abs(speed)*5;
+    out.vz=(ahead.z-p.z)*Math.abs(speed)*5;
+    out.yaw=Math.atan2(out.vx,out.vz);
+    return;
+  }
   if (map === "city" && i >= 16) {
     const [x, z] = parked[i - 16];
     out.x = x;

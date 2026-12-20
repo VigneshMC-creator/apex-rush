@@ -25,8 +25,8 @@ export function restore(low: boolean): Settings {
   const defaults: Settings = {
     quality: low ? "low" : "medium",
     car: "porsche",
-    map: "city",
-    time: "day",
+    map: "valley",
+    time: "evening",
     temp: 21,
     neonColor: "blue",
     weather: "clear",
@@ -37,7 +37,7 @@ export function restore(low: boolean): Settings {
       quality: ["low", "medium", "high"],
       car: ["porsche", "bmw-e30", "ferrari-laferrari"] satisfies Car[],
       weather: Object.keys(weatherOptions),
-      map: ["city", "country", "highway"],
+      map: ["city", "country", "highway", "valley"],
       time: ["day", "evening", "night"],
       neonColor: Object.keys(neonColors),
     })) {
