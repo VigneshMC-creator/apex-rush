@@ -1,3 +1,4 @@
+import {startAsset,downloadedAsset,finishAsset,failAsset} from "./AssetProgress";
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { use } from "react";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -9,13 +10,17 @@ const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 export const cockpit = "./porsche_911_with_interior.glb";
 export const exterior = "./exterior.glb";
 export const grille = "./porsche-front-grille.glb";
-export const transfer = { bytes: 0, total: 0 };
+
 
 // Read the GLB header for the decoded file length even on compressed HTTP responses.
 async function fetchModel(path:string){
   const res=await fetch(path);
   if(!res.ok)throw Error("Could not load "+path);
-  if(!res.body)return loader.parseAsync(await res.arrayBuffer(),"./");
+  if(!res.body){
+    const buffer=await res.arrayBuffer();
+    downloadedAsset(path,buffer.byteLength,buffer.byteLength);
+    return loader.parseAsync(buffer,"./");
+  }
   const reader=res.body.getReader();
   const chunks:Uint8Array[]=[];
   let bytes=0,total=0;
@@ -32,7 +37,7 @@ async function fetchModel(path:string){
       }
       total=new DataView(header.buffer).getUint32(8,true);
     }
-    if(path!==grille){transfer.bytes=bytes;transfer.total=total}
+    downloadedAsset(path,bytes,total);
   }
   if(total!==bytes)throw Error("Incomplete vehicle file");
   const buffer=new Uint8Array(bytes);
@@ -44,8 +49,10 @@ async function fetchModel(path:string){
 function load(path: string) {
   let file = files.get(path);
   if (!file) {
-    file = fetchModel(path).catch(error => {
-      if (path !== cockpit) files.delete(path);
+    startAsset(path);
+    file = fetchModel(path).then(model=>{finishAsset(path);return model}).catch(error=>{
+      failAsset(path);
+      files.delete(path);
       throw error;
     });
     files.set(path, file);

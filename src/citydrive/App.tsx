@@ -1,3 +1,7 @@
+import {prepareStartupAssets,startupSnapshot,markSceneReady} from "./AssetProgress";
+import {FullscreenButton} from "./FullscreenButton";
+import {touchControls,DrivingIcon} from "./DrivingIcons";
+import {renderDpr} from "./GraphicsResolution";
 import { Friends } from "./Friends";
 import { Race, type Position } from "./Race";
 import { RacePanel } from "./RaceWorld";
@@ -31,11 +35,21 @@ function horn() {
 import { unlockAudio, ignition } from "./audio";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Canvas } from "@react-three/fiber";
-import { prepareCabin, prepareExterior, transfer } from "./PorscheFiles";
+import { prepareCabin, prepareExterior } from "./PorscheFiles";
 import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import { neonColors, weatherOptions, restore, save, type Settings } from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
+function ResolutionStatus({controls}:{controls:{current:Controls}}){
+  const [resolution,setResolution]=useState(controls.current.renderResolution);
+  useEffect(()=>{
+    const timer=setInterval(()=>setResolution(controls.current.renderResolution),500);
+    return ()=>clearInterval(timer);
+  },[controls]);
+  return <output className="graphics-resolution" aria-label="Render resolution">
+    {resolution?resolution.width+" × "+resolution.height+" px · adaptive":"Measuring screen resolution…"}
+  </output>;
+}
 export function App() {
   const [crashed, setCrashed] = useState(false);
   const [showApple,setShowApple]=useState(false);
@@ -53,13 +67,17 @@ export function App() {
   useEffect(() => apple.listenForTab(), [apple]);
   const request = useRef(0);
   const [cameraStatus, setCameraStatus] = useState("");
-  const [displayProgress, setDisplayProgress] = useState(0);
-  const [initial] = useState(() =>
-    ({
+
+  const [initial] = useState(() =>{
+    const settings={
       ...restore(matchMedia("(pointer:coarse)").matches),
-      ...(location.search === "?light" ? { car: "bmw-e30" as const, quality: "low" as const } : {}),
-    }),
-  );
+      ...(location.search === "?light" ? {car:"bmw-e30" as const,quality:"low" as const}:{}),
+    };
+    prepareStartupAssets(settings.car,settings.map);
+    return settings;
+  });
+  const [progress,setProgress]=useState(startupSnapshot);
+  const [initialDpr]=useState(()=>renderDpr(initial.quality,innerWidth,innerHeight,devicePixelRatio,8192,initial.weather==="rain-4k"));
   const [seat, setSeat] = useState(() => {
     try {
       const cm = Number(localStorage.getItem("apex.seat.cm"));
@@ -116,15 +134,15 @@ export function App() {
     [neonColor, setNeonColor] = useState(initial.neonColor),
     [weather, setWeather] = useState(initial.weather),
     [wipers, setWipers] = useState(false);
-  const [downloadMB, setDownloadMB] = useState(0);
-  useEffect(() => {
-    if (ready || displayProgress===100) return;
-    const timer = window.setInterval(() => {
-      setDownloadMB(Math.floor(transfer.bytes / 100000) / 10);
-      if (transfer.total) setDisplayProgress(Math.min(99,100 * transfer.bytes / transfer.total));
-    }, 70);
-    return () => clearInterval(timer);
-  }, [ready, car, displayProgress===100]);
+  useEffect(()=>{
+    if(ready)return;
+    const timer=window.setInterval(()=>{
+      const current=startupSnapshot();
+      setProgress(current);
+      if(current.complete){setReady(true);clearInterval(timer)}
+    },80);
+    return ()=>clearInterval(timer);
+  },[ready]);
   useEffect(() => {
     save({ quality, car, temp, map, time, neonColor, weather });
   }, [quality, car, temp, map, time, neonColor, weather]);
@@ -334,8 +352,7 @@ export function App() {
     };
   }, []);
   const onReady = useCallback(() => {
-    setDisplayProgress(100);
-    requestAnimationFrame(()=>requestAnimationFrame(()=>setReady(true)));
+    requestAnimationFrame(()=>markSceneReady());
   }, []);
   function startRace(race:Race){
     const c=controls.current;
@@ -376,13 +393,10 @@ export function App() {
       </button>}
       <Canvas
         shadows={false}
-        dpr={Math.min(
-          devicePixelRatio,
-          quality === "high" ? 1.5 : quality === "medium" ? 1 : 0.8,
-        )}
+        dpr={initialDpr}
         camera={{ near: 0.035, far: map==="valley"?900:540, fov: 60 }}
         gl={{
-          antialias: initial.quality !== "low",
+          antialias: true,
           powerPreference: "high-performance",
           toneMapping: T.ACESFilmicToneMapping,
         }}
@@ -437,6 +451,7 @@ export function App() {
         </svg>
         <span>{mode}</span>
       </button>
+      <FullscreenButton/>
       <header className="game-title">
         <strong>
           APEX <em>RUSH</em>
@@ -565,6 +580,7 @@ export function App() {
           >
             Save graphics
           </button>
+          {menu&&<ResolutionStatus controls={controls}/>}
           <select
             value={mode}
             aria-label="Camera"
@@ -800,20 +816,19 @@ export function App() {
             APEX <em>RUSH</em>
           </strong>
           <div
-            className="loading-progress"
+            className={"loading-progress"+(progress.waiting?" waiting":"")}
             role="progressbar"
             aria-label="Loading game"
             aria-valuemin={0}
             aria-valuemax={100}
-            aria-valuenow={Math.floor(displayProgress)}
+            aria-valuenow={progress.waiting?undefined:progress.percent}
           >
-            <span style={{ width: `${displayProgress}%` }} />
+            <span style={{ width: `${progress.percent}%` }} />
           </div>
           <span>
-            {Math.floor(displayProgress)}% · {displayProgress===100?"Ready":displayProgress >= 99
-              ? "Preparing vehicle…"
-              : "Loading " + (car==="porsche"?"Porsche 911":car==="amg"?"Mercedes-AMG C 63":"BMW E30") + (downloadMB ? " · " + downloadMB + " MB" : "…")}
+            {progress.waiting?"Starting assets…":progress.percent+"% · "+progress.label}
           </span>
+          <small>{progress.completed}/{progress.totalItems} assets ready{progress.skipped>0?" · "+progress.skipped+" unavailable":""}{progress.total>0?" · "+(progress.loaded/1e6).toFixed(1)+"/"+(progress.total/1e6).toFixed(1)+" MB":""}</small>
           {car === "porsche" && <a href="?light" style={{color:"#aacbe4"}}>Use lighter BMW</a>}
         </div>
       )}
@@ -821,32 +836,27 @@ export function App() {
       <div className="help">
         B ignition · WASD drive · Space handbrake · J wipers · O Porsche door · C camera
       </div>
-      <div className="touch-drive">
-        {[
-          ["KeyA", "←"],
-          ["KeyD", "→"],
-          ["KeyS", "Brake"],
-          ["KeyW", "Gas"],
-          ["Space", "Handbrake"],
-          ["ShiftLeft", "Boost"],
-        ].map(([key, label]) => (
+      <div className="touch-drive" aria-label="Touch driving controls">
+        {touchControls.map(({key,label,caption,icon}) => (
           <button
             key={key}
+            aria-label={label}
+            className={"drive-"+icon}
             onPointerDown={(e) => {
               e.preventDefault();
               e.currentTarget.dataset.held = "1";
               e.currentTarget.setPointerCapture(e.pointerId);
               controls.current.keys.add(key);
             }}
-            onPointerUp={() => controls.current.keys.delete(key)}
-            onPointerCancel={() => controls.current.keys.delete(key)}
+            onPointerUp={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(key)}}
+            onPointerCancel={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(key)}}
             onContextMenu={(e) => e.preventDefault()}
             onLostPointerCapture={(e) => {
               delete e.currentTarget.dataset.held;
               controls.current.keys.delete(key);
             }}
           >
-            {label}
+            <DrivingIcon icon={icon}/><span>{caption}</span>
           </button>
         ))}
       </div>

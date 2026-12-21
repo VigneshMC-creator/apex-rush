@@ -1,4 +1,4 @@
-import { useGLTF } from "@react-three/drei";
+import {usePorscheFile} from "./PorscheFiles";
 import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
@@ -32,7 +32,7 @@ function ModelInstances({
   castShadow?: boolean;
   sway?: boolean;
 }) {
-  const { scene } = useGLTF(`./tollywood/${id}.glb`);
+  const { scene } = usePorscheFile(`./tollywood/${id}.glb`);
   const models = useMemo(() => {
     scene.updateMatrixWorld(true);
     const bounds = new T.Box3().setFromObject(scene);

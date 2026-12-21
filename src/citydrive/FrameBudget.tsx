@@ -1,3 +1,4 @@
+import {renderDpr,resolutionStep} from "./GraphicsResolution";
 import * as T from "three";
 import {FullScreenQuad} from "three/examples/jsm/postprocessing/Pass.js";
 import type {Drive} from "./physics";
@@ -51,7 +52,7 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
   const state = useMemo(
     () => ({
       pending: 0,
-      stable: 0,
+      stable: 0,poor:0,signature:"",target:1,
       start: 0,
       elapsed: 0,
       cpu: 0,
@@ -83,9 +84,23 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
   useFrame(() => {
     // Resizing clears the drawing buffer. Apply changes before any passes,
     // so the compositor always receives a complete frame.
+    const c=controls.current;
+    const nativeDpr=window.devicePixelRatio||1;
+
+    const {width,height}=size;
+    const signature=[c.quality,c.weather==="rain-4k",width,height,nativeDpr].join("/");
+    if(width>0&&height>0&&signature!==state.signature){
+      state.signature=signature;
+      const bufferLimit=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
+      state.target=renderDpr(c.quality,width,height,nativeDpr,bufferLimit,c.weather==="rain-4k");
+      state.pending=state.target;
+      state.frames=state.elapsed=state.cpu=state.samples.length=state.stable=state.poor=0;
+    }
     if (state.pending) {
       setDpr(state.pending);
       state.pending = 0;
+      const buffer=gl.getDrawingBufferSize(new T.Vector2());
+      c.renderResolution={width:Math.round(buffer.x),height:Math.round(buffer.y)};
     }
     state.start = performance.now();
     gl.info.reset();
@@ -128,13 +143,9 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
     const fps = state.frames / state.elapsed,
       dpr = gl.getPixelRatio(),
       quality = controls.current.quality;
-    const { width, height } = size;
-    const max = controls.current.weather === "rain-4k"
-      ? Math.min(2, 3840 / width, 2160 / height)
-      : Math.min(
-      devicePixelRatio, Math.sqrt((quality === "high" ? 3900000 : 2100000) / (width * height)),
-      quality === "high" ? 2 : quality === "medium" ? 1.25 : 1,
-    );
+    const max=state.target;
+    const buffer=gl.getDrawingBufferSize(new T.Vector2());
+    c.renderResolution={width:Math.round(buffer.x),height:Math.round(buffer.y)};
     controls.current.renderFps = fps;
     state.samples.sort((a, b) => a - b);
     Object.assign(window, {
@@ -149,17 +160,13 @@ export function FrameBudget({ controls }: { controls: { current: Controls } }) {
         ...gl.info.memory,
       },
     });
-    state.stable = fps > 56 ? state.stable + 1 : 0;
-    const next = Math.min(
-      max,
-      Math.max(
-        quality === "high" ? 0.83 : quality === "medium" ? 0.67 : 0.52,
-        dpr + (fps < 25 ? -0.18 : fps < 40 ? -0.085 : state.stable >= 3 ? 0.05 : 0),
-      ),
-    );
+    const threshold=quality==="high"?25:quality==="medium"?27:28;
+    state.poor=fps<threshold?state.poor+1:0;
+    state.stable=fps>=29&&state.cpu/state.frames<25&&(state.gpu===0||state.gpu<25)?state.stable+1:0;
+    const next=resolutionStep(quality,dpr,max,window.devicePixelRatio||1,fps,state.poor,state.stable);
     if (Math.abs(next - dpr) > 0.01) {
       state.pending = next;
-      state.stable = 0;
+      state.stable = state.poor = 0;
     }
     state.frames = state.elapsed = state.cpu = state.samples.length = 0;
   }, 1);

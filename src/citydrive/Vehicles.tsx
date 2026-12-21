@@ -1,5 +1,4 @@
 import { usePorscheFile, exterior, grille } from "./PorscheFiles";
-import { useGLTF } from "@react-three/drei";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
@@ -116,7 +115,7 @@ function TrafficVariant({
   sim: TrafficProps["sim"];
   replacements: Map<number, number>;
 }) {
-  const { scene } = useGLTF(`./traffic-variants/${id}.glb`);
+  const { scene } = usePorscheFile(`./traffic-variants/${id}.glb`);
   const ids = trafficVariants[id];
   const meshes = useMemo(() => {
     scene.updateMatrixWorld(true);
@@ -196,7 +195,7 @@ function TrafficBand({
   near,
   replacements,
 }: TrafficProps & { near: boolean; replacements: Map<number, number> }) {
-  const { scene } = useGLTF(near ? "./near.glb" : "./traffic.glb");
+  const { scene } = usePorscheFile(near ? "./near.glb" : "./traffic.glb");
   const shadow = useShadow(),
     shade = useRef<T.InstancedMesh>(null);
   const pieces = useMemo(

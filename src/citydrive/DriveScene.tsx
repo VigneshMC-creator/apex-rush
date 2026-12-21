@@ -38,7 +38,7 @@ import { PlayerVehicle } from "./PlayerVehicle";
 import { TireEffects } from "./TireEffects";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
-import type { NeonColor, Weather } from "./settings";
+import type { Settings,NeonColor, Weather } from "./settings";
 import { Rainfall, WindshieldRain } from "./Rain";
 export type Controls = {
   friends?:Friends;
@@ -61,7 +61,8 @@ export type Controls = {
   seat: number;
   temp: number;
   music: boolean;
-  quality: string;
+  quality: Settings["quality"];
+  renderResolution?:{width:number;height:number};
   renderFps?: number;
   car: Car;
   mode: View;
@@ -201,8 +202,8 @@ function DriveSceneImpl({
     if(c.map!==map)return;
     const fps = c.renderFps ?? 60;
     const detailFloor = c.quality === "high" ? 22 : c.quality === "low" ? 47 : 31;
-    if (fps < detailFloor)
-      camera.layers.disable(cityDetailLayer);
+    if (c.quality==="high")camera.layers.enable(cityDetailLayer);
+    else if (fps < detailFloor)camera.layers.disable(cityDetailLayer);
     else if (fps >= detailFloor + 12)
       camera.layers.enable(cityDetailLayer);
     if (c.mode !== view.current) {

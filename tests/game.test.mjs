@@ -747,3 +747,22 @@ test("desert crosswinds increase lateral movement while parked cars remain still
   parked.step({...input,gas:0},"amg",1/60);
   assert.equal(parked.x,2.4);
 });
+
+import {renderDpr,resolutionStep} from "../src/citydrive/GraphicsResolution.ts";
+test("high graphics use native phone pixels within the framebuffer and area limits",()=>{
+  assert.equal(renderDpr("high",390,844,3),3);
+  assert.equal(renderDpr("high",844,390,3),3);
+  assert.ok(renderDpr("high",1600,1200,3)<2);
+  assert.ok(renderDpr("high",390,844,3,1024)*844<=1024.01);
+  assert.equal(resolutionStep("high",3,3,3,30,0,0),3);
+  assert.equal(resolutionStep("high",3,3,3,17,1,0),3);
+  assert.ok(resolutionStep("high",3,3,3,17,2,0)<3);
+});
+
+import {sanitizeChat,chatLimit} from "../src/citydrive/RoomMessages.ts";
+test("private chat normalizes whitespace and rejects invalid or oversized text",()=>{
+  assert.equal(sanitizeChat(null),"");
+  assert.equal(sanitizeChat("    "),"");
+  assert.equal(sanitizeChat("  Go\nnow\u0000 "), "Go now");
+  assert.equal(Array.from(sanitizeChat("🚗".repeat(300))).length,chatLimit);
+});

@@ -469,10 +469,9 @@ export function Porsche({
     // One capture for every driving frame, using the interpolated chassis pose.
     const cam = car.rearCamera, target = car.rearTarget;
     const fps = c.renderFps ?? 60;
-    const width = fps < 28 || c.quality === "low" ? 480 :
-      c.quality === "high" && fps >= 45 ? 960 : 768;
+    const width=c.quality==="high"?(fps>=25?960:640):c.quality==="low"||fps<25?480:768;
     if (target.width !== width) target.setSize(width, width * 5 / 12);
-    const far = width === 480 ? 72 : width === 768 ? 108 : 148;
+    const far = width <= 480 ? 72 : width <= 768 ? 108 : 148;
     if (cam.far !== far) {
       cam.far = far;
       cam.updateProjectionMatrix();

@@ -21,6 +21,7 @@ export type Settings = {
   weather: Weather;
 };
 const key = "apex.settings.v11";
+const graphicsKey="apex.graphics.quality";
 export function restore(low: boolean): Settings {
   const defaults: Settings = {
     quality: low ? "low" : "medium",
@@ -31,6 +32,10 @@ export function restore(low: boolean): Settings {
     neonColor: "blue",
     weather: "clear",
   };
+  try{
+    const stored=localStorage.getItem(graphicsKey);
+    if(stored==="high"||stored==="medium"||stored==="low")defaults.quality=stored;
+  }catch{}
   try {
     const s = JSON.parse(sessionStorage.getItem(key) ?? "{}");
     for (const [k, values] of Object.entries({
@@ -52,6 +57,7 @@ export function restore(low: boolean): Settings {
   return defaults;
 }
 export function save(settings: Settings) {
+  try{localStorage.setItem(graphicsKey,settings.quality)}catch{}
   try {
     sessionStorage.setItem(key, JSON.stringify(settings));
   } catch {

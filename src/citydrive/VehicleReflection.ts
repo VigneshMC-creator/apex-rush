@@ -34,7 +34,7 @@ export function createVehicleReflection() {
       const fps = controls.renderFps ?? 60;
       body.parent.getWorldPosition(position);
       const moved = (position.x - probe.position.x) ** 2 + (position.z - probe.position.z) ** 2;
-      if (key !== sceneKey || (face === 6 && controls.quality !== "low" && fps >= 45 &&
+      if (key !== sceneKey || (face === 6 && fps >= (controls.quality==="high"?28:40) &&
         now >= nextCapture && moved > 7 ** 2)) {
         sceneKey = key;
         nextCapture = now + (controls.quality === "high" ? .48 : 1.12);

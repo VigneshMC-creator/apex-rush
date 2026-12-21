@@ -1,4 +1,4 @@
-import {useGLTF} from "@react-three/drei";
+import {usePorscheFile} from "./PorscheFiles";
 import {useLayoutEffect,useMemo,useRef,useEffect} from "react";
 import * as T from "three";
 import {duneX,duneY,duneWidth} from "./physics";
@@ -25,7 +25,7 @@ function desertY(z:number,d:number){
   return duneY(z)-.07+r*(.105+.076*Math.sin(d/19+z/55)+.055*Math.cos(d/27-z/38));
 }
 export function DesertWrecks({center}:{center:number}){
-  const {scene}=useGLTF("./near.glb");
+  const {scene}=usePorscheFile("./near.glb");
   const meshes=useMemo(()=>scene.children.filter((o):o is T.Mesh=>o instanceof T.Mesh),[scene]);
   const batches=useRef<T.InstancedMesh[]>([]);
   const rust=useMemo(rustTexture,[]);

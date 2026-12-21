@@ -1,8 +1,9 @@
+import {sanitizeChat,type RoomMessage} from "./RoomMessages";
 import {normalizeNickname,savedNickname} from "./Nickname";
 import {signalPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
 import {trafficCount,type Drive,type RoadMap} from "./physics";
 import type Peer from "peerjs";
-import type {DataConnection} from "peerjs";
+import type {DataConnection,MediaConnection} from "peerjs";
 import { neonColors } from "./settings";
 import { Race, type Position } from "./Race";
 const maps=["city","country","highway","valley","alpine","dunes","snow"];
@@ -48,6 +49,93 @@ export class Friends {
     }
   }
   private generation=0;
+  private voiceRequest=0;
+  private microphone?:MediaStream;
+  private voiceCall?:MediaConnection;
+  voicePending=false;
+  voiceMuted=false;
+  friendVoice=false;
+  friendMuted=false;
+  voiceStatus="Voice off";
+  remoteAudio?:MediaStream;
+  messages:RoomMessage[]=[];
+  unread=0;
+  get voiceEnabled(){return !!this.microphone}
+  private addMessage(message:RoomMessage){
+    if(this.messages.some(m=>m.id===message.id))return;
+    this.messages=[...this.messages.slice(-79),message];
+    if(!message.mine)this.unread++;
+    this.onChange?.();
+  }
+  markChatRead(){this.unread=0}
+  sendChat(value:string){
+    const text=sanitizeChat(value);
+    if(!this.connected||!text)return false;
+    const id=crypto.randomUUID();
+    this.send({type:"chat",id,text,name:this.nickname});
+    this.addMessage({id,text,name:this.nickname,mine:true});
+    return true;
+  }
+  async enableVoice(){
+    if(!this.connected||this.microphone||this.voicePending)return;
+    const request=++this.voiceRequest;
+    this.voicePending=true;this.voiceStatus="Requesting microphone…";this.onChange?.();
+    try{
+      if(!navigator.mediaDevices?.getUserMedia)throw new Error("Microphone unavailable");
+      const stream=await navigator.mediaDevices.getUserMedia({
+        audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false
+      });
+      if(request!==this.voiceRequest||!this.connected){stream.getTracks().forEach(track=>track.stop());return}
+      this.microphone=stream;this.voiceMuted=false;
+      this.voiceStatus="Waiting for friend to enable voice";
+      this.send({type:"voice",enabled:true,muted:false});
+      this.tryVoiceCall();
+    }catch(error){
+      if(request===this.voiceRequest)this.voiceStatus=error instanceof Error&&error.name==="NotAllowedError"?
+        "Microphone permission denied. Allow access in your browser.":"Microphone unavailable. Check your device and permissions.";
+    }finally{
+      if(request===this.voiceRequest){this.voicePending=false;this.onChange?.()}
+    }
+  }
+  toggleMute(){
+    if(!this.microphone)return;
+    this.voiceMuted=!this.voiceMuted;
+    this.microphone.getAudioTracks().forEach(track=>{track.enabled=!this.voiceMuted});
+    this.send({type:"voice",enabled:true,muted:this.voiceMuted});
+    this.onChange?.();
+  }
+  disableVoice(notify=true){
+    this.voiceRequest++;this.voicePending=false;
+    const call=this.voiceCall;this.voiceCall=undefined;call?.close();
+    this.microphone?.getTracks().forEach(track=>track.stop());
+    this.microphone=undefined;this.remoteAudio=undefined;
+    this.voiceMuted=false;this.voiceStatus="Voice off";
+    if(notify)this.send({type:"voice",enabled:false,muted:false});
+    this.onChange?.();
+  }
+  private tryVoiceCall(){
+    if(!this.host||!this.connected||!this.microphone||!this.friendVoice||this.voiceCall||!this.peer||!this.connection)return;
+    try{
+      this.bindVoice(this.peer.call(this.connection.peer,this.microphone,{metadata:{kind:"apex-room-voice"}}));
+    }catch{this.voiceStatus="Voice connection failed. Try turning voice off and on.";this.onChange?.()}
+  }
+  private bindVoice(call:MediaConnection){
+    this.voiceCall=call;this.voiceStatus="Connecting voice…";this.onChange?.();
+    call.on("stream",stream=>{
+      if(this.voiceCall!==call)return;
+      this.remoteAudio=stream;this.voiceStatus="Voice connected";this.onChange?.();
+    });
+    const ended=(error=false)=>{
+      if(this.voiceCall!==call)return;
+      this.voiceCall=undefined;this.remoteAudio=undefined;
+      this.voiceStatus=error?"Voice connection failed. Turn voice off and on.":
+        this.friendVoice?"Voice disconnected. Turn voice off and on.":"Waiting for friend to enable voice";
+      this.onChange?.();
+    };
+    call.on("close",()=>ended());
+    call.on("error",()=>{ended(true);call.close()});
+  }
+
   nickname=savedNickname();
   status="Offline";
   code="";
@@ -95,6 +183,16 @@ export class Friends {
       if(!current()||!host||this.connection){connection.close();return}
       this.attach(connection);
     });
+    peer.on("call",call=>{
+      // Only accept the current private-room peer, after local consent. The
+      // host initiates once both players have enabled their microphones.
+      if(!current()||!this.connected||call.peer!==this.connection?.peer||
+         call.metadata?.kind!=="apex-room-voice"||!this.microphone||this.host||this.voiceCall){
+        call.close();return;
+      }
+      this.bindVoice(call);
+      try{call.answer(this.microphone)}catch{call.close()}
+    });
     peer.on("error",error=>{
       if(current()&&!this.connected){this.close();this.update("Connection failed · "+error.type)}
     });
@@ -123,7 +221,21 @@ export class Friends {
     });
     connection.on("data",message=>{
       if(this.connection!==connection||!message||typeof message!=="object")return;
-      const data=message as {type?:string;position?:unknown;id?:string;winner?:string;map?:RoadMap;phases?:number[]};
+      const data=message as {type?:string;position?:unknown;id?:string;winner?:string;map?:RoadMap;phases?:number[];
+        text?:unknown;name?:unknown;enabled?:boolean;muted?:boolean};
+      if(data.type==="chat"&&typeof data.id==="string"&&data.id.length<80){
+        const text=sanitizeChat(data.text);
+        if(text)this.addMessage({id:data.id,text,name:this.remote?.nickname??normalizeNickname(data.name),mine:false});
+      }
+      if(data.type==="voice"&&typeof data.enabled==="boolean"){
+        this.friendVoice=data.enabled;this.friendMuted=!!data.muted;
+        if(!data.enabled){
+          const call=this.voiceCall;this.voiceCall=undefined;call?.close();
+          this.remoteAudio=undefined;
+          if(this.microphone)this.voiceStatus="Waiting for friend to enable voice";
+        }else this.tryVoiceCall();
+        this.onChange?.();
+      }
       if(data.type==="pose"&&legalPosition(data.position)){
         const first=!this.remote;
         const mapChanged=first||this.remote?.map!==data.position.map;
@@ -203,6 +315,7 @@ export class Friends {
     if(this.raceId){this.send({type:"cancel",id:this.raceId});this.raceId="";this.onCancel?.()}
   }
   close(){
+    this.disableVoice(false);this.friendVoice=false;this.friendMuted=false;this.messages=[];this.unread=0;
     this.cancel();this.generation++;clearTimeout(this.timeout);clearInterval(this.poseHeartbeat);this.latestPosition=undefined;
     const peer=this.peer;this.peer=undefined;this.connection=undefined;
     peer?.destroy();this.remote=undefined;this.traffic=undefined;this.code="";this.update("Offline");
