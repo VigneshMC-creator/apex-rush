@@ -1,3 +1,5 @@
+import {Indicators} from "./Indicators";
+import {signalLit} from "./TurnSignal";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useGLTF, Text, Billboard } from "@react-three/drei";
@@ -14,6 +16,7 @@ function FriendModel({car,controls,sim}:{car:Car;controls:{current:Controls};sim
   // The same exterior, wheel rig and material shaders used by the local car.
   // Only the extra reflection probes are disabled for the remote vehicle.
   return <group position={[0,.72,0]}>
+    <Indicators controls={controls}/>
     {car==="porsche"?<Exterior controls={controls} sim={sim} remote/>:
       <PlayerVehicle id={car} controls={controls} sim={sim} remote/>}
   </group>;
@@ -56,7 +59,10 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
       const rc=remoteControls.current,rs=remoteSim.current;
       rc.car=remote.car;rc.map=remote.map;rc.time=remote.time;rc.weather=remote.weather;
       if(remote.paint)rc.paint[remote.car]=remote.paint;
-      rc.lights=remote.lights??false;rc.left=remote.left??false;rc.right=remote.right??false;rc.signalOn=remote.signalOn??false;
+      rc.lights=remote.lights??false;rc.left=remote.left??false;rc.right=remote.right??false;
+      rc.signalOn=remote.signalPhaseMs===undefined?
+        !!remote.signalOn&&(rc.left||rc.right):
+        signalLit(rc.left,rc.right,remote.signalPhaseMs+Math.max(0,performance.now()-net!.received));
       rc.dashNeon=remote.dashNeon??true;rc.doorNeon=remote.doorNeon??false;
       rc.neonColor=remote.neonColor??"blue";rc.engine=remote.engine??false;rc.interior=remote.interior??false;rc.temp=remote.temp??21;
       rs.map=remote.map;rs.rpm=remote.rpm??0;rs.gear=remote.gear??1;rs.fuel=remote.fuel??1;

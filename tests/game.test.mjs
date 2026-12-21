@@ -673,3 +673,14 @@ test("friendly car stops inward motion without reversing or spinning the player"
   assert.equal(driver.yaw,0);
   assert.equal(driver.crashed,false);
 });
+
+import {signalHalfPeriod,signalPeriod,signalPhaseMs,signalLit} from "../src/citydrive/TurnSignal.ts";
+test("multiplayer indicators preserve the same side and advance across blink boundaries",()=>{
+  assert.equal(signalLit(true,false,signalHalfPeriod-1),true);
+  assert.equal(signalLit(true,false,signalHalfPeriod),false);
+  assert.equal(signalLit(false,true,signalPeriod),true);
+  assert.equal(signalLit(false,false,0),false);
+  const received=signalHalfPeriod-15;
+  assert.equal(signalLit(false,true,received+20),false);
+  assert.equal(signalPhaseMs(signalPeriod+25),25);
+});

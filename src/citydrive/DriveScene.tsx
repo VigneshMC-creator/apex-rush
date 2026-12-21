@@ -1,3 +1,4 @@
+import {signalHalfPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
 import { RaceWorld } from "./RaceWorld";
 import type { Friends } from "./Friends";
 import type { Race, Position } from "./Race";
@@ -251,8 +252,12 @@ function DriveSceneImpl({
     );
     if(waiting){s.vx=s.vz=0;race!.place(s)}
     race?.advance(Math.min(dt,.05),s);
+    const signalElapsed=Math.max(0,performance.now()-(c.signalStarted??0));
+    const phaseMs=signalPhaseMs(signalElapsed);
+    const signalPhase=(c.left||c.right)?Math.floor(signalElapsed/signalHalfPeriod):-1;
+    c.signalOn=signalLit(c.left,c.right,phaseMs);
     c.friends?.tick({x:s.x,z:s.z,yaw:s.yaw,speed:s.speed,map:c.map,car:c.car,paint:c.paint[c.car],time:c.time,weather:c.weather,
-      steer:s.renderSteer,distance:s.wheelDistance,lights:c.lights,braking:s.braking,left:c.left,right:c.right,signalOn:c.signalOn,
+      steer:s.renderSteer,distance:s.wheelDistance,lights:c.lights,braking:s.braking,left:c.left,right:c.right,signalOn:c.signalOn,signalPhaseMs:phaseMs,
       dashNeon:c.dashNeon,doorNeon:c.doorNeon,neonColor:c.neonColor,engine:c.engine,interior:c.interior,temp:c.temp,rpm:s.rpm,gear:s.gear,fuel:s.fuel},race,s);
     if(c.engine && !s.fuel)c.onEmpty?.();
     if (!!c.crashed !== s.crashed) {
@@ -272,11 +277,7 @@ function DriveSceneImpl({
       ready.current = true;
       onReady();
     }
-    const signalPhase =
-      c.left || c.right
-        ? Math.floor((performance.now() - (c.signalStarted ?? 0)) / 440)
-        : -1;
-    c.signalOn = signalPhase >= 0 && signalPhase % 2 === 0;
+
     if (
       signalPhase !== blink.current ||
       (c.signalStarted ?? 0) !== previousSignalStart.current

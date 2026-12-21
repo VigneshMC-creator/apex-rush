@@ -1,3 +1,4 @@
+import {signalPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
 import {trafficCount,type Drive,type RoadMap} from "./physics";
 import type Peer from "peerjs";
 import type {DataConnection} from "peerjs";
@@ -17,6 +18,7 @@ const legalPosition=(v:unknown):v is Position=>{
     (p.fuel===undefined||(Number.isFinite(p.fuel)&&p.fuel>=0&&p.fuel<=1))&&
     (p.neonColor===undefined||Object.hasOwn(neonColors,p.neonColor))&&
     (p.temp===undefined||(Number.isFinite(p.temp)&&p.temp>=0&&p.temp<=50))&&
+    (p.signalPhaseMs===undefined||(Number.isFinite(p.signalPhaseMs)&&p.signalPhaseMs>=0&&p.signalPhaseMs<signalPeriod))&&
     [p.lights,p.braking,p.left,p.right,p.signalOn,p.dashNeon,p.doorNeon,p.engine,p.interior].every(v=>v===undefined||typeof v==="boolean")&&
     ["day","evening","night"].includes(p.time) && ["clear","rain","rain-4k"].includes(p.weather);
 };
@@ -26,6 +28,8 @@ export class Friends {
   private timeout?:ReturnType<typeof setTimeout>;
   private lastSend=0;
   private latestPosition?:Position;
+  private latestPositionAt=0;
+  private lastSignal="";
   private poseHeartbeat?:ReturnType<typeof setInterval>;
   private sentFinish=false;
   private raceId="";
@@ -98,7 +102,7 @@ export class Friends {
       clearInterval(this.poseHeartbeat);
       this.poseHeartbeat=setInterval(()=>{
         if(this.latestPosition&&performance.now()-this.lastSend>=400)
-          this.publishPose(this.latestPosition);
+          this.publishPose(this.latestPosition,performance.now()-this.latestPositionAt);
       },500);
     });
     connection.on("close",()=>{
@@ -144,15 +148,19 @@ export class Friends {
     });
   }
   private send(data:object){if(this.connection?.open)this.connection.send(data)}
-  private publishPose(position:Position){
+  private publishPose(position:Position,elapsed=0){
     this.lastSend=performance.now();
-    this.send({type:"pose",position});
+    const phase=position.signalPhaseMs===undefined?undefined:signalPhaseMs(position.signalPhaseMs+elapsed);
+    const signalOn=phase===undefined?position.signalOn:signalLit(!!position.left,!!position.right,phase);
+    this.lastSignal=[position.left,position.right,signalOn].join(",");
+    this.send({type:"pose",position:{...position,signalPhaseMs:phase,signalOn}});
   }
   tick(position:Position,race?:Race,drive?:Drive){
     if(!this.connected)return;
     const now=performance.now();
-    this.latestPosition=position;
-    if(now-this.lastSend>=66)this.publishPose(position);
+    this.latestPosition=position;this.latestPositionAt=now;
+    const signal=[position.left,position.right,position.signalOn].join(",");
+    if(now-this.lastSend>=66||signal!==this.lastSignal)this.publishPose(position);
     if(this.host&&drive&&!drive.closedCourse&&now-this.lastTraffic>=125){
       this.lastTraffic=now;
       const phases=drive.traffic.slice(0,trafficCount(drive.map)).flatMap(t=>[t.time,t.rate]);
