@@ -233,7 +233,10 @@ export class Friends {
     if(this.latestPosition&&this.connected)this.publishPose(this.latestPosition,performance.now()-this.latestPositionAt);
     this.onChange?.();
   }
-  get connected(){return this.connection?.open===true}
+  private approved=false;
+  pendingRequest?:string;
+  get waitingApproval(){return !this.host&&this.connection?.open===true&&!this.approved}
+  get connected(){return this.approved&&this.connection?.open===true}
   get sceneLocked(){return this.connected&&!this.host}
   async open(host:boolean,code=""){
     this.close();
@@ -254,7 +257,7 @@ export class Friends {
     peer.on("open",()=>{
       if(!current())return;
       if(host){clearTimeout(this.timeout);this.update("Room ready · Share code")}
-      else this.attach(peer.connect("apex-rush-"+this.code,{serialization:"json",reliable:true}));
+      else this.attach(peer.connect("apex-rush-"+this.code,{serialization:"json",reliable:true,metadata:{nickname:this.nickname,kind:"apex-join"}}));
     });
     peer.on("connection",connection=>{
       if(!current()||!host||this.connection){connection.close();return}
@@ -277,32 +280,66 @@ export class Friends {
       if(current()&&!this.connected){this.close();this.update("Connection failed · "+error.type)}
     });
   }
+  private activateConnection(connection:DataConnection){
+    if(this.connection!==connection||!connection.open||this.approved)return;
+    this.approved=true;this.pendingRequest=undefined;
+    clearTimeout(this.timeout);
+    this.update("Friend connected");
+    // Continue pose heartbeats while a browser tab is backgrounded.
+    clearInterval(this.poseHeartbeat);
+    this.poseHeartbeat=setInterval(()=>{
+      if(this.latestPosition&&performance.now()-this.lastSend>=400)
+        this.publishPose(this.latestPosition,performance.now()-this.latestPositionAt);
+    },500);
+  }
+  acceptJoin(){
+    const connection=this.connection;
+    if(!this.host||!this.pendingRequest||!connection?.open||this.approved)return;
+    connection.send({type:"join-accepted"});
+    this.activateConnection(connection);
+  }
+  declineJoin(){
+    const connection=this.connection;
+    if(!this.host||!connection||this.approved)return;
+    this.connection=undefined;this.pendingRequest=undefined;clearTimeout(this.timeout);
+    if(connection.open)connection.send({type:"join-declined"});
+    // Give the reliable data channel time to deliver the decision before closing.
+    setTimeout(()=>connection.close(),180);
+    this.update("Room ready · Join request declined");
+  }
   private attach(connection:DataConnection){
-    this.connection=connection;
+    this.connection=connection;this.approved=false;
     connection.on("open",()=>{
       if(this.connection!==connection)return;
       clearTimeout(this.timeout);
-      this.update("Friend connected");
-      // Browser render loops can pause in a background tab. Continue sending
-      // the latest pose independently while the data channel stays open.
-      clearInterval(this.poseHeartbeat);
-      this.poseHeartbeat=setInterval(()=>{
-        if(this.latestPosition&&performance.now()-this.lastSend>=400)
-          this.publishPose(this.latestPosition,performance.now()-this.latestPositionAt);
-      },500);
+      if(this.host){
+        this.pendingRequest=normalizeNickname(connection.metadata?.nickname);
+        this.update("Join request pending");
+        this.timeout=setTimeout(()=>{if(this.connection===connection&&!this.approved)this.declineJoin()},90000);
+      }else{
+        this.update("Waiting for host to accept…");
+        this.timeout=setTimeout(()=>{
+          if(this.connection===connection&&!this.approved){this.close();this.update("Join request timed out")}
+        },90000);
+      }
     });
-    connection.on("close",()=>{
+    const disconnected=(message:string)=>{
       if(this.connection!==connection)return;
-      this.close();this.update("Friend disconnected");
-    });
-    connection.on("error",()=>{
-      if(this.connection!==connection)return;
-      this.close();this.update("Connection lost");
-    });
+      if(this.host&&!this.approved){
+        this.connection=undefined;this.pendingRequest=undefined;clearTimeout(this.timeout);this.update("Room ready · Share code");
+      }else{this.close();this.update(message)}
+    };
+    connection.on("close",()=>disconnected(this.approved?"Friend disconnected":"Join request ended"));
+    connection.on("error",()=>disconnected("Connection lost"));
     connection.on("data",message=>{
       if(this.connection!==connection||!message||typeof message!=="object")return;
       const data=message as {type?:string;position?:unknown;id?:string;winner?:string;map?:RoadMap;phases?:number[];
         text?:unknown;gif?:unknown;name?:unknown;enabled?:boolean;muted?:boolean};
+      if(!this.approved){
+        if(!this.host&&data.type==="join-accepted")this.activateConnection(connection);
+        else if(!this.host&&data.type==="join-declined"){this.close();this.update("Host declined your join request")}
+        return;
+      }
       if(data.type==="chat"&&typeof data.id==="string"&&data.id.length<80){
         const gif=sanitizeGif(data.gif)||undefined;
         const text=sanitizeChat(data.text);
@@ -357,7 +394,7 @@ export class Friends {
       }
     });
   }
-  private send(data:object){if(this.connection?.open)this.connection.send(data)}
+  private send(data:object){if(this.connected)this.connection!.send(data)}
   private publishPose(position:Position,elapsed=0){
     this.lastSend=performance.now();
     const phase=position.signalPhaseMs===undefined?undefined:signalPhaseMs(position.signalPhaseMs+elapsed);
@@ -405,10 +442,11 @@ export class Friends {
     if(this.raceId){this.send({type:"cancel",id:this.raceId});this.raceId="";this.onCancel?.()}
   }
   close(){
+    this.pendingRequest=undefined;
     this.disableCamera(false);
     const video=this.inboundVideo;this.inboundVideo=undefined;video?.close();this.remoteVideo=undefined;this.friendCamera=false;
     this.disableVoice(false);this.friendVoice=false;this.friendMuted=false;this.messages=[];this.unread=0;
-    this.cancel();this.generation++;clearTimeout(this.timeout);clearInterval(this.poseHeartbeat);this.latestPosition=undefined;
+    this.cancel();this.approved=false;this.generation++;clearTimeout(this.timeout);clearInterval(this.poseHeartbeat);this.latestPosition=undefined;
     const peer=this.peer;this.peer=undefined;this.connection=undefined;
     peer?.destroy();this.remote=undefined;this.motion.clear();this.traffic=undefined;this.code="";this.update("Offline");
   }

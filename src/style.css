@@ -1095,3 +1095,8 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
 @media(pointer:coarse) and (orientation:portrait){.game .mini-map{width:clamp(91px,25vw,114px)}.game .speedometer{width:98px;height:98px}}
 .steering-settings{grid-column:1/-1}
 .steering-settings button{font-size:12px}
+
+.race-hud .join-request{border-color:#83d7ff;background:#14283af5}
+.join-request b{color:#9ae6ff}
+.join-request>div{justify-content:flex-end}
+.race-hud .join-accept{background:#24745c;border-color:#7ae9b5}

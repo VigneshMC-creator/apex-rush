@@ -150,13 +150,14 @@ export function RacePanel({controls,start,voiceVolume}:{controls:{current:Contro
           setOpen(false);setInvite(true);
         }
       }} disabled={!!r&&!r.result}>Race</button>
-      <button onClick={()=>{setChatOpen(false);setVideoOpen(false);setOpen(v=>!v)}}>{net.connected?"● "+(net.remote?.nickname??"Friend")+" online":"Multiplayer"}</button>
+      <button onClick={()=>{setChatOpen(false);setVideoOpen(false);setOpen(v=>!v)}}>{net.connected?"● "+(net.remote?.nickname??"Friend")+" online":net.pendingRequest?"Join request":net.waitingApproval?"Waiting for host":"Multiplayer"}</button>
       {net.connected&&<button className={"chat-toggle"+(net.unread>0&&!chatOpen?" has-unread":"")} aria-label="Room chat" aria-expanded={chatOpen}
         onClick={()=>chatOpen?setChatOpen(false):openChat()}>
         <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 4h16v12H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h6"/></svg>{net.unread>0&&!chatOpen&&<sup aria-label={net.unread+" unread messages"}>{net.unread>99?"99+":net.unread}</sup>}
       </button>}
       <span title="Apex trophies earned">🏆 {trophies}</span>
     </div>
+    {net.host&&net.pendingRequest&&<div className="race-card join-request" role="alert" aria-label="Join request"><b>JOIN REQUEST</b><p><strong>{net.pendingRequest}</strong> wants to join your room.</p><div><button className="join-accept" onClick={()=>net.acceptJoin()}>Accept</button><button onClick={()=>net.declineJoin()}>Decline</button></div></div>}
     {net.connected&&latestUnread&&<RoomNotification message={latestUnread} unread={net.unread} open={openChat}/>}
     <RoomAudio net={net} volume={voiceVolume}/>
     {net.connected&&!videoOpen&&!chatOpen&&(net.cameraEnabled||net.friendCamera)&&<button className="call-return" onClick={openVideo}>▣ {net.friendCamera&&!net.cameraEnabled?"Friend video · Join":"Return to video call"}</button>}
@@ -184,8 +185,8 @@ export function RacePanel({controls,start,voiceVolume}:{controls:{current:Contro
       </form>
       <p role="status">{net.status}</p>
       {net.code&&<div className="room-code"><strong>{net.code}</strong><button onClick={()=>void navigator.clipboard.writeText(net.code).catch(()=>{})}>Copy code</button></div>}
-      {!net.connected&&<><button onClick={()=>net.open(true)}>Host room</button>
-        <form onSubmit={e=>{e.preventDefault();net.open(false,room)}}><input aria-label="Friend room code" placeholder="Friend's room code" value={room} onChange={e=>setRoom(e.target.value.toUpperCase())}/><button>Join</button></form></>}
+      {!net.connected&&<><button disabled={!!net.pendingRequest||net.waitingApproval} onClick={()=>net.open(true)}>Host room</button>
+        <form onSubmit={e=>{e.preventDefault();net.open(false,room)}}><input aria-label="Friend room code" placeholder="Friend's room code" value={room} onChange={e=>setRoom(e.target.value.toUpperCase())}/><button disabled={!!net.pendingRequest||net.waitingApproval}>Join</button></form></>}
       {net.connected&&<><p>Drive together. The host chooses the map and weather.</p><button onClick={()=>net.host?net.start():net.remote&&net.onFollow?.(net.remote,true)}>{net.host?"Start head-to-head race":"Follow host"}</button></>}
       <button onClick={()=>net.close()}>Leave room</button>
     </div>}
