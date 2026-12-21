@@ -1,3 +1,4 @@
+import {railwaySpec} from "./Railway";
 import { useEffect, useMemo, useState } from "react";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
@@ -75,6 +76,7 @@ function scenicStops(map:RoadMap):Point[]{
   for(let km=interval;km<length;km+=interval)points.push({...scenicPin(map,-km),name:mapTitle[map]+" · "+km/1000+" km"});
   points.push({...scenicPin(map,-length),name:destinations[1]});
   if(map==="dunes"){const p=desertStationPoint(17,-6016);points.push({name:desertStation.name,x:p.x,z:p.z})}
+  const railway=railwaySpec(map);if(railway)points.push({name:railway.name,x:scenicCenter(map,railway.z),z:railway.z});
   return [...points,...tunnelStops(map)];
 }
 export function routeForMap(map:RoadMap,start:Point,end:Point,range=Infinity):Point[]{

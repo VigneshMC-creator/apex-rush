@@ -59,6 +59,7 @@ export function App() {
   const soundtrack=useRef<HTMLAudioElement>(null);
   const activated=useRef(false);
   const [station,setStation]=useState("");
+  const [railwayWait,setRailwayWait]=useState(0);
   const [fuelMessage,setFuelMessage]=useState("");
   const fuelTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   const [crashed, setCrashed] = useState(false);
@@ -106,6 +107,8 @@ export function App() {
   const [sceneLocked,setSceneLocked]=useState(false);
   const [steering,setSteering]=useState(steeringPreference);
   const [gyro,setGyro]=useState(false),[gyroStatus,setGyroStatus]=useState("");
+  const [invertGyro,setInvertGyro]=useState(()=>{try{return localStorage.getItem("apex.gyro.invert")==="true"}catch{return false}});
+  const [mobileZoom,setMobileZoom]=useState(()=>{try{const v=Number(localStorage.getItem("apex.mobile.zoom"));if(v>=90&&v<=140)return v}catch{}return 112});
   const gyroState=useRef<{neutral?:number;last?:number;angle?:number}>({});
   const controls = useRef<Controls>({
       ...initial,
@@ -117,6 +120,7 @@ export function App() {
       mode: initial.car === "porsche" && !["alpine","valley","dunes","snow"].includes(initial.map) ? "cockpit" : "chase",
       keys: new Set(),
       steeringSensitivity:steering/100,
+      mobileZoom:mobileZoom/100,
       mobileView:matchMedia("(pointer:coarse),(max-width:700px)").matches,
       reset: 0,
       left: false,
@@ -151,12 +155,14 @@ export function App() {
       const value=gyroInput(e.beta,e.gamma,angle),state=gyroState.current;
       if(state.neutral===undefined||state.angle!==angle){state.neutral=value;state.angle=angle;setGyroStatus("Tilt to steer · calibrated")}
       state.last=value;
-      const target=tiltTurn(value,state.neutral);
+      const target=tiltTurn(value,state.neutral)*(invertGyro?-1:1);
       controls.current.gyroTurn=(controls.current.gyroTurn??0)*.65+target*.35;
     };
     window.addEventListener("deviceorientation",handle);
     return ()=>{window.removeEventListener("deviceorientation",handle);controls.current.gyroTurn=0};
-  },[gyro]);
+  },[gyro,invertGyro]);
+  useEffect(()=>{controls.current.mobileZoom=mobileZoom/100;try{localStorage.setItem("apex.mobile.zoom",String(mobileZoom))}catch{}},[mobileZoom]);
+  useEffect(()=>{try{localStorage.setItem("apex.gyro.invert",String(invertGyro))}catch{}},[invertGyro]);
   async function toggleGyro(){
     if(gyro){setGyro(false);setGyroStatus("");return}
     try{
@@ -265,6 +271,7 @@ export function App() {
       }
     };
     c.onStation=setStation;
+    c.onRailway=setRailwayWait;
     c.onFuelMessage=message=>{setFuelMessage(message);clearTimeout(fuelTimer.current);fuelTimer.current=setTimeout(()=>setFuelMessage(""),4000)};
     c.onEmpty=()=>{c.engine=false;setRunning(false);setCameraStatus("Empty tank · Refuel in settings")};
     c.onCrash = state => {
@@ -475,6 +482,7 @@ export function App() {
       </select>}
       <RacePanel controls={controls} voiceVolume={channelVolume(sound,"voice")} start={()=>startRace(new Race("ai",true))}/>
       {outside(mode) && <MiniMap controls={controls} />}
+      {railwayWait>0&&<div className="railway-hud" role="status"><strong>RAILWAY CROSSING</strong><span>Gate closed · Wait {railwayWait}s</span></div>}
       {(station||fuelMessage)&&<div className="fuel-hud" role="status">
         {station&&<><strong>APEX OASIS · FUEL & REST</strong><span>{station==="ready"?"Press K or tap to refuel":station==="stop"?"Stop beside the pump":"Turn into the forecourt and park beside a pump"}</span>{station==="ready"&&<button onClick={()=>controls.current.stationRefuel=true}>Refuel · K</button>}</>}
         {fuelMessage&&<b>{fuelMessage}</b>}
@@ -507,7 +515,7 @@ export function App() {
           onReady={onReady}
         />
       </Canvas>
-      <div className="speed-motion" ref={speedMotion} aria-hidden="true" />
+      <div className="speed-motion" ref={speedMotion} aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} style={{"--i":i} as React.CSSProperties}/>)}</div>
       {appleMounted && <ApplePanel change={v=>{controls.current.youtube=v}} open={showApple} close={()=>displayApple(false)}
         settings={()=>controls.current.openAudio?.()}/>}
       <button
@@ -578,6 +586,7 @@ export function App() {
         <span className="speedometer-state" ref={hudState}>
           P
         </span>
+        <div className="nitro-gauge" aria-label="Nitro charge"><span>N₂O</span><i><b/></i></div>
         <span className="speedometer-scale" aria-hidden="true">
           <span>0</span>
           <span>{MAX_SPEED_KMH}</span>
@@ -640,7 +649,10 @@ export function App() {
               onChange={e=>setSteering(e.currentTarget.valueAsNumber)}/>
             <button aria-pressed={gyro} onClick={()=>void toggleGyro()}>Gyro steering {gyro?"on":"off"}</button>
             {gyro&&<button onClick={()=>{gyroState.current.neutral=gyroState.current.last;controls.current.gyroTurn=0;setGyroStatus("Calibrated")}}>Recalibrate tilt</button>}
+            {gyro&&<label><input type="checkbox" checked={invertGyro} onChange={e=>setInvertGyro(e.target.checked)}/> Reverse tilt direction</label>}
             {gyroStatus&&<small role="status">{gyroStatus}</small>}
+            <label htmlFor="mobile-camera-zoom">Mobile camera zoom <output>{mobileZoom}%</output></label>
+            <input id="mobile-camera-zoom" type="range" min="90" max="140" step="2" value={mobileZoom} onChange={e=>setMobileZoom(e.currentTarget.valueAsNumber)}/>
           </div>
           <select
             aria-label="Map" disabled={sceneLocked}
@@ -947,7 +959,7 @@ export function App() {
       )}
       {cameraStatus && <div className="camera-status" role="status">{cameraStatus}</div>}
       <div className="help">
-        B ignition · WASD drive · Space handbrake · K refuel · J wipers · C camera
+        B ignition · WASD drive · Space handbrake · Shift nitro · K refuel · C camera
       </div>
       <div className="touch-drive" aria-label="Touch driving controls">
         {touchControls.map(({key,label,caption,icon}) => (

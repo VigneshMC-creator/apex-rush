@@ -8,5 +8,5 @@ export function gyroInput(beta:number,gamma:number,angle:number){
 }
 export function tiltTurn(value:number,neutral:number){
   const delta=value-neutral;
-  return -Math.sign(delta)*Math.min(1,Math.max(0,Math.abs(delta)-2)/23);
+  return Math.sign(delta)*Math.min(1,Math.max(0,Math.abs(delta)-2)/23);
 }

@@ -869,6 +869,33 @@ test("gyro tilt has a center dead zone, device rotation and capped steering",()=
   assert.equal(gyroInput(0,20,0),20);
   assert.ok(Math.abs(gyroInput(20,0,90)+20)<.001);
   assert.equal(Math.abs(tiltTurn(1,0)),0);
-  assert.equal(tiltTurn(30,0),-1);
-  assert.equal(tiltTurn(-30,0),1);
+  assert.equal(tiltTurn(30,0),1);
+  assert.equal(tiltTurn(-30,0),-1);
+});
+
+import {railwayState,railwaySpec} from "../src/citydrive/Railway.ts";
+test("railway crossings have a ten-second closed cycle and physically stop the player",()=>{
+  for(const map of ["dunes","snow"]){
+    const spec=railwaySpec(map),time=5-spec.offset;
+    assert.equal(railwayState(map,time).closed,true);
+    assert.equal(railwayState(map,time).gate,1);
+    assert.equal(railwayState(map,time).trainOffset,0);
+    assert.equal(railwayState(map,10-spec.offset).closed,false);
+    const drive=new Drive(map),z=spec.z+15,center=map==="dunes"?duneX(z):snowX(z);
+    drive.setVisualMotion(center,z,0,15,0,0,false);drive.vz=-4;
+    drive.railwayTime=time;drive.closedCourse=true;
+    for(let i=0;i<220;i++)drive.step({...input,gas:0},"amg",1/120);
+    assert.ok(drive.z>=spec.z+9);
+    drive.railwayTime=18-spec.offset;
+    for(let i=0;i<300;i++)drive.step(input,"amg",1/120);
+    assert.ok(drive.z<spec.z+9,"car can drive through once the gate opens");
+  }
+});
+test("nitro reserve drains during boost and recharges after release",()=>{
+  const drive=new Drive("dunes");drive.closedCourse=true;
+  for(let i=0;i<240;i++)drive.step({...input,boost:true},"amg",1/120);
+  assert.ok(drive.nitro<.75);assert.ok(drive.nitroActive);
+  const remaining=drive.nitro;
+  for(let i=0;i<360;i++)drive.step({...input,gas:0,boost:false},"amg",1/120);
+  assert.ok(!drive.nitroActive);assert.ok(drive.nitro>remaining);
 });

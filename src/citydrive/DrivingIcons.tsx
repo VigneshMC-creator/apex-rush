@@ -4,7 +4,7 @@ export const touchControls=[
   {key:"KeyS",label:"Brake",caption:"BRAKE",icon:"brake"},
   {key:"KeyW",label:"Accelerator",caption:"GAS",icon:"gas"},
   {key:"Space",label:"Handbrake",caption:"HAND BRAKE",icon:"handbrake"},
-  {key:"ShiftLeft",label:"Boost",caption:"BOOST",icon:"boost"},
+  {key:"ShiftLeft",label:"Nitro boost",caption:"NITRO",icon:"boost"},
 ] as const;
 export function DrivingIcon({icon}:{icon:(typeof touchControls)[number]["icon"]}){
   if(icon==="left"||icon==="right")return <svg viewBox="0 0 40 40" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

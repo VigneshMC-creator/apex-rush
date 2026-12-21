@@ -1,3 +1,4 @@
+import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
 export const cars = [
   "porsche",
   "bmw-e30",
@@ -53,10 +54,12 @@ export const vehicleSpecs = {
 } as const;
 export type RoadMap = "city" | "highway" | "country" | "valley" | "alpine" | "dunes" | "snow";
 export const duneX=(z:number)=>115*(1-Math.cos(z/340))+19*(1-Math.cos(z/95));
-export const duneY=(z:number)=>34*(Math.cos(z/245)-1)+6*(1-Math.cos(z/98))+6*Math.sin(-z/450);
+const duneGrade=(z:number)=>34*(Math.cos(z/245)-1)+6*(1-Math.cos(z/98))+6*Math.sin(-z/450);
+export const duneY=(z:number)=>crossingGrade("dunes",z,duneGrade);
 export const snowLength=30000;
 export const snowX=(z:number)=>90*(1-Math.cos(z/190))+38*(1-Math.cos(z/71))+120*(1-Math.cos(z/490));
-export const snowY=(z:number)=>.014*-z+32*(1-Math.cos(z/270))+9*(1-Math.cos(z/110))+4*Math.sin(-z/95);
+const snowGrade=(z:number)=>.014*-z+32*(1-Math.cos(z/270))+9*(1-Math.cos(z/110))+4*Math.sin(-z/95);
+export const snowY=(z:number)=>crossingGrade("snow",z,snowGrade);
 export const snowWidth=(z:number)=>Math.hypot(1,(snowX(z+1)-snowX(z-1))*.5);
 const snowOffset=(x:number,z:number)=>x-snowX(z);
 export const duneWidth=(z:number)=>Math.hypot(1,(duneX(z+1)-duneX(z-1))*.5);
@@ -147,11 +150,13 @@ export function scenicBankHeight(map:RoadMap,z:number,d:number){
   if(map==="dunes"){
     const r=max(0,abs(d)-7);
     const apron=d>0&&z>=desertStation.start&&z<=desertStation.end?max(0,Math.min(1,(d-desertStationExtent(z)-14)/10)):1;
-    return duneY(z)-.08+apron*(r*(.105+.076*sin(d/19+z/55)+.055*cos(d/27-z/38))+
+    const bank=duneY(z)-.08+apron*(r*(.105+.076*sin(d/19+z/55)+.055*cos(d/27-z/38))+
       max(0,r-115)*(.25+.11*sin(d/25+z/43)+.08*cos(z/12)));
+    const blend=railwayLandBlend(map,z,d);return blend?bank*(1-blend)+(duneY(railwaySpec(map)!.z)-.08)*blend:bank;
   }
-  if(map==="snow")return snowY(z)-.08+max(0,abs(d)-7)*(.37+.19*sin(z/58+d/47)+.17*cos(z/31-d/99))+
+  if(map==="snow"){const bank=snowY(z)-.08+max(0,abs(d)-7)*(.37+.19*sin(z/58+d/47)+.17*cos(z/31-d/99))+
     max(0,abs(d)-56)*(.43+.14*cos(z/90+d/49));
+    const blend=railwayLandBlend(map,z,d);return blend?bank*(1-blend)+(snowY(railwaySpec(map)!.z)-.08)*blend:bank;}
   return passY(z)-.08+max(0,abs(d)-7)*(.42+.24*sin(z/53+d/66)+.18*cos(z/16+d/92))+
     max(0,abs(d)-43)*(.32+.26*sin(z/122+d/18));
 }
@@ -647,6 +652,7 @@ export class Drive {
   previousPitch = 0;
   previousRoll = 0;
   trafficTime = 0;
+  railwayTime=Date.now()/1000;
   impact = 0;
   scratches=[0,0,0,0];
   collisionSerial=0;
@@ -681,6 +687,7 @@ export class Drive {
   private advanceTraffic(dt: number, spec: (typeof vehicleSpecs)[Car]) {
     if(this.followTraffic(dt))return;
     const count = trafficCount(this.map);
+    const rail=railwayState(this.map,this.railwayTime);
     for (let i = 0; i < count; i++) {
       const t = this.traffic[i];
       trafficPose(this.map, i, t.time, t);
@@ -695,6 +702,8 @@ export class Drive {
       const length = spec.halfLength * cos + spec.halfWidth * sin;
       const updateGap=Math.floor(this.trafficTime*15)!==Math.floor((this.trafficTime-dt)*15)||this.trafficTime<dt*2;
       let gap = ahead >= 0 && across < width + 1.15 ? ahead - length - 3.4 : Infinity;
+
+      if(rail?.closed&&Math.abs(rail.z-t.z)>=9){const ahead=(rail.z-t.z)*forwardZ;if(ahead>0)gap=Math.min(gap,Math.max(0,ahead-12))}
       const remote=this.remoteObstacle;
       if(remote){
         const otherSpec=vehicleSpecs[remote.car],x=remote.x-t.x,z=remote.z-t.z;
@@ -760,6 +769,10 @@ export class Drive {
   braking = false;
   rpm = 0;
   fuel = 1;
+  nitro=1;
+  nitroActive=false;
+  private nitroDelay=0;
+  private nitroDepleted=false;
   private tanks:Record<Car,number>={"bmw-e30":1,porsche:1,amg:1};
   refuel(car:Car){ this.fuel=this.tanks[car]=1; }
   stationFuel(car:Car){
@@ -774,7 +787,7 @@ export class Drive {
     const target=on?Math.min(7400,Math.max(850,this.speed*ratio)+load*390):0;
     this.rpm=on?this.rpm+(target-this.rpm)*(1-Math.exp(-dt*12)):0;
     // Approximate a 55 L tank from idle flow, engine speed and load.
-    const flow=on?.85+this.rpm*.0005+load*this.rpm*.005*(input.boost?1.45:1):0;
+    const flow=on?.85+this.rpm*.0005+load*this.rpm*.005*(this.nitroActive?1.6:1):0;
     this.fuel=this.tanks[car]=Math.max(0,this.tanks[car]-flow*dt/(3600*55));
   }
   wetness = 0;
@@ -803,7 +816,7 @@ export class Drive {
     Object.assign(this, new Drive(map), { scenery: this.scenery, wetness: this.wetness, tanks:this.tanks,fuel:this.fuel });
   }
   repairAtCrash(){
-    this.crashed=false;this.crashAge=0;this.impact=0;this.scratches.fill(0);
+    this.crashed=false;this.crashAge=0;this.impact=0;this.scratches.fill(0);this.nitroActive=false;
     this.vx=this.vz=this.speed=this.yawRate=this.steer=this.previousSteer=0;
     this.pitch=this.previousPitch=this.roll=this.previousRoll=this.tireSlip=0;
     this.handbrake=0;this.braking=false;this.gear=1;this.rpm=0;
@@ -811,12 +824,12 @@ export class Drive {
     this.acc=0;
   }
   crossRegion(entry:GatewayEntry){
-    const rpm=this.rpm,gear=this.gear,distance=this.wheelDistance,scratches=[...this.scratches];
+    const rpm=this.rpm,gear=this.gear,distance=this.wheelDistance,scratches=[...this.scratches],nitro=this.nitro;
     this.reset(entry.map);
     this.setVisualMotion(entry.x,entry.z,entry.yaw,entry.speed,0,distance,false);
     this.vx=-Math.sin(entry.yaw)*entry.speed/3.6;
     this.vz=-Math.cos(entry.yaw)*entry.speed/3.6;
-    this.rpm=rpm;this.gear=gear;this.scratches=scratches;
+    this.rpm=rpm;this.gear=gear;this.scratches=scratches;this.nitro=nitro;
   }
   step(input: Input, car: Car, delta: number) {
     this.acc += Math.min(delta, 0.05);
@@ -830,6 +843,16 @@ export class Drive {
       this.previousSteer = this.steer;
       this.trafficTime += 1 / 120;
       if(!this.closedCourse)this.advanceTraffic(1 / 120, vehicleSpecs[car]);
+      const boost=input.boost&&input.gas>0&&!input.drift&&input.powered!==false&&!this.crashed&&this.tanks[car]>0&&this.gear>=0;
+      if(!boost&&this.nitro>.12)this.nitroDepleted=false;
+      this.nitroActive=boost&&!this.nitroDepleted&&this.nitro>0;
+      if(this.nitroActive){
+        this.nitro=Math.max(0,this.nitro-.14/120);this.nitroDelay=1.6;
+        if(this.nitro===0)this.nitroDepleted=true;
+      }else{
+        this.nitroDelay=Math.max(0,this.nitroDelay-1/120);
+        if(this.nitroDelay===0)this.nitro=Math.min(1,this.nitro+.075/120);
+      }
       if(this.crashed)this.slide(car,1/120);
       else this.tick(input.powered===false||this.tanks[car]<=0?{...input,gas:0}:input, car, 1 / 120);
       this.instruments(input,car,1/120);
@@ -964,6 +987,21 @@ export class Drive {
     const cz = Math.floor(this.z / sceneryCell);
     const extentX = Math.abs(c) * spec.halfWidth + Math.abs(s) * spec.halfLength;
     const extentZ = Math.abs(s) * spec.halfWidth + Math.abs(c) * spec.halfLength;
+    const rail=railwayState(this.map,this.railwayTime);
+    if(rail){
+      const side=Math.sign(this.previousZ-rail.z);
+      if(rail.closed&&Math.abs(this.previousZ-rail.z)>=9&&side*this.vz<0&&(this.z-rail.z)*side<9+extentZ){
+        this.z=rail.z+side*(9+extentZ+.02);
+        this.strike(0,side,0);
+      }
+      if(rail.trainActive&&Math.abs(this.z-rail.z)<2.15+extentZ){
+        const center=(this.map==="dunes"?duneX(rail.z):snowX(rail.z))+rail.trainOffset;
+        if(Math.abs(this.x-center)<29+extentX){
+          this.markContact(0,Math.sign(this.z-rail.z)||1,18,0);
+          this.contactSolid(center,rail.z,29+extentX,2.15+extentZ);
+        }
+      }
+    }
     for (let row = cz - 1; row <= cz + 1; row++) {
       for (let col = cx - 1; col <= cx + 1; col++) {
         const props = this.scenery.get(sceneryKey(col, row));
@@ -1167,7 +1205,7 @@ export class Drive {
     const traction = spec.traction * grip * normal;
     const engine =
       spec.acceleration *
-      (k.boost ? 1.45 : 1) *
+      (this.nitroActive?1.85:1) *
       Math.max(0.12, 1 - Math.abs(f) / 125) *
       grip;
     const driveForce = Math.min(traction, braking ? 13 * grip : engine) * k.gas;

@@ -1100,3 +1100,19 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
 .join-request b{color:#9ae6ff}
 .join-request>div{justify-content:flex-end}
 .race-hud .join-accept{background:#24745c;border-color:#7ae9b5}
+
+.speed-motion{z-index:2;background:none;mask-image:radial-gradient(ellipse at 50% 49%,transparent 36%,#000 92%);overflow:hidden}
+.speed-motion i{position:absolute;left:50%;top:50%;width:2px;height:36vmax;transform-origin:50% 0;transform:rotate(calc(var(--i)*30deg + 7deg)) translateY(22vmax);background:linear-gradient(transparent,#d6efff90,transparent);animation:speed-streak .58s linear infinite;animation-delay:calc(var(--i)*-.091s)}
+.speed-motion[data-nitro] i{width:3px;background:linear-gradient(transparent,#80dfffcc,transparent);animation-duration:.28s}
+.speed-motion[data-nitro]{box-shadow:inset 0 0 38px #409aff42}
+@keyframes speed-streak{from{transform:rotate(calc(var(--i)*30deg + 7deg)) translateY(13vmax);opacity:0}30%{opacity:.7}to{transform:rotate(calc(var(--i)*30deg + 7deg)) translateY(56vmax);opacity:0}}
+@media(prefers-reduced-motion:reduce){.speed-motion i{animation:none}.speed-motion{display:none}}
+.nitro-gauge{position:absolute;left:12%;right:12%;bottom:-19px;display:flex;align-items:center;gap:5px;padding:3px 5px;background:#132332eb;color:#8de7ff;border:1px solid #49788e;border-radius:6px;font-size:9px;font-weight:800}
+.nitro-gauge i{height:5px;flex:1;border-radius:3px;background:#2c4050;overflow:hidden}
+.nitro-gauge b{display:block;height:100%;width:var(--nitro-fill,100%);background:linear-gradient(90deg,#2a9be8,#94f6ff);transition:width .12s}
+.speedometer[data-nitro] .nitro-gauge{border-color:#7adfff;box-shadow:0 0 12px #5bc9ff9c}
+
+.speed-motion:not([data-motion]) i{animation-play-state:paused}
+.railway-hud{position:absolute;z-index:8;top:16%;left:50%;transform:translateX(-50%);display:grid;gap:3px;text-align:center;padding:10px 15px;border:1px solid #ff8b84;border-radius:10px;background:#271a24ec;color:#fff;font:12px system-ui;box-shadow:0 5px 18px #0006}
+.railway-hud strong{color:#ff9d88;letter-spacing:.08em}
+@media(max-width:550px){.railway-hud{top:26%;width:max-content;max-width:85vw}}

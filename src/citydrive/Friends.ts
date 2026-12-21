@@ -219,6 +219,8 @@ export class Friends {
   trafficReceived=0;
   private lastTraffic=0;
   received=0;
+  private worldOffset?:number;
+  worldNow(){return (Date.now()+(this.sceneLocked?this.worldOffset??0:0))/1000}
   private motion=new RemoteMotion();
   sampleRemote(now=performance.now()){return this.motion.sample(now)??this.remote}
   onStart?:(race:Race)=>void;
@@ -366,6 +368,7 @@ export class Friends {
         const mapChanged=first||this.remote?.map!==data.position.map;
         const changed=mapChanged||this.remote?.time!==data.position.time||this.remote?.weather!==data.position.weather;
         this.remote={...data.position,nickname:normalizeNickname(data.position.nickname)};this.received=performance.now();this.motion.push(this.remote,this.received);
+        if(this.sceneLocked&&typeof data.position.worldTime==="number"&&Number.isFinite(data.position.worldTime)){const offset=data.position.worldTime-Date.now();this.worldOffset=this.worldOffset===undefined?offset:this.worldOffset*.85+offset*.15}
         const local=this.latestPosition;
         const mismatch=local&&(local.map!==data.position.map||local.time!==data.position.time||local.weather!==data.position.weather);
         if(!this.host&&(changed||mismatch))this.onFollow?.(data.position,mapChanged&&!this.raceId);
@@ -400,7 +403,7 @@ export class Friends {
     const phase=position.signalPhaseMs===undefined?undefined:signalPhaseMs(position.signalPhaseMs+elapsed);
     const signalOn=phase===undefined?position.signalOn:signalLit(!!position.left,!!position.right,phase);
     this.lastSignal=[position.left,position.right,signalOn].join(",");
-    this.send({type:"pose",position:{...position,nickname:this.nickname,signalPhaseMs:phase,signalOn}});
+    this.send({type:"pose",position:{...position,worldTime:Date.now(),nickname:this.nickname,signalPhaseMs:phase,signalOn}});
   }
   tick(position:Position,race?:Race,drive?:Drive){
     if(!this.connected)return;
@@ -448,6 +451,6 @@ export class Friends {
     this.disableVoice(false);this.friendVoice=false;this.friendMuted=false;this.messages=[];this.unread=0;
     this.cancel();this.approved=false;this.generation++;clearTimeout(this.timeout);clearInterval(this.poseHeartbeat);this.latestPosition=undefined;
     const peer=this.peer;this.peer=undefined;this.connection=undefined;
-    peer?.destroy();this.remote=undefined;this.motion.clear();this.traffic=undefined;this.code="";this.update("Offline");
+    peer?.destroy();this.remote=undefined;this.motion.clear();this.worldOffset=undefined;this.traffic=undefined;this.code="";this.update("Offline");
   }
 }

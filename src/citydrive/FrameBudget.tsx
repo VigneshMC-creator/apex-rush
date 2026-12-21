@@ -35,7 +35,7 @@ function motionPass(){
         source.value?.dispose();source.value=new T.FramebufferTexture(size.x,size.y);
         source.value.minFilter=source.value.magFilter=T.LinearFilter;
       }
-      strength.value=(c.mode==="cockpit"||c.mode==="wide"?.014:.042)*T.MathUtils.smoothstep(s.speed,55,170);
+      strength.value=(c.mode==="cockpit"||c.mode==="wide"?.014:.042)*T.MathUtils.smoothstep(s.speed,55,170)*(s.nitroActive?1.75:1);
       turn.value=T.MathUtils.clamp(s.yawRate*.23,-.21,.21);
       gl.copyFramebufferToTexture(source.value);
       const clear=gl.autoClear;gl.autoClear=false;

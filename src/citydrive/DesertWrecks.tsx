@@ -1,3 +1,4 @@
+import {railwayCrossings} from "./Railway";
 import {usePorscheFile} from "./PorscheFiles";
 import {useLayoutEffect,useMemo,useRef,useEffect} from "react";
 import * as T from "three";
@@ -34,6 +35,7 @@ export function DesertWrecks({center}:{center:number}){
     for(let i=first;i<=center+3;i++){
       if(i%2!==0||i>0||i*192< -12200)continue;
       const z=i===0?-52:i*192+105,side=i%4===0?1:-1,d=side*(13+Math.abs(i%5)*2.5);
+      if(Math.abs(z-railwayCrossings.dunes.z)<12)continue;
       if(!desertStationClear(duneX(z)+d*duneWidth(z),z,4))continue;
       obj.position.set(duneX(z)+d*duneWidth(z),scenicGroundSurface("dunes",duneX(z)+d*duneWidth(z),z)-.16,z);
       obj.rotation.set(.14*(side),.7+i*.78,.17*side,"YXZ");

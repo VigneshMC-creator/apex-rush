@@ -1,3 +1,4 @@
+import {railwaySpec} from "./Railway";
 import {DesertStation} from "./DesertStation";
 import {galvanizedSteel,railSection} from "./Rail";
 import {DesertWrecks} from "./DesertWrecks";
@@ -19,6 +20,7 @@ const span=192;
 function segment(start:number,m:ReturnType<typeof materials>){
  const {desert,snow}=m,map=snow?"snow":desert?"dunes":"alpine";
  const roadX=snow?snowX:desert?duneX:passX, roadY=snow?snowY:desert?duneY:passY,width=snow?snowWidth:desert?duneWidth:passWidth;
+ const crossing=railwaySpec(map);
  const bank=(z:number,d:number)=>scenicBankHeight(map,z,d);
  const surface=(z:number,d:number)=>scenicGroundSurface(map,roadX(z)+d*width(z),z);
  const clear=(x:number,z:number,r:number)=>{
@@ -31,6 +33,7 @@ function segment(start:number,m:ReturnType<typeof materials>){
  const matrices=new Map<T.Material,T.Matrix4[]>(),colors=new Map<T.Material,T.Color[]>();
  const o=new T.Object3D();
  function add(mat:T.Material,x:number,y:number,z:number,w:number,h:number,l:number,color:string,angle=0,tilt=0){
+   if(crossing&&Math.abs(z-crossing.z)<5+Math.max(w,l)*.5&&Math.abs(x-roadX(crossing.z))<240&&([m.rock,m.ice,m.bark,m.leaf,m.blade,m.water] as T.Material[]).includes(mat))return;
    if(!desert&&(mat===m.rock||mat===m.ice)&&!clear(x,z,Math.max(w,h,l)))return;
    if(mat===m.water&&!clear(x,z,1))return;
    o.position.set(x,y,z);o.rotation.set(tilt,angle,0,"YXZ");o.scale.set(w,h,l);o.updateMatrix();
@@ -76,6 +79,7 @@ function segment(start:number,m:ReturnType<typeof materials>){
      strip([side*5.4,side*5.99].sort((a,b)=>a-b),m.snowShoulder,.027);
      for(let i=0;i<span;i+=12){
        const z=start+i,x=roadX(z)+side*6.3*width(z),y=roadY(z);
+       if(crossing&&Math.abs(z-crossing.z)<6)continue;
        add(m.solid,x,y+.54,z,.085,1.1,.085,"#e7edf4");
        add(m.solid,x,y+.94,z,.1,.16,.1,"#d95c32");
      }
@@ -84,6 +88,7 @@ function segment(start:number,m:ReturnType<typeof materials>){
      strip([side*.13-.055,side*.13+.055],m.yellow,.018);
      for(let i=0;i<span;i+=4){
        const z=start+i,q=z+4;
+       if(crossing&&z<crossing.z+5&&q>crossing.z-5)continue;
        if(side===1&&z<desertStation.end+2&&q>desertStation.start-2)continue;
        const x=duneX(z)+side*6.05*duneWidth(z),dx=duneX(q)+side*6.05*duneWidth(q)-x;
        const y=duneY(z),dy=duneY(q)-y;
@@ -110,7 +115,9 @@ function segment(start:number,m:ReturnType<typeof materials>){
      continue;
    }
    for(let i=0;i<span;i+=4){
-     const z=start+i,q=z+4,x=roadX(z)+side*6*width(z),dx=roadX(q)+side*6*width(q)-x;
+     const z=start+i,q=z+4;
+     if(crossing&&z<crossing.z+5&&q>crossing.z-5)continue;
+     const x=roadX(z)+side*6*width(z),dx=roadX(q)+side*6*width(q)-x;
      const y=roadY(z),dy=roadY(q)-y;
      add(m.solid,x,y+.38,z,.115,.85,.14,"#474f55");
      add(m.solid,x+dx/2,y+dy/2+.65,z+2,.13,.26,Math.hypot(4,dx,dy)+.04,"#939ca0",Math.atan2(dx,4),-Math.atan2(dy,Math.hypot(dx,4)));

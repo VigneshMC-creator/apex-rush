@@ -1,3 +1,5 @@
+import {RailwayCrossing} from "./RailwayCrossing";
+import {railwayState} from "./Railway";
 import {Tunnels} from "./Tunnels";
 import {Sandstorm} from "./Sandstorm";
 import {skyDirection} from "./SkyDirection";
@@ -20,7 +22,7 @@ import { useEffect, useRef, memo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import * as T from "three";
-import { engineAudio, clickAudio, impactAudio } from "./audio";
+import { engineAudio, clickAudio, impactAudio, railwayBell } from "./audio";
 import {
   gatewayAt,gatewayEntry,type GatewayEntry,
   cityBounds,
@@ -74,6 +76,7 @@ export type Controls = {
   gyroTurn?:number;
   gyroEnabled?:boolean;
   mobileView?:boolean;
+  mobileZoom?:number;
   reset: number;
   youtube?:boolean;
   onEmpty?:()=>void;
@@ -82,6 +85,8 @@ export type Controls = {
   stationState?:string;
   onStation?:(state:string)=>void;
   onFuelMessage?:(message:string)=>void;
+  railwayWait?:number;
+  onRailway?:(wait:number)=>void;
   onCrash?: (state: boolean) => void;
   crashed?: boolean;
   left: boolean;
@@ -252,6 +257,7 @@ function DriveSceneImpl({
     s.remoteObstacle=net?.host?friend:undefined;
     s.friendContact=friend?{...friend,side:net!.host?1:-1}:undefined;
     s.trafficSync=net?.connected&&!net.host&&net.traffic?.map===c.map&&performance.now()-net.trafficReceived<2500?net.traffic:undefined;
+    s.railwayTime=net?.worldNow()??Date.now()/1000;
     s.closedCourse=!!race?.placed&&c.map==="dunes";
     const waiting=s.closedCourse&&!race!.result&&race!.countdown>0;
     const storm=c.map==="dunes"&&c.weather==="sandstorm";
@@ -263,8 +269,9 @@ function DriveSceneImpl({
     s.windX=crosswind*(.65+.42*Math.sin(gust*.72)+.24*Math.sin(gust*2.1+s.z*.006));
     s.windZ=crosswind*.21*Math.sin(gust*.38);
     s.wetness = T.MathUtils.damp(s.wetness, (c.weather === "rain"||c.weather === "rain-4k" ? 1 : 0)*(1-shelter), 1.5, Math.min(dt, 0.05));
+    const nitroKey=k.has("ShiftLeft")||k.has("ShiftRight");
     const gas =
-        Number(k.has("KeyW") || k.has("ArrowUp")) -
+        Number(k.has("KeyW") || k.has("ArrowUp") || (nitroKey&&!k.has("KeyS")&&!k.has("ArrowDown"))) -
         Number(k.has("KeyS") || k.has("ArrowDown")),
       turn =
         Number(k.has("KeyA") || k.has("ArrowLeft")) -
@@ -278,7 +285,7 @@ function DriveSceneImpl({
         turn:waiting?0:turn||(c.gyroEnabled?c.gyroTurn??0:0),
         steeringSensitivity:c.steeringSensitivity,
         drift: k.has("Space"),
-        boost: k.has("ShiftLeft") || k.has("ShiftRight"),
+        boost: nitroKey,
       },
       c.car,
       dt,
@@ -410,9 +417,10 @@ function DriveSceneImpl({
                 : 0) +
           look.current.x-(c.mode==="chase"?chaseLag.current:0);
         const spec = vehicleSpecs[car];
-        const radius = c.mode==="drone"?(c.mobileView?9:12)+pace*4:
+        const zoom=c.mobileView?c.mobileZoom??1.12:1;
+        const radius = c.mode==="drone"?((c.mobileView?9:12)+pace*4)/zoom:
           ((c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") ? 3.9 : 3.36)+pace*.36 : 3) + spec.halfLength) *
-          (c.mobileView?((camera as T.PerspectiveCamera).aspect<1?1.05:.88):Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1)));
+          (c.mobileView?((camera as T.PerspectiveCamera).aspect<1?1.05:.88)/zoom:Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1)));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
@@ -451,9 +459,12 @@ function DriveSceneImpl({
         if(c.mode==="chase")camera.rotateZ(chaseLag.current*.14);
       }
     }
-    const motion =
-      c.mode === "cockpit" ? Math.min(0.3, s.speed / 450) : 0;
+    const motion=T.MathUtils.smoothstep(s.speed,65,185)*(s.nitroActive?.86:.42);
     speedMotion.current?.style.setProperty("opacity", motion.toFixed(3));
+    hud.current?.style.setProperty("--nitro-fill",Math.round(s.nitro*100)+"%");
+    hud.current?.toggleAttribute("data-nitro",s.nitroActive);
+    speedMotion.current?.toggleAttribute("data-nitro",s.nitroActive);
+    speedMotion.current?.toggleAttribute("data-motion",motion>.01);
     if (camera instanceof T.PerspectiveCamera) {
       const far=(map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?900:540;
       const near = outside(c.mode) ? .32 : .035;
@@ -467,7 +478,7 @@ function DriveSceneImpl({
             Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
             ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") && c.mode === "chase" ? (c.mobileView?57:54) : (c.mobileView?50:47))
-            : 65) + Math.min(10, s.speed / 25),
+            : 65) + Math.min(10, s.speed / 25)+(s.nitroActive?5:0)-(c.mobileView&&!outside(c.mode)?((c.mobileZoom??1.12)-1)*22:0),
         4,
         Math.min(dt, 0.05),
       );
@@ -499,7 +510,9 @@ function DriveSceneImpl({
     timer.current += dt;
     if (timer.current >= 0.1) {
       timer.current = 0;
-      engineAudio(c.engine, s.speed / 3.6, gas, c.car, s.gear, !outside(c.mode),s.rpm,tunnelMix);
+      engineAudio(c.engine, s.speed / 3.6, gas, c.car, s.gear, !outside(c.mode),s.rpm,tunnelMix,s.nitroActive);
+      const rail=railwayState(map,s.railwayTime),wait=rail?.closed&&Math.abs(s.z-rail.z)<70?rail.wait:0;
+      if(c.railwayWait!==wait){c.railwayWait=wait;c.onRailway?.(wait);if(wait>0)railwayBell()}
       const station=c.map==="dunes"&&desertStationNearby(s.x,s.z)?(desertStationPump(s.x,s.z)?(s.speed<=4&&!s.crashed&&!s.closedCourse?"ready":"stop"):"near"):"";
       if(c.stationState!==station){c.stationState=station;c.onStation?.(station)}
       const currentSpeed = String(Math.round(s.speed));
@@ -509,7 +522,7 @@ function DriveSceneImpl({
         const gear = !c.engine ? "P" : s.gear < 0 ? "R" : "D" + s.gear;
         hudState.current.textContent = k.has("Space")
           ? gear + " · BRAKE"
-          : gear;
+          : s.nitroActive?gear+" · NITRO":gear;
       }
     }
   }, -1); // Advance the rig before the road, wheels and reflections.
@@ -569,6 +582,7 @@ function DriveSceneImpl({
       <WorldGateways map={map}/>
       <Tunnels map={map}/>
       <RoadDetails key={map} map={map} sim={sim} controls={controls}/>
+      {(map==="dunes"||map==="snow")&&<RailwayCrossing key={map} map={map} sim={sim}/>}
       {map==="alpine"||map==="dunes"||map==="snow"?<>
         <Alpine key={map} sim={sim} controls={controls}/>
         <Traffic map={map} sim={sim} night={time!=="day"}/>

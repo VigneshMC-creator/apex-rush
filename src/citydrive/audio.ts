@@ -38,7 +38,7 @@ let ctx: AudioContext | undefined,
   engine: OscillatorNode | undefined,
   volume: GainNode | undefined,
   filter: BiquadFilterNode | undefined;
-let engineBus:GainNode|undefined,effectsBus:GainNode|undefined,tunnelWet:GainNode|undefined;
+let engineBus:GainNode|undefined,effectsBus:GainNode|undefined,tunnelWet:GainNode|undefined,nitroWhoosh:GainNode|undefined;
 let sound=defaultSound;
 export function applySoundSettings(next:SoundSettings){
   sound=next;
@@ -105,6 +105,9 @@ export function unlockAudio() {
       const data=noise.getChannelData(0);
       for(let i=0;i<data.length;i++)data[i]=Math.random()*2-1;
       air.buffer=noise;air.loop=true;
+      nitroWhoosh=ctx.createGain();nitroWhoosh.gain.value=0;
+      const rush=ctx.createBiquadFilter();rush.type="bandpass";rush.frequency.value=1250;rush.Q.value=.65;
+      air.connect(rush).connect(nitroWhoosh).connect(effectsBus);
       breath=ctx.createGain();breath.gain.value=0;
       const pipe=ctx.createBiquadFilter();pipe.type="lowpass";pipe.frequency.value=740;
       pulse.connect(rumble).connect(pipe);air.connect(breath).connect(pipe);
@@ -113,9 +116,10 @@ export function unlockAudio() {
     void ctx.resume();
   } catch {}
 }
-export function engineAudio(on:boolean,speed:number,gas:number,car:string,gear:number,inside:boolean,rpm:number,tunnel=0){
+export function engineAudio(on:boolean,speed:number,gas:number,car:string,gear:number,inside:boolean,rpm:number,tunnel=0,nitro=false){
   if(!ctx||!engine||!filter||!volume||!rumble||!pulse||!breath)return;
   const t=ctx.currentTime;
+  nitroWhoosh?.gain.setTargetAtTime(on&&nitro?.15:0,t,.11);
   tunnelWet?.gain.setTargetAtTime(tunnel*(inside?.45:.8),t,.14);
   const porsche=car==="porsche";
   const level=on && car!=="amg" ? Math.max(0,Math.min(1,(t-startTime-.95)/.72)):0;
@@ -176,4 +180,15 @@ export function impactAudio(strength:number,scrape:boolean){
   source.connect(gain).connect(effectsBus);
   source.onended=()=>{source.disconnect();gain.disconnect()};
   source.start();
+}
+export function railwayBell(){
+  if(!ctx||!effectsBus||ctx.state!=="running")return;
+  const t=ctx.currentTime;
+  for(const frequency of [720,1130]){
+    const oscillator=ctx.createOscillator(),gain=ctx.createGain();
+    oscillator.type="sine";oscillator.frequency.value=frequency;
+    gain.gain.setValueAtTime(.001,t);gain.gain.exponentialRampToValueAtTime(.035,t+.014);
+    gain.gain.exponentialRampToValueAtTime(.001,t+.32);
+    oscillator.connect(gain).connect(effectsBus);oscillator.start(t);oscillator.stop(t+.34);
+  }
 }
