@@ -899,3 +899,19 @@ test("nitro reserve drains during boost and recharges after release",()=>{
   for(let i=0;i<360;i++)drive.step({...input,gas:0,boost:false},"amg",1/120);
   assert.ok(!drive.nitroActive);assert.ok(drive.nitro>remaining);
 });
+test("keyboard cornering responds earlier under throttle while releasing and countersteering promptly",()=>{
+  for(const car of cars){
+    const previous=new Drive("highway"),keyboard=new Drive("highway");
+    for(const d of [previous,keyboard]){d.vz=-85/3.6;d.closedCourse=true}
+    for(let i=0;i<40;i++){
+      previous.step({...input,turn:1,steeringSensitivity:.65},car,1/120);
+      keyboard.step({...input,turn:1,steeringSensitivity:.65,keyboardSteering:true},car,1/120);
+    }
+    assert.ok(keyboard.yaw>previous.yaw*1.35,car+" turns into the corner faster");
+    assert.ok(keyboard.yawRate>previous.yawRate*1.2);
+    for(let i=0;i<36;i++)keyboard.step({...input,gas:0,turn:-1,keyboardSteering:true,steeringSensitivity:.65},car,1/120);
+    assert.ok(keyboard.yawRate<0,car+" countersteers promptly");
+    for(let i=0;i<72;i++)keyboard.step({...input,gas:0,turn:0,keyboardSteering:true,steeringSensitivity:.65},car,1/120);
+    assert.ok(Math.abs(keyboard.steer)<.001&&Math.abs(keyboard.yawRate)<.01,car+" recenters");
+  }
+});

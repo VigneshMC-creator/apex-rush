@@ -73,6 +73,7 @@ export type Controls = {
   here?: { x: number; z: number };
   keys: Set<string>;
   steeringSensitivity?:number;
+  keyboardSteering?:boolean;
   gyroTurn?:number;
   gyroEnabled?:boolean;
   mobileView?:boolean;
@@ -284,6 +285,7 @@ function DriveSceneImpl({
         gas: !waiting && c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
         turn:waiting?0:turn||(c.gyroEnabled?c.gyroTurn??0:0),
         steeringSensitivity:c.steeringSensitivity,
+        keyboardSteering:!!c.keyboardSteering&&(!c.gyroEnabled||turn!==0),
         drift: k.has("Space"),
         boost: nitroKey,
       },

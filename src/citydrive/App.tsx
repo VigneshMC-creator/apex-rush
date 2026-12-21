@@ -120,6 +120,7 @@ export function App() {
       mode: initial.car === "porsche" && !["alpine","valley","dunes","snow"].includes(initial.map) ? "cockpit" : "chase",
       keys: new Set(),
       steeringSensitivity:steering/100,
+      keyboardSteering:matchMedia("(pointer:fine)").matches,
       mobileZoom:mobileZoom/100,
       mobileView:matchMedia("(pointer:coarse),(max-width:700px)").matches,
       reset: 0,
@@ -413,6 +414,7 @@ export function App() {
       )
         e.preventDefault();
       controls.current.keys.add(e.code);
+      if(["KeyA","KeyD","ArrowLeft","ArrowRight"].includes(e.code))controls.current.keyboardSteering=true;
       if (e.code === "Escape") {
         setMenu(false);
         displayApple(false);
@@ -972,6 +974,7 @@ export function App() {
               e.currentTarget.dataset.held = "1";
               e.currentTarget.setPointerCapture(e.pointerId);
               controls.current.keys.add(key);
+              if(key==="KeyA"||key==="KeyD")controls.current.keyboardSteering=false;
             }}
             onPointerUp={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(key)}}
             onPointerCancel={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(key)}}
