@@ -1,3 +1,4 @@
+import {smoothTilt} from "./Steering";
 import {RailwayCrossing} from "./RailwayCrossing";
 import {railwayState} from "./Railway";
 import {Tunnels} from "./Tunnels";
@@ -73,8 +74,8 @@ export type Controls = {
   here?: { x: number; z: number };
   keys: Set<string>;
   steeringSensitivity?:number;
-  keyboardSteering?:boolean;
   gyroTurn?:number;
+  gyroTarget?:number;
   gyroEnabled?:boolean;
   mobileView?:boolean;
   mobileZoom?:number;
@@ -279,13 +280,13 @@ function DriveSceneImpl({
         Number(k.has("KeyD") || k.has("ArrowRight"));
     if(c.refuel){s.refuel(c.car);c.refuel=false;}
     if(c.stationRefuel){c.stationRefuel=false;c.onFuelMessage?.(s.stationFuel(c.car))}
+    c.gyroTurn=c.gyroEnabled?smoothTilt(c.gyroTurn??0,c.gyroTarget??0,dt,s.speed):0;
     s.step(
       {
         powered:c.engine,
         gas: !waiting && c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
         turn:waiting?0:turn||(c.gyroEnabled?c.gyroTurn??0:0),
         steeringSensitivity:c.steeringSensitivity,
-        keyboardSteering:!!c.keyboardSteering&&(!c.gyroEnabled||turn!==0),
         drift: k.has("Space"),
         boost: nitroKey,
       },

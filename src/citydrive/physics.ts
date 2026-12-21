@@ -278,7 +278,6 @@ export type Input = {
   gas: number;
   turn: number;
   steeringSensitivity?:number;
-  keyboardSteering?:boolean;
   drift: boolean;
   boost: boolean;
 };
@@ -1180,9 +1179,8 @@ export class Drive {
     const speed = Math.abs(f);
     const lockTangent = Math.tan(spec.steer);
     const sensitivity=Math.max(.2,Math.min(1,k.steeringSensitivity??.5));
-    const keyboard=!!k.keyboardSteering;
-    // Digital steering needs a stronger, progressive turn-in at road speed.
-    const cornerAssist=keyboard?1.38+sensitivity*.52:1;
+    // Progressive arcade cornering retains maneuverability at road speed.
+    const cornerAssist=1.38+sensitivity*.52;
     const reserve = (1.24 + (sensitivity-.5)*.85)*cornerAssist + this.handbrake * .9;
     const demand = speed * speed * lockTangent / (spec.wheelbase * spec.traction * reserve);
     const lock = Math.atan(lockTangent / Math.hypot(1, demand));
@@ -1192,10 +1190,10 @@ export class Drive {
     const pace = Math.min(1, speed / 24);
     const reversing = target * this.steer < 0;
     const centering = Math.abs(target) < Math.abs(this.steer);
-    const response = (reversing ? 15 + pace * 3 : centering ? 11 + pace * 5 : 10 - pace * 2)*(0.65+sensitivity*.7)*(keyboard?1.42:1);
+    const response = (reversing ? 15 + pace * 3 : centering ? 11 + pace * 5 : 10 - pace * 2)*(0.65+sensitivity*.7)*1.42;
     // Limit the first few ticks of a key press for small lane corrections.
     const step = (target - this.steer) * (1 - Math.exp(-response * dt));
-    const maxStep = lock * (reversing ? 10 : 5.6 - pace * 1.9) * (0.65+sensitivity*.7)*(keyboard?1.5:1)*dt;
+    const maxStep = lock * (reversing ? 10 : 5.6 - pace * 1.9) * (0.65+sensitivity*.7)*1.5*dt;
     this.steer += centering && !reversing ? step : Math.max(-maxStep, Math.min(maxStep, step));
     const braking = k.gas * f < -0.5;
     this.handbrake +=
@@ -1232,8 +1230,8 @@ export class Drive {
     // Braking and cornering draw on the same available tire force. The
     // geometric steering angle still governs parking and other low speeds.
     const requestedYaw = (f * Math.tan(this.steer)) / spec.wheelbase;
-    // Retain lateral authority under acceleration so a held throttle does not cancel the keyboard turn.
-    const forceShare = driveForce / traction * (keyboard?.68:1);
+    // Retain lateral authority under acceleration for every steering input.
+    const forceShare = driveForce / traction * .68;
     const lateralLimit =
       traction * cornerAssist * Math.sqrt(Math.max(0.16, 1 - forceShare ** 2));
     const yawLimit = lateralLimit / Math.max(Math.abs(f), 1);
@@ -1242,12 +1240,12 @@ export class Drive {
       this.handbrake * Math.min(1, Math.max(0, (Math.abs(f) - 3) / 5));
     const targetYaw = desiredYaw * (1 + 0.22 * drift);
     const settling = targetYaw * this.yawRate < 0 || Math.abs(targetYaw) < Math.abs(this.yawRate);
-    const yawResponse = (settling ? 15 + pace * 3 : 11)*(keyboard?1.28:1);
+    const yawResponse = (settling ? 15 + pace * 3 : 11)*1.28;
     this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-yawResponse * dt));
     const rate = Math.abs(f) < 0.12 ? 0 : this.yawRate;
     this.yaw += rate * dt;
     l += rate * f * dt;
-    l *= Math.exp(-spec.lateral * (1 - 0.8 * drift) * grip * (keyboard?1.16:1) * dt);
+    l *= Math.exp(-spec.lateral * (1 - 0.8 * drift) * grip * 1.16 * dt);
     const overload = Math.max(0, Math.abs(requestedYaw * f) - lateralLimit);
     this.tireSlip = Math.max(
       drift * Math.min(1, Math.abs(f) / 30 + Math.abs(l) / 4),

@@ -8,5 +8,14 @@ export function gyroInput(beta:number,gamma:number,angle:number){
 }
 export function tiltTurn(value:number,neutral:number){
   const delta=value-neutral;
-  return Math.sign(delta)*Math.min(1,Math.max(0,Math.abs(delta)-2)/23);
+  const magnitude=Math.min(1,Math.max(0,Math.abs(delta)-2)/23);
+  return Math.sign(delta)*magnitude*(.65+.35*magnitude);
+}
+
+export function smoothTilt(current:number,target:number,dt:number,speed:number){
+  // Small corrections at speed are gently filtered, while a released or reversed
+  // tilt recenters promptly. Time-based filtering works at any sensor rate.
+  const settling=Math.abs(target)<Math.abs(current)||current*target<0;
+  const rate=settling?15:12-4*Math.min(1,Math.max(0,speed/150));
+  return current+(target-current)*(1-Math.exp(-rate*Math.max(0,Math.min(.1,dt))));
 }

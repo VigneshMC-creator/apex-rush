@@ -120,7 +120,6 @@ export function App() {
       mode: initial.car === "porsche" && !["alpine","valley","dunes","snow"].includes(initial.map) ? "cockpit" : "chase",
       keys: new Set(),
       steeringSensitivity:steering/100,
-      keyboardSteering:matchMedia("(pointer:fine)").matches,
       mobileZoom:mobileZoom/100,
       mobileView:matchMedia("(pointer:coarse),(max-width:700px)").matches,
       reset: 0,
@@ -148,7 +147,7 @@ export function App() {
   },[steering]);
   useEffect(()=>{
     controls.current.gyroEnabled=gyro;
-    controls.current.gyroTurn=0;
+    controls.current.gyroTurn=controls.current.gyroTarget=0;
     if(!gyro)return;
     const handle=(e:DeviceOrientationEvent)=>{
       if(e.beta===null||e.gamma===null)return;
@@ -157,10 +156,10 @@ export function App() {
       if(state.neutral===undefined||state.angle!==angle){state.neutral=value;state.angle=angle;setGyroStatus("Tilt to steer · calibrated")}
       state.last=value;
       const target=tiltTurn(value,state.neutral)*(invertGyro?-1:1);
-      controls.current.gyroTurn=(controls.current.gyroTurn??0)*.65+target*.35;
+      controls.current.gyroTarget=target;
     };
     window.addEventListener("deviceorientation",handle);
-    return ()=>{window.removeEventListener("deviceorientation",handle);controls.current.gyroTurn=0};
+    return ()=>{window.removeEventListener("deviceorientation",handle);controls.current.gyroTurn=controls.current.gyroTarget=0};
   },[gyro,invertGyro]);
   useEffect(()=>{controls.current.mobileZoom=mobileZoom/100;try{localStorage.setItem("apex.mobile.zoom",String(mobileZoom))}catch{}},[mobileZoom]);
   useEffect(()=>{try{localStorage.setItem("apex.gyro.invert",String(invertGyro))}catch{}},[invertGyro]);
@@ -414,7 +413,6 @@ export function App() {
       )
         e.preventDefault();
       controls.current.keys.add(e.code);
-      if(["KeyA","KeyD","ArrowLeft","ArrowRight"].includes(e.code))controls.current.keyboardSteering=true;
       if (e.code === "Escape") {
         setMenu(false);
         displayApple(false);
@@ -650,7 +648,7 @@ export function App() {
             <input id="steering-sensitivity" aria-label="Steering sensitivity" type="range" min="20" max="100" step="5" value={steering}
               onChange={e=>setSteering(e.currentTarget.valueAsNumber)}/>
             <button aria-pressed={gyro} onClick={()=>void toggleGyro()}>Gyro steering {gyro?"on":"off"}</button>
-            {gyro&&<button onClick={()=>{gyroState.current.neutral=gyroState.current.last;controls.current.gyroTurn=0;setGyroStatus("Calibrated")}}>Recalibrate tilt</button>}
+            {gyro&&<button onClick={()=>{gyroState.current.neutral=gyroState.current.last;controls.current.gyroTurn=controls.current.gyroTarget=0;setGyroStatus("Calibrated")}}>Recalibrate tilt</button>}
             {gyro&&<label><input type="checkbox" checked={invertGyro} onChange={e=>setInvertGyro(e.target.checked)}/> Reverse tilt direction</label>}
             {gyroStatus&&<small role="status">{gyroStatus}</small>}
             <label htmlFor="mobile-camera-zoom">Mobile camera zoom <output>{mobileZoom}%</output></label>
@@ -974,7 +972,6 @@ export function App() {
               e.currentTarget.dataset.held = "1";
               e.currentTarget.setPointerCapture(e.pointerId);
               controls.current.keys.add(key);
-              if(key==="KeyA"||key==="KeyD")controls.current.keyboardSteering=false;
             }}
             onPointerUp={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(key)}}
             onPointerCancel={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(key)}}

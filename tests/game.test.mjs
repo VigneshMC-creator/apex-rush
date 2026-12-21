@@ -280,7 +280,7 @@ test("surface grip limits fast cornering and a released handbrake restores grip"
     grass.step(held, "porsche", 1 / 120);
   }
   assert.ok(asphalt.yawRate > grass.yawRate * 1.5);
-  assert.ok((asphalt.yawRate * asphalt.speed) / 3.6 < 11.8);
+  assert.ok((asphalt.yawRate * asphalt.speed) / 3.6 < 19.3);
 
   const drifting = build(0, 10);
   for (let i = 0; i < 36; i++)
@@ -503,9 +503,9 @@ test("short highway corrections remain precise and return to center",()=>{
       d.vz=-100/3.6;
       const step=turn=>d.step({...input,gas:0,turn},car,1/120);
       for(let i=0;i<10;i++)step(side);
-      assert.ok(d.steer*side>0 && Math.abs(d.steer)<.025);
+      assert.ok(d.steer*side>0 && Math.abs(d.steer)<.05);
       for(let i=0;i<60;i++)step(0);
-      assert.ok(-d.x*side>.04 && Math.abs(d.x)<.25);
+      assert.ok(-d.x*side>.04 && Math.abs(d.x)<.35);
       assert.ok(Math.abs(d.steer)<.0001 && Math.abs(d.yawRate)<.001);
     }
   }
@@ -899,19 +899,41 @@ test("nitro reserve drains during boost and recharges after release",()=>{
   for(let i=0;i<360;i++)drive.step({...input,gas:0,boost:false},"amg",1/120);
   assert.ok(!drive.nitroActive);assert.ok(drive.nitro>remaining);
 });
-test("keyboard cornering responds earlier under throttle while releasing and countersteering promptly",()=>{
+test("cornering assistance is responsive under throttle and recenters after countersteering",()=>{
   for(const car of cars){
-    const previous=new Drive("highway"),keyboard=new Drive("highway");
-    for(const d of [previous,keyboard]){d.vz=-85/3.6;d.closedCourse=true}
-    for(let i=0;i<40;i++){
-      previous.step({...input,turn:1,steeringSensitivity:.65},car,1/120);
-      keyboard.step({...input,turn:1,steeringSensitivity:.65,keyboardSteering:true},car,1/120);
+    const drive=new Drive("highway");
+    drive.vz=-85/3.6;drive.closedCourse=true;
+    for(let i=0;i<40;i++)drive.step({...input,turn:1,steeringSensitivity:.65},car,1/120);
+    assert.ok(drive.yaw>.13,car+" turns into the corner promptly");
+    assert.ok(drive.yawRate>.6);
+    for(let i=0;i<36;i++)drive.step({...input,gas:0,turn:-1,steeringSensitivity:.65},car,1/120);
+    assert.ok(drive.yawRate<0,car+" countersteers promptly");
+    for(let i=0;i<72;i++)drive.step({...input,gas:0,turn:0,steeringSensitivity:.65},car,1/120);
+    assert.ok(Math.abs(drive.steer)<.001&&Math.abs(drive.yawRate)<.01,car+" recenters");
+  }
+});
+
+import {smoothTilt} from "../src/citydrive/Steering.ts";
+test("analog tilt filtering is consistent across frame rates and softens high-speed corrections",()=>{
+  function run(hz,speed){
+    let value=0;
+    for(let i=0;i<hz/2;i++)value=smoothTilt(value,.7,1/hz,speed);
+    return value;
+  }
+  const slow=run(60,45),fast=run(60,160);
+  assert.ok(fast>0.64&&fast<slow);
+  assert.ok(Math.abs(run(30,160)-run(120,160))<.00001);
+  let released=fast;
+  for(let i=0;i<35;i++)released=smoothTilt(released,0,1/60,160);
+  assert.ok(Math.abs(released)<.001);
+  for(const car of cars){
+    const full=new Drive("highway"),tilt=new Drive("highway");
+    for(const d of [full,tilt]){d.vz=-150/3.6;d.closedCourse=true}
+    for(let i=0;i<30;i++){
+      full.step({...input,turn:1,steeringSensitivity:.65},car,1/120);
+      tilt.step({...input,turn:.4,steeringSensitivity:.65},car,1/120);
     }
-    assert.ok(keyboard.yaw>previous.yaw*1.35,car+" turns into the corner faster");
-    assert.ok(keyboard.yawRate>previous.yawRate*1.2);
-    for(let i=0;i<36;i++)keyboard.step({...input,gas:0,turn:-1,keyboardSteering:true,steeringSensitivity:.65},car,1/120);
-    assert.ok(keyboard.yawRate<0,car+" countersteers promptly");
-    for(let i=0;i<72;i++)keyboard.step({...input,gas:0,turn:0,keyboardSteering:true,steeringSensitivity:.65},car,1/120);
-    assert.ok(Math.abs(keyboard.steer)<.001&&Math.abs(keyboard.yawRate)<.01,car+" recenters");
+    assert.ok(tilt.yawRate>0&&tilt.yawRate<full.yawRate,car+" retains proportional tilt at speed");
+    assert.ok(!tilt.crashed);
   }
 });
