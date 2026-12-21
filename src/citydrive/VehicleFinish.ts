@@ -110,7 +110,7 @@ export function scratchFinish(){
         shader.fragmentShader=shader.fragmentShader
           .replace("#include <common>","#include <common>\nuniform vec4 scratchDamage; varying vec3 scratchPoint;")
           .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
-            vec3 p=scratchPoint;
+            { vec3 p=scratchPoint;
             float sideDamage=p.x<0.?scratchDamage.x:scratchDamage.y;
             float endDamage=p.z<0.?scratchDamage.z:scratchDamage.w;
             float sideMask=smoothstep(.55,.8,abs(p.x))*(1.-smoothstep(1.65,2.22,abs(p.z)));
@@ -125,7 +125,7 @@ export function scratchFinish(){
             float exposed=scuffMask*smoothstep(.43,.97,strain);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.20,.19),scuffMask*.62);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.68,.66,.60),exposed*.88);
-            roughnessFactor=mix(roughnessFactor,.83,scuffMask);
+            roughnessFactor=mix(roughnessFactor,.83,scuffMask); }
           `);
       };
     },
