@@ -183,7 +183,7 @@ export function WindshieldEffects({
     const c = controls.current;
     const inCockpit = c.mode === "cockpit" || c.mode === "wide";
     const wiping = inCockpit && c.wipers;
-    if (rainSurface.current) rainSurface.current.visible = inCockpit && c.weather !== "clear";
+    if (rainSurface.current) rainSurface.current.visible = inCockpit && (c.weather === "rain"||c.weather === "rain-4k");
     if (sweep.current) sweep.current.visible = wiping;
     if (wiping && !state.wasWiping) {
       state.wipeStartedAt = clock.elapsedTime;

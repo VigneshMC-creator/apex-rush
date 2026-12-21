@@ -958,3 +958,6 @@ body {
 .scenic-routing svg text{font-size:11px;stroke-width:2px}
 .scenic-routing .scenic-stop{cursor:pointer}
 .scenic-distance{grid-column:1/-1;text-align:left!important}
+
+.world-routing svg{height:285px}
+.world-routing svg text{font-size:10px;stroke-width:2px}

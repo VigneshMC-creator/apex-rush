@@ -1,3 +1,6 @@
+import {Sandstorm} from "./Sandstorm";
+import {skyDirection} from "./SkyDirection";
+import {WorldGateways} from "./WorldGateways";
 import {signalHalfPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
 import { RaceWorld } from "./RaceWorld";
 import type { Friends } from "./Friends";
@@ -18,7 +21,7 @@ import { Environment, Lightformer } from "@react-three/drei";
 import * as T from "three";
 import { engineAudio, clickAudio } from "./audio";
 import {
-  exitAt, duneX, duneWidth,
+  gatewayAt,gatewayEntry,type GatewayEntry,
   cityBounds,
   MAX_SPEED_KMH,
   chassisContact,
@@ -48,7 +51,9 @@ export type Controls = {
   openApple?: () => void;
   openAudio?: () => void;
   appleAction?: (command: "previous" | "next" | "toggle") => void;
-  travel?: (map: RoadMap) => void;
+  travel?: (map: RoadMap, through?:boolean) => void;
+  crossing?:GatewayEntry;
+  worldTarget?:RoadMap;
   door?: boolean;
   destination?: import("./Navigation").Point;
   setTemp?: (v: number) => void;
@@ -193,6 +198,7 @@ function DriveSceneImpl({
     const c = controls.current,
       s = sim.current,
       k = c.keys;
+    if(c.map!==map)return;
     const fps = c.renderFps ?? 60;
     const detailFloor = c.quality === "high" ? 22 : c.quality === "low" ? 47 : 31;
     if (fps < detailFloor)
@@ -208,12 +214,14 @@ function DriveSceneImpl({
       head.current.x = head.current.y = 0;
       c.door = false;
       c.media = false;
-      s.reset(c.map);
+      if(c.crossing){s.crossRegion(c.crossing);c.crossing=undefined}
+      else s.reset(c.map);
       if(c.spawn){
         const p=c.spawn;c.spawn=undefined;
         s.x=s.previousX=p.x+Math.sin(p.yaw)*8;
         s.z=s.previousZ=p.z+Math.cos(p.yaw)*8;
         s.yaw=s.previousYaw=p.yaw;
+        if(c.engine){s.speed=p.speed;s.vx=-Math.sin(p.yaw)*p.speed/3.6;s.vz=-Math.cos(p.yaw)*p.speed/3.6;}
       }
       if(c.race&&!c.race.result){
         if(!c.race.placed&&c.map==="dunes")c.race.place(s);
@@ -231,7 +239,14 @@ function DriveSceneImpl({
     s.trafficSync=net?.connected&&!net.host&&net.traffic?.map===c.map&&performance.now()-net.trafficReceived<2500?net.traffic:undefined;
     s.closedCourse=!!race?.placed&&c.map==="dunes";
     const waiting=s.closedCourse&&!race!.result&&race!.countdown>0;
-    s.wetness = T.MathUtils.damp(s.wetness, c.weather === "clear" ? 0 : 1, 1.5, Math.min(dt, 0.05));
+    const storm=c.map==="dunes"&&c.weather==="sandstorm";
+    const gust=Date.now()/1000;
+    s.storm=T.MathUtils.damp(s.storm,storm?1:0,2,Math.min(dt,.05));
+    const exposed=(c.map==="alpine"||c.map==="snow")?T.MathUtils.clamp(groundHeight(c.map,s.x,s.z)/450,.12,1):c.map==="valley"&&Math.abs(s.z)<145?.35:0;
+    const crosswind=s.storm+(c.weather==="rain"||c.weather==="rain-4k"?.16:0)+exposed*.18;
+    s.windX=crosswind*(.65+.42*Math.sin(gust*.72)+.24*Math.sin(gust*2.1+s.z*.006));
+    s.windZ=crosswind*.21*Math.sin(gust*.38);
+    s.wetness = T.MathUtils.damp(s.wetness, c.weather === "rain"||c.weather === "rain-4k" ? 1 : 0, 1.5, Math.min(dt, 0.05));
     const gas =
         Number(k.has("KeyW") || k.has("ArrowUp")) -
         Number(k.has("KeyS") || k.has("ArrowDown")),
@@ -265,13 +280,11 @@ function DriveSceneImpl({
       c.onCrash?.(s.crashed);
     }
     c.here = s;
-    const nextMap = exitAt(c.map, s.x, s.z);
-    if(nextMap&&!s.crashed){
-      if(c.map==="snow"&&nextMap==="dunes"){
-        const z=-11965;
-        c.spawn={x:duneX(z)-2.4*duneWidth(z),z,yaw:Math.PI+Math.atan2(duneX(z+1)-duneX(z-1),2),speed:0,map:"dunes",car:c.car,time:c.time,weather:c.weather};
-      }
-      c.travel?.(nextMap);
+    const gateway=gatewayAt(c.map,s.x,s.z);
+    if(gateway&&!s.crashed){
+      c.crossing=gatewayEntry(gateway,s.speed);
+      c.travel?.(c.crossing.map,true);
+      return;
     }
     if (!ready.current) {
       ready.current = true;
@@ -436,11 +449,8 @@ function DriveSceneImpl({
     }
     if(c.youtube && g)projectVideo(camera,g,car==="amg",c.mode==="cockpit"||c.mode==="wide");
     if (sun.current) {
-      sun.current.position.set(
-        s.x + (time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?-10:-13) : 34),
-        groundHeight(map, s.x, s.z) + (time === "evening" ? 10 : 31),
-        s.z - (time === "evening" ? 55 : 77),
-      );
+      const [dx,dy,dz]=skyDirection(time);
+      sun.current.position.set(s.x+dx*90,groundHeight(map,s.x,s.z)+dy*90,s.z+dz*90);
       sun.current.target.position.set(s.x, groundHeight(map, s.x, s.z), s.z);
       sun.current.target.updateMatrixWorld();
     }
@@ -465,33 +475,33 @@ function DriveSceneImpl({
   }, -1); // Advance the rig before the road, wheels and reflections.
   return (
     <>
-      <DrivingSky night={time==="night"} sunset={time === "evening"} overcast={weather !== "clear"}/>
+      <DrivingSky night={time==="night"} sunset={time === "evening"} overcast={weather !== "clear"} dusty={map==="dunes"&&weather==="sandstorm"}/>
       <fog
         attach="fog"
         args={[
-          weather !== "clear" && time !== "night"
+          map==="dunes"&&weather==="sandstorm"?(time==="night"?"#251b13":"#b79a70"):weather !== "clear" && time !== "night"
             ? "#a0b1bf"
             : time === "night"
             ? "#000000"
             : time === "evening"
               ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?"#f8b48c":"#c79b79")
               : "#b4bec3",
-          map==="snow"?35:map==="alpine"?14:weather === "clear" ? (map==="valley"?90:38) : 32,
-          map==="snow"?(weather==="clear"?425:230):map==="alpine"?(weather==="clear"?275:165):weather === "clear" ? (map==="dunes"?575:map==="valley"?675:315) : 235,
+          map==="dunes"&&weather==="sandstorm"?6:map==="snow"?35:map==="alpine"?14:weather === "clear" ? (map==="valley"?90:38) : 32,
+          map==="dunes"&&weather==="sandstorm"?67:map==="snow"?(weather==="clear"?425:230):map==="alpine"?(weather==="clear"?275:165):weather === "clear" ? (map==="dunes"?575:map==="valley"?675:315) : 235,
         ]}
       />
       <hemisphereLight
         args={[
           time === "evening" ? "#c7d6ff" : "#e6f2ff",
           time === "evening" ? "#886177" : "#898278",
-          time === "night" ? 0.55 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?1.5:.88) : weather === "clear" ? 1.45 : 1.1,
+          time === "night" ? 0.32 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?1.5:.88) : weather === "clear" ? 1.45 : 1.1,
         ]}
       />
       <directionalLight
         ref={sun}
         position={[34, 31, -77]}
         intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?3.25:1.85) : 4.15}
-        color={time === "evening" ? "#ffb475" : "#fff0d6"}
+        color={time === "night"?"#b7d3ee":time === "evening" ? "#ffb475" : "#fff0d6"}
       />
       <Environment resolution={64}>
         <Lightformer
@@ -515,6 +525,7 @@ function DriveSceneImpl({
         />
       </Environment>
       <RaceWorld controls={controls}/>
+      <WorldGateways map={map}/>
       <RoadDetails key={map} map={map} sim={sim} controls={controls}/>
       {map==="alpine"||map==="dunes"||map==="snow"?<>
         <Alpine key={map} sim={sim} controls={controls}/>
@@ -527,6 +538,7 @@ function DriveSceneImpl({
       <CityLife key={map} sim={sim} map={map} night={time !== "day"} />
       </>}
       <Rainfall controls={controls} sim={sim} />
+      {map==="dunes"&&<Sandstorm controls={controls} sim={sim}/> }
       <FrameBudget controls={controls} />
       <TireEffects sim={sim} controls={controls} />
       <group ref={rig}>

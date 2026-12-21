@@ -50,7 +50,7 @@ export function Rainfall({ controls, sim }: RainProps) {
   }, [rain]);
   useFrame(({ clock, camera }) => {
     if (!mesh.current) return;
-    const active = controls.current.weather !== "clear";
+    const active = controls.current.weather === "rain"||controls.current.weather === "rain-4k";
     mesh.current.visible = active;
     if (!active) return;
     rain.g.setDrawRange(0, (controls.current.weather === "rain-4k" && (controls.current.renderFps ?? 60) > 47 ? 1600 : 850) * 2);
@@ -76,7 +76,7 @@ export function WindshieldRain({ car, controls, sim }: RainProps & { car: Car })
   useFrame(({ clock }, dt) => {
     const c = controls.current;
     const cockpit = c.mode === "cockpit" || c.mode === "wide";
-    if (glass.current) glass.current.visible = cockpit && (c.weather !== "clear" || c.wipers || phase.current > 0);
+    if (glass.current) glass.current.visible = cockpit && ((c.weather === "rain"||c.weather === "rain-4k") || c.wipers || phase.current > 0);
     if (!cockpit) return;
     const rate = c.weather === "rain-4k" ? 1 : 0.78;
     if (c.wipers || phase.current > 0) {

@@ -21,7 +21,7 @@ const legalPosition=(v:unknown):v is Position=>{
     (p.temp===undefined||(Number.isFinite(p.temp)&&p.temp>=0&&p.temp<=50))&&
     (p.signalPhaseMs===undefined||(Number.isFinite(p.signalPhaseMs)&&p.signalPhaseMs>=0&&p.signalPhaseMs<signalPeriod))&&
     [p.lights,p.braking,p.left,p.right,p.signalOn,p.dashNeon,p.doorNeon,p.engine,p.interior].every(v=>v===undefined||typeof v==="boolean")&&
-    ["day","evening","night"].includes(p.time) && ["clear","rain","rain-4k"].includes(p.weather);
+    ["day","evening","night"].includes(p.time) && ["clear","rain","rain-4k","sandstorm"].includes(p.weather);
 };
 export class Friends {
   private peer?:Peer;

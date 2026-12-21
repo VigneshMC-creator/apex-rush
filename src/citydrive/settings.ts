@@ -1,5 +1,5 @@
 import type { Car, RoadMap } from "./physics";
-export const weatherOptions = { clear: "Clear", rain: "Rain", "rain-4k": "4K rain" } as const;
+export const weatherOptions = { clear: "Clear", rain: "Rain", "rain-4k": "4K rain", sandstorm:"Sandstorm" } as const;
 export type Weather = keyof typeof weatherOptions;
 export const neonColors = {
   blue: "Ice blue",
@@ -48,6 +48,7 @@ export function restore(low: boolean): Settings {
   } catch {
     /* Storage can be disabled in private browsing. */
   }
+  if(defaults.map!=="dunes"&&defaults.weather==="sandstorm")defaults.weather="clear";
   return defaults;
 }
 export function save(settings: Settings) {

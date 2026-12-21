@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import { scenicLength,scenicCenter,scenicPath,type RoadMap,snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
+import { worldGates,gatePair,worldRoute as regionRoute,scenicLength,scenicCenter,scenicPath,type RoadMap,snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
 export type Point = { x: number; z: number; name?: string };
 const streets = [
   "Westgate",
@@ -47,6 +47,7 @@ export const places: Point[] = [
   { name: "Southbank", x: 96, z: 288 },
   { name: "Foundry District", x: -48, z: 336 },
   { name: "Skyline Park", x: 48, z: 384 },
+  {name:"Sand Dunes exit",x:0,z:cityBounds.south-4},
   ...parkLinks.map(link => ({ name: link.name, x: 72, z: link.z })),
   { name: "Highway exit", x: 288, z: 0 },
   { name: "Country exit", x: -288, z: 0 },
@@ -63,7 +64,7 @@ export function scenicPin(map:RoadMap,z:number):Point{
 function scenicStops(map:RoadMap):Point[]{
   const length=scenicLength(map);
   const destinations=map==="dunes"?["V City entrance","Frost Summit exit"]:
-    map==="snow"?["Sand Dunes entrance","Alpine Pass exit"]:["V City entrance","Ember Valley exit"];
+    map==="snow"?["Sand Dunes entrance","Alpine Pass exit"]:["V City entrance","Frost Summit exit"];
   const points=[{...scenicPin(map,0),name:destinations[0]}];
   const interval=map==="dunes"?3000:5000;
   for(let km=interval;km<length;km+=interval)points.push({...scenicPin(map,-km),name:mapTitle[map]+" · "+km/1000+" km"});
@@ -79,6 +80,48 @@ export function routeForMap(map:RoadMap,start:Point,end:Point,range=Infinity):Po
 export function mapZoom(c:Controls,s:Point){
   if(scenicLength(c.map))return 1.43;
   return c.destination?.name?Math.min(2.25,193/(Math.abs(s.x-c.destination.x)+4),98/(Math.abs(s.z-c.destination.z)+4)):1.43;
+}
+export function nextGatewayDestination(from:RoadMap,target:RoadMap):Point|undefined{
+  const g=regionRoute(from,target)[0];
+  return g?{x:g.x,z:g.z,name:"Next · "+mapTitle[gatePair(g).map]}:undefined;
+}
+const atlas:Record<RoadMap,[number,number]>={
+  city:[160,142],highway:[63,43],country:[63,239],valley:[48,142],
+  alpine:[246,43],snow:[277,142],dunes:[246,239],
+};
+function WorldNavigation({c,close,local,refresh}:{c:Controls;close:()=>void;local:()=>void;refresh:()=>void}){
+  const selected=c.worldTarget??"";
+  const path=selected?regionRoute(c.map,selected):[];
+  const choose=(map:RoadMap|"")=>{
+    c.worldTarget=map&&map!==c.map?map:undefined;
+    c.destination=c.worldTarget?nextGatewayDestination(c.map,c.worldTarget):undefined;
+    refresh();
+  };
+  return <section id="navigation-settings" className="routing world-routing" aria-label="World GPS">
+    <strong>World map</strong><small>{mapTitle[c.map]}</small>
+    <svg viewBox="0 0 326 282" aria-label="Connected region map">
+      {worldGates.filter(g=>g.id<g.pair).map(g=>{
+        const a=atlas[g.map],b=atlas[gatePair(g).map];
+        const active=path.some(p=>p.id===g.id||p.pair===g.id);
+        return <path key={g.id} d={"M"+a[0]+" "+a[1]+" L"+b[0]+" "+b[1]} fill="none"
+          style={{stroke:active?"#ffc45f":"#576e82",strokeWidth:active?5:3}}/>;
+      })}
+      {(Object.keys(atlas) as RoadMap[]).map(map=>{
+        const [x,y]=atlas[map],current=map===c.map,target=map===selected;
+        return <g key={map} className="scenic-stop" onClick={()=>choose(map)}>
+          <circle cx={x} cy={y} r={current||target?9:6} fill={current?"#1fcdf7":target?"#ffb84d":"#a2b6c9"} stroke="#101c2a" strokeWidth="2"/>
+          <text x={x} y={y+(map==="country"||map==="dunes"?22:-15)} textAnchor="middle">{mapTitle[map]}</text>
+        </g>
+      })}
+    </svg>
+    <select aria-label="World destination" value={selected} onChange={e=>choose(e.target.value as RoadMap|"")}>
+      <option value="">Choose a region</option>
+      {(Object.keys(atlas) as RoadMap[]).filter(m=>m!==c.map).map(m=><option value={m} key={m}>{mapTitle[m]}</option>)}
+    </select>
+    {path.length>0&&<small className="scenic-distance">{[c.map,...path.map(g=>gatePair(g).map)].map(m=>mapTitle[m]).join(" → ")}</small>}
+    <button onClick={close}>Drive route</button><button onClick={local}>Local GPS</button>
+    <button onClick={()=>choose("")}>Clear route</button>
+  </section>;
 }
 function distanceOf(points:Point[]){
   let distance=0;
@@ -242,7 +285,7 @@ export function drawMap(
   ctx.fill();
   ctx.restore();
 }
-function ScenicNavigation({c,here,close,set}:{c:Controls;here:Point;close:()=>void;set:(p?:Point)=>void}){
+function ScenicNavigation({c,here,close,set,world}:{c:Controls;here:Point;close:()=>void;set:(p?:Point)=>void;world:()=>void}){
   const [nearby,setNearby]=useState(false);
   const length=scenicLength(c.map);
   const list=useMemo(()=>scenicStops(c.map),[c.map]);
@@ -276,6 +319,7 @@ function ScenicNavigation({c,here,close,set}:{c:Controls;here:Point;close:()=>vo
   }
   return <section id="navigation-settings" className="routing scenic-routing" aria-label="Scenic GPS">
     <strong>Navigation</strong><small>{mapTitle[c.map]}</small>
+    <button onClick={world}>World map</button><small>Regional GPS</small>
     <button onClick={()=>setNearby(v=>!v)}>{nearby?"Full route":"Nearby roads"}</button>
     <small>{(length/1000).toFixed(0)} km route</small>
     <svg viewBox="0 0 316 360" aria-label="Destination map" onClick={e=>{
@@ -313,6 +357,7 @@ export function Navigation({
   startLookout: () => void;
 }) {
   const [, refresh] = useState(0);
+  const [world,setWorld]=useState(false);
   useEffect(() => {
     const timer = setInterval(() => refresh((t) => t + 1), 400);
     return () => clearInterval(timer);
@@ -322,15 +367,18 @@ export function Navigation({
     list = valley ? valleyStops : city ? places : returns,
     here = c.here || places[0];
   const set = (p?: Point) => {
+    c.worldTarget=undefined;
     c.destination = p;
     c.media = false;
     refresh((t) => t + 1);
   };
-  if(scenicLength(c.map))return <ScenicNavigation key={c.map} c={c} here={here} close={close} set={set}/>;
+  if(world)return <WorldNavigation c={c} close={close} refresh={()=>refresh(t=>t+1)} local={()=>setWorld(false)}/>;
+  if(scenicLength(c.map))return <ScenicNavigation key={c.map} c={c} here={here} close={close} set={set} world={()=>setWorld(true)}/>;
   return (
     <section id="navigation-settings" className="routing">
       <strong>Navigation</strong>
       <small>{city ? street(here) : c.map}</small>
+      <button onClick={()=>setWorld(true)}>World map</button><small>Regional GPS</small>
       <svg
         viewBox={
           valley ? "-650 -1120 860 2240" : city

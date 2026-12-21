@@ -1,3 +1,4 @@
+import {skyDirection} from "./SkyDirection";
 import * as T from "three";
 import { useEffect, useMemo } from "react";
 
@@ -253,7 +254,7 @@ export function Ridge({ dusk }: { dusk: boolean }) {
     </group>
   );
 }
-export function DrivingSky({ night, sunset, overcast = false }: { night:boolean; sunset: boolean; overcast?: boolean }) {
+export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { night:boolean; sunset: boolean; overcast?: boolean;dusty?:boolean }) {
   const clouds = useMemo(() => {
     const size = 128;
     const random = rng(492);
@@ -275,15 +276,16 @@ export function DrivingSky({ night, sunset, overcast = false }: { night:boolean;
     () => ({
       moonMap:{value:moonMap},
       night: {value:false}, evening: { value: false },
-      overcast: { value: false },
+      overcast: { value: false },dusty:{value:false},lightDirection:{value:new T.Vector3()},
       noiseMap: { value: clouds },
     }),
     [clouds,moonMap],
   );
   useEffect(() => {
     uniforms.night.value=night; uniforms.evening.value = sunset;
-    uniforms.overcast.value = overcast;
-  }, [uniforms, night, sunset, overcast]);
+    uniforms.overcast.value = overcast;uniforms.dusty.value=dusty;
+    uniforms.lightDirection.value.set(...skyDirection(night?"night":sunset?"evening":"day")).normalize();
+  }, [uniforms, night, sunset, overcast,dusty]);
   return (
     <mesh renderOrder={-1000} frustumCulled={false}>
       <sphereGeometry args={[1, 40, 24]} />
@@ -301,12 +303,13 @@ export function DrivingSky({ night, sunset, overcast = false }: { night:boolean;
           uniform bool night, evening;
           uniform sampler2D moonMap;
           uniform sampler2D noiseMap;
-          uniform bool overcast;
+          uniform bool overcast,dusty;
+          uniform vec3 lightDirection;
           void main() {
             vec3 d = normalize(direction);
             float y = max(d.y, 0.0);
             if(night){
-              vec3 center=normalize(vec3(.14,.211,-1.));
+              vec3 center=lightDirection;
               vec3 right=normalize(cross(center,vec3(0.,1.,0.)));
               vec2 uv=vec2(dot(d,right),dot(d,cross(right,center)))/.052;
               float r=length(uv);
@@ -315,7 +318,7 @@ export function DrivingSky({ night, sunset, overcast = false }: { night:boolean;
               gl_FragColor=vec4((disc*(1.-smoothstep(.994,1.012,r))+glow)*step(0.,dot(d,center)),1.);
               return;
             }
-            vec3 sun = evening ? normalize(vec3(-.182, .179, -1.)) : normalize(vec3(.24, .225, -.9));
+            vec3 sun = lightDirection;
             float dist = distance(d, sun);
             vec3 col = evening
               ? mix(vec3(1.38, .45, .17), vec3(.084, .092, .25), smoothstep(.08, .48, y))
@@ -359,6 +362,7 @@ export function DrivingSky({ night, sunset, overcast = false }: { night:boolean;
               vec3 low = mix(vec3(.32, .42, .52), vec3(.67, .76, .82), 1. - y);
               col = low * (.76 + .36 * smoothstep(.22, .73, cloud));
             }
+            if(dusty)col=mix(vec3(.38,.24,.11),vec3(.83,.66,.44),(.42+.5*y)*(.8+.2*cloud));
             gl_FragColor = vec4(col, 1.);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>

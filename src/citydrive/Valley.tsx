@@ -2,7 +2,7 @@ import { galvanizedSteel, railSection } from "./Rail";
 import {useEffect, useMemo, useRef} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
-import {circuit, valleyHeight, valleyOffset, valleyPoint, vehicleSpecs, type Drive} from "./physics";
+import {valleySpur,circuit, valleyHeight, valleyOffset, valleyPoint, vehicleSpecs, type Drive} from "./physics";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {roadVehicle,createRoadReflection,roadFinish} from "./WetRoad";
 import type {Controls} from "./DriveScene";
@@ -10,6 +10,7 @@ import type {Controls} from "./DriveScene";
 const {sin,cos,abs,exp,max,min}=Math;
 const smooth=T.MathUtils.smoothstep;
 function terrain(x:number,z:number) {
+  if(valleySpur(x,z,13))return valleyHeight(z)-.07;
   const d=abs(valleyOffset(x,z)), r=abs(z)+7*sin(x*.026)+3*sin(x*.091);
   const rock=abs(.54*sin(x*.016+z*.008)+.32*cos(z*.023-x*.009)+
     .16*sin(x*.06+z*.05)+.065*cos(x*.15-z*.121));
@@ -82,7 +83,7 @@ function populate() {
     for(let n=0;n<118;n++){
       const x=(i+rnd())*240,z=(j+rnd())*240,y=landHeight(x,z);
       const dist=abs(valleyOffset(x,z));
-      if(dist<9 || dist>235 || y< -6 || abs(z)<114 || y-valleyHeight(z)>57)continue;
+      if(valleySpur(x,z,14)||dist<9 || dist>235 || y< -6 || abs(z)<114 || y-valleyHeight(z)>57)continue;
       if(n%6===0){
         const r=1+rnd()*4;
         obj.position.set(x,y,z);obj.scale.set(r,r*(.4+rnd()),r*.8);
@@ -126,6 +127,7 @@ function populate() {
         strip(side*5.6,side*6.5,-.006,0x746c63);
         strip(side*5.16,side*5.31,.014,0xfff5d7);
         const u=valleyPoint(a,side*6.1),v=valleyPoint(b,side*6.1);
+        if(side===1&&(valleySpur(u.x,u.z,7)||valleySpur(v.x,v.z,7)))continue;
         const y=valleyHeight(u.z),yy=valleyHeight(v.z);
         block(u.x,y+.32,u.z,.13,.94,.13,0x555862);
         dir.set(v.x-u.x,yy-y,v.z-u.z);
@@ -172,6 +174,23 @@ function populate() {
     markings.setAttribute("color",new T.Float32BufferAttribute(rgb,3));
     markings.computeVertexNormals();geometries.add(markings);
     const mesh=new T.Mesh(markings,paint);mesh.receiveShadow=true;world.add(mesh);
+  }
+  // Two paved junctions connect the valley loop to the other regions.
+  for(const [x0,x1,z0] of [[-1,46,220],[-486,-439,-220]]){
+    const pos:number[]=[],uv:number[]=[];
+    for(let z=z0-5.8;z<z0+5.8-.001;z+=1.2){
+      const next=Math.min(z+1.2,z0+5.8);
+      for(const [x,v] of [[x0,z],[x1,z],[x0,next],[x0,next],[x1,z],[x1,next]]){
+        pos.push(x,valleyHeight(v)+.018,v);uv.push(x/3.8,v/3.8);
+      }
+    }
+    const g=new T.BufferGeometry();
+    g.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+    g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+    asphalt.push(g);geometries.add(g);
+    const direction=x1>0?1:-1,edge=x1>0?8:-448;
+    for(let x=edge;x*direction<(x1>0?x1:-x0);x+=direction*6)
+      block(x,valleyHeight(z0)+.05,z0,2.6,.025,.13,0xffd26a);
   }
   // Cable-stayed crossing. Two inclined pylons per pier, with fan stays on both edges.
   for(const z of [-59,59]){

@@ -5,7 +5,7 @@ import { ApplePanel } from "./ApplePanel";
 import { cabinMusic } from "./CabinMusic";
 import { MiniMap } from "./MiniMap";
 import { MAX_SPEED_KMH } from "./physics";
-import { Navigation, tollywoodLookout } from "./Navigation";
+import { Navigation, tollywoodLookout, nextGatewayDestination } from "./Navigation";
 import { vehicleCameras, outside, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
 function horn() {
@@ -180,11 +180,14 @@ export function App() {
       }
     };
     c.appleAction = (action) => void apple.action(action, music.current);
-    c.travel = (v) => {
+    c.travel = (v,through=false) => {
       if(c.race?.placed&&!c.race.result&&v!=="dunes"){
         c.friends?.cancel();c.race.result="cancelled";
       }
-      c.destination = undefined;
+      if(!through){c.crossing=undefined;c.worldTarget=undefined;c.destination=undefined}
+      else if(c.worldTarget===v){c.worldTarget=undefined;c.destination=undefined}
+      else c.destination=c.worldTarget?nextGatewayDestination(v,c.worldTarget):undefined;
+      if(v!=="dunes"&&c.weather==="sandstorm"){c.weather="clear";setWeather("clear")}
       c.map = v;
       c.reset++;
       setMap(v);
@@ -598,7 +601,7 @@ export function App() {
               setWeather(next);
             }}
           >
-            {Object.entries(weatherOptions).map(([value, label]) => (
+            {Object.entries(weatherOptions).filter(([value])=>value!=="sandstorm"||map==="dunes").map(([value, label]) => (
               <option key={value} value={value}>{label}</option>
             ))}
           </select>

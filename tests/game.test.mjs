@@ -10,7 +10,7 @@ import {
   cityJunctions,
   isPark,
   slope,
-  scenicLength,scenicCenter,scenicPath,snowLength, snowX, snowY, snowWidth, trafficCount, crossesDunesFinish, duneX, duneY, exitAt,passClear,passX,passY,passLength,passWidth,
+  worldGates,gatePair,gatewayAt,gatewayEntry,worldRoute,valleySpur,scenicLength,scenicCenter,scenicPath,snowLength, snowX, snowY, snowWidth, trafficCount, crossesDunesFinish, duneX, duneY, exitAt,passClear,passX,passY,passLength,passWidth,
   trafficPose,
   green,
   signalPhase,
@@ -468,11 +468,11 @@ test("valley guardrails constrain the car and reset restores the bridge approach
   assert.ok(d.z<0 && d.speed>100 && !d.crashed);
 });
 
-test("Alpine Pass connects the north city road and Ember Valley with a continuous grade",()=>{
+test("Alpine Pass connects the north city road and Frost Summit with a continuous grade",()=>{
  assert.equal(exitAt("city",2,-190),"alpine");
- assert.equal(exitAt("alpine",2,31),"city");
- assert.equal(exitAt("alpine",passX(-passLength),-passLength),"valley");
- assert.equal(exitAt("valley",4,-42),"city");
+ assert.equal(exitAt("alpine",passX(31),31),"city");
+ assert.equal(exitAt("alpine",passX(-passLength),-passLength),"snow");
+ assert.equal(exitAt("valley",40,220),"highway");
  let length=0,turns=0,crests=0;
  for(let z=-passLength;z<0;z++){
    const dx=passX(z+1)-passX(z),dy=passY(z+1)-passY(z);
@@ -704,4 +704,46 @@ test("GPS routes on all three scenic roads follow the actual road bends and fini
     const preview=scenicPath(map,{x:2.4,z:0},{x:scenicCenter(map,z),z},200);
     assert.equal(preview.at(-1).z,-200);
   }
+});
+
+test("every region gateway is paired and all seven regions can be reached by road",()=>{
+  const regions=[...new Set(worldGates.map(g=>g.map))];
+  assert.equal(regions.length,7);
+  for(const g of worldGates){
+    assert.equal(gatePair(gatePair(g)),g);
+    assert.equal(gatewayAt(g.map,g.x,g.z),g);
+    const entry=gatewayEntry(g,113);
+    assert.equal(entry.map,gatePair(g).map);
+    assert.equal(entry.speed,113);
+    assert.equal(gatewayAt(entry.map,entry.x,entry.z),undefined);
+    assert.equal(roadSurface(entry.map,entry.x,entry.z),"asphalt");
+    for(const next of regions)if(next!==g.map)assert.ok(worldRoute(g.map,next).length>0);
+  }
+  assert.equal(roadSurface("valley",30,220),"asphalt");
+  assert.ok(valleySpur(-470,-220));
+});
+
+test("crossing a world gateway carries speed gear fuel and wheel motion into the next region",()=>{
+  const d=new Drive("dunes");
+  d.speed=110;d.gear=4;d.rpm=3600;d.wheelDistance=188;
+  const entry=gatewayEntry(worldGates.find(g=>g.id==="dunes-n"),d.speed);
+  d.crossRegion(entry);
+  assert.equal(d.map,"snow");
+  assert.equal(d.speed,110);
+  assert.equal(d.gear,4);
+  assert.equal(d.rpm,3600);
+  assert.equal(d.wheelDistance,188);
+  assert.ok(Math.abs(Math.hypot(d.vx,d.vz)*3.6-110)<.001);
+});
+
+test("desert crosswinds increase lateral movement while parked cars remain still",()=>{
+  const a=new Drive("dunes"),b=new Drive("dunes");
+  a.closedCourse=b.closedCourse=true;
+  a.vz=b.vz=-12;
+  b.storm=1;b.windX=1.1;
+  for(let i=0;i<120;i++){a.step({...input,gas:0},"amg",1/120);b.step({...input,gas:0},"amg",1/120)}
+  assert.ok(b.x>a.x);
+  const parked=new Drive("dunes");parked.storm=1;parked.windX=2;parked.closedCourse=true;
+  parked.step({...input,gas:0},"amg",1/60);
+  assert.equal(parked.x,2.4);
 });

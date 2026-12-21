@@ -236,20 +236,69 @@ export function elevation(z: number) {
 export function slope(z: number) {
   return (elevation(z + 1) - elevation(z - 1)) * 0.5;
 }
-export function exitAt(
-  map: RoadMap,
-  x: number,
-  z: number,
-): RoadMap | undefined {
-  if(map==="city" && z>cityBounds.south-4 && Math.abs(x)<6)return "dunes";
-  if(map==="snow")return z<=-snowLength?"alpine":z>28?"dunes":undefined;
-  if(map==="dunes")return z<=-12000?"snow":z>28?"city":undefined;
-  if(map==="alpine")return z<=-passLength?"valley":z>28?"city":undefined;
-  if(map==="city" && z<cityBounds.north+4 && Math.abs(x)<6)return "alpine";
-  if(map==="valley")return Math.abs(z+42)<6 && x>3.6 && x<6?"city":undefined;
-  if (map !== "city") return z < -182 ? "city" : undefined;
-  if (Math.abs(z) < 6 && Math.abs(x) > cityBounds.east - 4)
-    return x > 0 ? "highway" : "country";
+export type WorldGate={
+  id:string;map:RoadMap;pair:string;x:number;z:number;
+  axis:"x"|"z";side:1|-1;width:number;outX:number;outZ:number;
+};
+export type GatewayEntry={map:RoadMap;x:number;z:number;yaw:number;speed:number};
+function gate(id:string,map:RoadMap,pair:string,x:number,z:number,axis:"x"|"z",side:1|-1,width=12):WorldGate{
+  const along=scenicLength(map)&&axis==="z"?(scenicCenter(map,z+1)-scenicCenter(map,z-1))*.5:0;
+  const norm=Math.hypot(along,1);
+  return {id,map,pair,x,z,axis,side,width,outX:axis==="x"?side:side*along/norm,outZ:axis==="z"?side/norm:0};
+}
+export const worldGates:WorldGate[]=[
+  gate("city-n","city","alpine-s",0,cityBounds.north+4,"z",-1),
+  gate("city-s","city","dunes-s",0,cityBounds.south-4,"z",1),
+  gate("city-e","city","highway-n",cityBounds.east-4,0,"x",1),
+  gate("city-w","city","country-n",cityBounds.west+4,0,"x",-1),
+  gate("alpine-s","alpine","city-n",scenicCenter("alpine",28),28,"z",1),
+  gate("alpine-n","alpine","snow-n",scenicCenter("alpine",-passLength),-passLength,"z",-1),
+  gate("dunes-s","dunes","city-s",scenicCenter("dunes",28),28,"z",1),
+  gate("dunes-n","dunes","snow-s",scenicCenter("dunes",-12000),-12000,"z",-1),
+  gate("snow-s","snow","dunes-n",scenicCenter("snow",28),28,"z",1),
+  gate("snow-n","snow","alpine-n",scenicCenter("snow",-snowLength),-snowLength,"z",-1),
+  gate("highway-n","highway","city-e",0,-183,"z",-1,18),
+  gate("highway-s","highway","valley-e",0,183,"z",1,18),
+  gate("country-n","country","city-w",0,-183,"z",-1,9),
+  gate("country-s","country","valley-w",0,183,"z",1,9),
+  gate("valley-e","valley","highway-s",40,220,"x",1),
+  gate("valley-w","valley","country-s",-480,-220,"x",-1),
+];
+export const gatePair=(g:WorldGate)=>worldGates.find(p=>p.id===g.pair)!;
+export function gatewayAt(map:RoadMap,x:number,z:number):WorldGate|undefined{
+  return worldGates.find(g=>{
+    if(g.map!==map)return false;
+    const along=g.axis==="x"?x-g.x:z-g.z;
+    const across=g.axis==="x"?z-g.z:x-(scenicLength(map)?scenicCenter(map,z):g.x);
+    return along*g.side>=0&&along*g.side<12&&Math.abs(across)<g.width/2;
+  });
+}
+export function exitAt(map:RoadMap,x:number,z:number):RoadMap|undefined{
+  const g=gatewayAt(map,x,z);return g?gatePair(g).map:undefined;
+}
+export function gatewayEntry(g:WorldGate,speed:number):GatewayEntry{
+  const into=gatePair(g),yaw=Math.atan2(into.outX,into.outZ);
+  const z=into.z-into.outZ*13-Math.sin(yaw)*2.25;
+  const x=(scenicLength(into.map)?scenicCenter(into.map,z):into.x-into.outX*13)+Math.cos(yaw)*2.25;
+  return {map:into.map,x,z,yaw,speed:Math.min(MAX_SPEED_KMH,Math.max(0,speed))};
+}
+export function worldRoute(from:RoadMap,to:RoadMap):WorldGate[]{
+  const queue:[RoadMap,WorldGate[]][]=[[from,[]]],seen=new Set<RoadMap>([from]);
+  while(queue.length){
+    const [region,path]=queue.shift()!;
+    if(region===to)return path;
+    for(const g of worldGates){
+      if(g.map!==region)continue;
+      const next=gatePair(g).map;
+      if(seen.has(next))continue;
+      seen.add(next);queue.push([next,[...path,g]]);
+    }
+  }
+  return [];
+}
+export function valleySpur(x:number,z:number,margin=0){
+  return (x>=3-margin&&x<=46+margin&&Math.abs(z-220)<=5.8+margin)||
+    (x<=-443+margin&&x>=-486-margin&&Math.abs(z+220)<=5.8+margin);
 }
 export const isPark = (b: { x: number; z: number }) =>
   (b.x === -24 && b.z === -24) ||
@@ -309,7 +358,7 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
   if(map==="snow")return Math.abs(snowOffset(x,z))<5.5*snowWidth(z)?"asphalt":"grass";
   if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)?"asphalt":"grass";
   if(map==="alpine")return Math.abs(passOffset(x,z))<5.5*passWidth(z)?"asphalt":"grass";
-  if (map === "valley") return Math.abs(valleyOffset(x,z)) < 5.5 ? "asphalt" : "grass";
+  if (map === "valley") return valleySpur(x,z)||Math.abs(valleyOffset(x,z)) < 5.5 ? "asphalt" : "grass";
   if (map !== "city")
     return Math.abs(x) <= (map === "highway" ? 9 : 4.5) ? "asphalt" : "grass";
   const block = cityBlock(x, z);
@@ -498,6 +547,7 @@ export class Drive {
   impact = 0;
   crashed = false;
   closedCourse=false;
+  windX=0;windZ=0;storm=0;
   remoteObstacle?:{x:number;z:number;yaw:number;car:Car};
   friendContact?:{x:number;z:number;yaw:number;car:Car;side:1|-1};
   trafficSync?:{map:RoadMap;phases:number[]};
@@ -639,6 +689,14 @@ export class Drive {
   reset(map = this.map) {
     Object.assign(this, new Drive(map), { scenery: this.scenery, wetness: this.wetness, tanks:this.tanks,fuel:this.fuel });
   }
+  crossRegion(entry:GatewayEntry){
+    const rpm=this.rpm,gear=this.gear,distance=this.wheelDistance;
+    this.reset(entry.map);
+    this.setVisualMotion(entry.x,entry.z,entry.yaw,entry.speed,0,distance,false);
+    this.vx=-Math.sin(entry.yaw)*entry.speed/3.6;
+    this.vz=-Math.cos(entry.yaw)*entry.speed/3.6;
+    this.rpm=rpm;this.gear=gear;
+  }
   step(input: Input, car: Car, delta: number) {
     this.acc += Math.min(delta, 0.05);
     while (this.acc >= 1 / 120) {
@@ -763,7 +821,13 @@ export class Drive {
           this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
       }
     }
-    if (this.map === "valley" || this.map==="alpine" || this.map==="dunes" || this.map==="snow") {
+    if(this.map==="valley"&&valleySpur(this.x,this.z,2)){
+      const center=this.x>0?220:-220;
+      if(Math.abs(this.z-center)>4.8){
+        this.z=center+Math.sign(this.z-center)*4.8;
+        this.strike(0,-Math.sign(this.z-center));
+      }
+    }else if (this.map === "valley" || this.map==="alpine" || this.map==="dunes" || this.map==="snow") {
       const valleyOffset=this.map==="snow"?snowOffset:this.map==="dunes"?duneOffset:this.map==="alpine"?passOffset:loopOffset;
       const width=this.map==="snow"?snowWidth(this.z):this.map==="dunes"?duneWidth(this.z):this.map==="alpine"?passWidth(this.z):1;
       const lateral = valleyOffset(this.x,this.z);
@@ -900,11 +964,18 @@ export class Drive {
     const old = f;
     const surface = roadSurface(this.map, this.x, this.z);
     const baseGrip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.42 : 1;
-    const grip = baseGrip * (this.map==="snow"?.73:1) * (1 - this.wetness * (surface === "concrete" ? 0.32 : 0.24));
+    const grip = baseGrip * (this.map==="snow"?.73:1) * (1-.22*this.storm) * (1 - this.wetness * (surface === "concrete" ? 0.32 : 0.24));
     const rollingResistance =
       surface === "concrete" ? 0.18 : surface === "grass" ? 0.62 : 0.12;
     // Blend parking lock into the angle needed for a grip-limited turn.
     // Keep a small margin for full-lock cornering and intentional sliding.
+    // Crosswind acts on the chassis in world space, then projects onto the
+    // car's forward and lateral axes. Stationary cars stay parked.
+    if(Math.abs(f)>.5){
+      l+=(this.windX*cos-this.windZ*sin)*dt;
+      f-= (this.windX*sin+this.windZ*cos)*dt;
+      f*=Math.exp(-.035*this.storm*dt);
+    }
     const speed = Math.abs(f);
     const lockTangent = Math.tan(spec.steer);
     const reserve = 1.24 + this.handbrake * .9;

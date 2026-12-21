@@ -1,3 +1,5 @@
+import {DesertWrecks} from "./DesertWrecks";
+import {skyDirection} from "./SkyDirection";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
@@ -80,6 +82,12 @@ function segment(start:number,m:ReturnType<typeof materials>){
        add(m.rock,x,y-r*.22,z,r,r*.86,r*.8,i%2?"#aa6541":"#884832",random()*4);
        if(i%3===0&&abs(d)<34)for(let j=0;j<13;j++)
          add(m.blade,x,y+.18,z,.065,.5+random()*.6,.064,j%2?"#868040":"#b29a59",j*2.4,j*.095);
+     }
+     for(let i=0;i<5;i++){
+       const z=start+17+i*36,d=side*(9.5+random()*12),x=roadX(z)+d*width(z),y=bank(z,d);
+       add(m.bark,x,y+.7,z,.085,1.55,.085,"#826343",random()*6,.35);
+       add(m.bark,x+side*.55,y+.65,z+.2,.055,1.25,.055,"#76563c",random()*4,1.1);
+       add(m.bark,x+side*.95,y+.17,z+.7,.07,1.8,.07,"#986e46",random()*5,1.57);
      }
      continue;
    }
@@ -176,6 +184,17 @@ function pineTexture(snow=false){
  const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;return tex;
 }
 function materials(desert:boolean,snow:boolean){
+ const sandTexture=(()=>{
+   const canvas=document.createElement("canvas");canvas.width=canvas.height=512;
+   const ctx=canvas.getContext("2d")!,data=ctx.createImageData(512,512),random=seededRandom(954);
+   for(let y=0;y<512;y++)for(let x=0;x<512;x++){
+     const wave=Math.sin(y*.13+x*.021+1.1*Math.sin(x*.046))*.55+Math.sin(y*.29+x*.052)*.22;
+     const v=204+wave*19+(random()-.5)*31+9*Math.sin(x*.041+y*.039);
+     const i=(x+y*512)*4;data.data.set([v,v*.97,v*.90,255],i);
+   }
+   ctx.putImageData(data,0,0);const t=new T.CanvasTexture(canvas);
+   t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;
+ })();
  const snowTexture=(()=>{const canvas=document.createElement("canvas");canvas.width=canvas.height=128;
    const ctx=canvas.getContext("2d")!,image=ctx.createImageData(128,128),random=seededRandom(632);
    for(let i=0;i<image.data.length;i+=4){const v=215+40*random();image.data.set([v,v,Math.min(255,v+5),255],i)}
@@ -193,8 +212,8 @@ function materials(desert:boolean,snow:boolean){
  #include <colorspace_fragment>
  }`});
  const barkMap=barkTexture(),leafMap=pineTexture(snow);
- return {desert,snow,snowTexture,ice:new T.MeshStandardMaterial({color:0xd9f1ff,roughness:.24,metalness:.14}),snowShoulder:new T.MeshStandardMaterial({color:0xbfd5e2,map:snowTexture,roughness:.96}),yellow:new T.MeshStandardMaterial({color:0xffba24}),t,wet,rear,mirror,asphalt,water,barkMap,leafMap,
-   paint:new T.MeshStandardMaterial({color:0xf2ede2}),grass:new T.MeshStandardMaterial({color:snow?0xe7eff5:desert?0xe7ad72:0x71814c,map:snow?snowTexture:null}),
+ return {desert,snow,snowTexture,sandTexture,ice:new T.MeshStandardMaterial({color:0xd9f1ff,roughness:.24,metalness:.14}),snowShoulder:new T.MeshStandardMaterial({color:0xbfd5e2,map:snowTexture,roughness:.96}),yellow:new T.MeshStandardMaterial({color:0xffba24}),t,wet,rear,mirror,asphalt,water,barkMap,leafMap,
+   paint:new T.MeshStandardMaterial({color:0xf2ede2}),grass:new T.MeshStandardMaterial({color:snow?0xe7eff5:desert?0xe7ad72:0x71814c,map:snow?snowTexture:desert?sandTexture:null,bumpMap:desert?sandTexture:null,bumpScale:.035,roughness:.92}),
    bark:new T.MeshLambertMaterial({map:barkMap}),leaf:new T.MeshLambertMaterial({map:leafMap,alphaTest:.42,side:T.DoubleSide}),
    blade:new T.MeshLambertMaterial(),solid:new T.MeshStandardMaterial(),rock:new T.MeshLambertMaterial({flatShading:true}),
    box:new T.BoxGeometry(),trunk:new T.CylinderGeometry(.7,1,1,6),stone:new T.DodecahedronGeometry(1),cone:pineBranches(),tuft:new T.ConeGeometry(1,1,4)};
@@ -202,7 +221,10 @@ function materials(desert:boolean,snow:boolean){
 function Tile({start,m}:{start:number,m:ReturnType<typeof materials>}){
  const tile=useMemo(()=>segment(start,m),[start,m]);
  useEffect(()=>()=>tile.dispose(),[tile]);
- return <primitive object={tile.group} dispose={null}/>;
+ const z=start+100,roadX=m.snow?snowX:m.desert?duneX:passX,roadY=m.snow?snowY:m.desert?duneY:passY;
+ return <><primitive object={tile.group} dispose={null}/>
+   {start%768===0&&start<0&&<Board x={roadX(z)+13} y={roadY(z)} z={z} text={m.desert?"SAND IS NOT A BRAKE PEDAL":m.snow?"ICE COLD. DRIVE BOLD.":"CURVES AHEAD · STAY AWAKE"}/>}
+ </>;
 }
 function SunShafts({controls}:Pick<Props,"controls">){
  const mesh=useRef<T.Mesh>(null);
@@ -210,7 +232,7 @@ function SunShafts({controls}:Pick<Props,"controls">){
  useFrame(({camera})=>{
     const c=controls.current;
     mesh.current!.visible=c.time!=="night"&&c.weather==="clear";
-    uniforms.sun.value.set(c.time==="evening"?-.182:.24,c.time==="evening"?.179:.225,c.time==="evening"?-1:-.9).normalize();
+    uniforms.sun.value.set(...skyDirection(c.time)).normalize();
     mesh.current!.position.copy(camera.position);
  });
  return <mesh ref={mesh} frustumCulled={false} renderOrder={2}>
@@ -261,34 +283,50 @@ export function Alpine({sim,controls}:Props){
  useFrame(({clock})=>{
     const s=sim.current, tile=Math.floor(s.z/span);
     if(tile!==center)set(tile);
+    if(m.desert)m.grass.color.set(controls.current.time==="night"?0x685136:0xe7ad72);
     m.water.uniforms.light.value=controls.current.time==="night"?.012:controls.current.time==="evening"?.45:1;
     m.t.value=clock.elapsedTime;m.wet.value=s.wetness;
     m.rear.update(s,controls.current);
  });
- return <>{m.snow&&<Snowfall sim={sim} controls={controls}/>}<SunShafts controls={controls}/>{Array.from({length:7},(_,i)=>center+i-3).filter(i=>i<=1&&i*span>=-(m.snow?snowLength:m.desert?12000:passLength)-2*span).map(i=><Tile key={i} start={i*span} m={m}/>)}</>;
+ return <>{m.desert&&<DesertWrecks center={center}/>} {m.snow&&<Snowfall sim={sim} controls={controls}/>}<SunShafts controls={controls}/>{Array.from({length:7},(_,i)=>center+i-3).filter(i=>i<=1&&i*span>=-(m.snow?snowLength:m.desert?12000:passLength)-2*span).map(i=><Tile key={i} start={i*span} m={m}/>)}</>;
 }
 
 function Board({x,y,z,text}:{x:number,y:number,z:number,text:string}){
  return <group position={[x,y,z]}>
-   <mesh position={[0,5,0]}><boxGeometry args={[8,1.35,.14]}/><meshStandardMaterial color="#123c32"/></mesh>
-   <SignLabel height={.64} position={[0,5,.08]} glow>{text}</SignLabel>
-   {[-1,1].map(i=><mesh key={i} position={[i*5.86,2.8,0]}><boxGeometry args={[.1,5.6,.12]}/><meshStandardMaterial color="#79817d"/></mesh>)}
+   <mesh position={[0,3.65,0]}><boxGeometry args={[5,1.02,.14]}/><meshStandardMaterial color="#123c32"/></mesh>
+   <SignLabel height={Math.min(.48,4.6/(text.length*.56))} position={[0,3.65,.08]} glow>{text}</SignLabel>
+   {[-1,1].map(i=><mesh key={i} position={[i*1.8,1.75,0]}><boxGeometry args={[.1,3.5,.12]}/><meshStandardMaterial color="#79817d"/></mesh>)}
    <mesh position={[0,5.6,-.1]}><boxGeometry args={[11.8,.12,.14]}/><meshStandardMaterial color="#79817d"/></mesh>
  </group>
 }
 export function RoadDetails({map,controls,sim}:Props&{map:RoadMap}){
  const dots=useRef<T.InstancedMesh>(null), light=useRef<T.MeshBasicMaterial>(null);
+ const glows=useRef<T.InstancedMesh>(null);
+ const glowArt=useMemo(()=>{
+   const canvas=document.createElement("canvas");canvas.width=canvas.height=64;
+   const ctx=canvas.getContext("2d")!,g=ctx.createRadialGradient(32,32,0,32,32,32);
+   g.addColorStop(0,"#ff3800df");g.addColorStop(.25,"#ff180087");g.addColorStop(1,"#ff000000");
+   ctx.fillStyle=g;ctx.fillRect(0,0,64,64);
+   const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
+   const geometry=new T.PlaneGeometry(1.05,1.05).rotateX(-Math.PI/2);
+   return {texture,geometry};
+ },[]);
+ useEffect(()=>()=>{glowArt.texture.dispose();glowArt.geometry.dispose()},[glowArt]);
  const last=useRef(Infinity);
+ const runwayTime=useMemo(()=>({value:0}),[]);
  useFrame(({clock})=>{
    const lamps=dots.current!,s=sim.current;
-   lamps.visible=controls.current.time==="night";
+   lamps.visible=controls.current.time==="night";glows.current!.visible=lamps.visible;
    if(!lamps.visible)return;
-   light.current!.color.setRGB(1,.63,.18).multiplyScalar(.22+3*Math.pow(.5+.5*sin(clock.elapsedTime*5),4));
+   runwayTime.value=clock.elapsedTime;light.current!.color.setRGB(1,.016,.008);
    const cell=Math.floor(s.z/48);
    if(last.current===cell)return;
    last.current=cell;
    let n=0;const m=new T.Matrix4();
-   const dot=(x:number,y:number,z:number)=>lamps.setMatrixAt(n++,m.makeTranslation(x,y+.048,z));
+   const dot=(x:number,y:number,z:number)=>{
+     lamps.setMatrixAt(n,m.makeTranslation(x,y+.048,z));
+     glows.current!.setMatrixAt(n++,m.makeTranslation(x,y+.032,z));
+   };
    if(map==="city"){
      for(let x=cityBounds.west;x<=cityBounds.east;x+=48)
      for(let z=cityBounds.north;z<=cityBounds.south;z+=8)if(z%48)dot(x,elevation(z),z);
@@ -300,16 +338,25 @@ export function RoadDetails({map,controls,sim}:Props&{map:RoadMap}){
      if(map==="snow")dot(snowX(z),snowY(z),z);else if(map==="dunes")dot(duneX(z),duneY(z),z);else if(map==="alpine")dot(passX(z),passY(z),z);else if(abs(z)<192)dot(0,.02,z);
    }
    lamps.count=n;lamps.instanceMatrix.needsUpdate=true;lamps.computeBoundingSphere();
+   glows.current!.count=n;glows.current!.instanceMatrix.needsUpdate=true;glows.current!.computeBoundingSphere();
  });
  return <>
    <instancedMesh ref={dots} args={[undefined,undefined,1600]}>
-     <boxGeometry args={[.16,.032,.22]}/><meshBasicMaterial ref={light} toneMapped={false}/>
+     <boxGeometry args={[.23,.041,.33]}/><meshBasicMaterial ref={light} toneMapped={false} onBeforeCompile={shader=>{
+       shader.uniforms.runwayTime=runwayTime;
+       shader.vertexShader="varying float runwayPhase;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nrunwayPhase=instanceMatrix[3].z+instanceMatrix[3].x*.64;");
+       shader.fragmentShader="uniform float runwayTime;varying float runwayPhase;\n"+shader.fragmentShader.replace("#include <color_fragment>","#include <color_fragment>\nfloat stepPhase=fract(runwayPhase*.043-runwayTime*1.5);float pulse=1.-smoothstep(.18,.45,stepPhase);diffuseColor.rgb*=.12+5.*pulse;");
+     }}/>
    </instancedMesh>
-   {map==="city"&&<Board x={0} y={elevation(-158)} z={-158} text="↑  ALPINE PASS   32 km"/>}
-   {map==="dunes"&&<Board x={duneX(-11970)} y={duneY(-11970)} z={-11970} text="↑  FROST SUMMIT"/>}
-   {map==="snow"&&<Board x={snowX(-29970)} y={snowY(-29970)} z={-29970} text="↑  ALPINE PASS"/>}
-   {map==="snow"&&<Board x={snowX(-90)} y={snowY(-90)} z={-90} text="↑  FROST SUMMIT  30 km"/>}
-   {map==="valley"&&<Board x={0} y={0} z={8} text="CITY  ↗  KEEP FAR RIGHT"/>}
-   {map==="alpine"&&<Board x={passX(-31970)} y={passY(-31970)} z={-31970} text="↑  EMBER VALLEY"/>}
+   <instancedMesh ref={glows} args={[glowArt.geometry,undefined,1600]} visible={false}>
+     <meshBasicMaterial map={glowArt.texture} transparent depthWrite={false} toneMapped={false} blending={T.AdditiveBlending} onBeforeCompile={shader=>{
+       shader.uniforms.runwayTime=runwayTime;
+       shader.vertexShader="varying float runwayPhase;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nrunwayPhase=instanceMatrix[3].z+instanceMatrix[3].x*.64;");
+       shader.fragmentShader="uniform float runwayTime;varying float runwayPhase;\n"+shader.fragmentShader.replace("#include <color_fragment>","#include <color_fragment>\nfloat stepPhase=fract(runwayPhase*.043-runwayTime*1.5);float pulse=1.-smoothstep(.18,.45,stepPhase);diffuseColor.a*=pulse;");
+     }}/>
+   </instancedMesh>
+
+
+
  </>;
 }
