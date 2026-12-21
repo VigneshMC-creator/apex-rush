@@ -11,7 +11,7 @@ import {
 } from "./physics";
 
 import { outside, useShadow } from "./Vehicles";
-import { automotivePaint, exteriorGlass, rubberDetail, scratchFinish } from "./VehicleFinish";
+import { automotivePaint, exteriorGlass, paintDetail, rubberDetail, scratchFinish } from "./VehicleFinish";
 import { createVehicleReflection } from "./VehicleReflection";
 import type { Controls } from "./DriveScene";
 import {mercedesCabin} from "./MercedesCabin";
@@ -154,10 +154,11 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
         finish.roughness=.155;
         finish.metalness=id==="amg"?.62:.55;
         if(finish instanceof T.MeshPhysicalMaterial && id==="amg"){
-          finish.clearcoatRoughness=.105;
-          finish.roughness=.225;
-          finish.envMapIntensity=1.26;
+          finish.clearcoatRoughness=.052;
+          finish.roughness=.18;
+          finish.envMapIntensity=1.38;
         }
+        paintDetail(finish);
         scratches.apply(finish);
         finishes.set(original, finish);
         owned.add(finish);
@@ -220,7 +221,7 @@ export function PlayerVehicle({
     car.bmwPaint.value.set(controls.current.paint["bmw-e30"]).multiplyScalar(2.5);
     car.bmwLight.value.set(lights?4:0,drive.braking?5:lights?1.45:.085);
     car.root.visible = exterior || (id==="amg" && (mode==="wide"||mode==="cockpit"));
-    if (shade.current) shade.current.visible = false;
+    if (shade.current) shade.current.visible = remote && exterior;
     if (!car.root.visible) return;
     if(id==="amg")for(const finish of car.finishes.values())
       finish.color.set(controls.current.paint.amg);

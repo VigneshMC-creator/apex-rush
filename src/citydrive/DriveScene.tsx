@@ -474,14 +474,20 @@ function DriveSceneImpl({
       if(camera.far!==far || camera.near!==near){
         camera.far=far; camera.near=near; camera.updateProjectionMatrix();
       }
-      const fov = T.MathUtils.damp(
-        camera.fov,
-        (c.mode === "cockpit"
+      const baseFov = (c.mode === "cockpit"
           ? (car !== "amg" ? 64 : 66) -
             Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
             ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") && c.mode === "chase" ? (c.mobileView?57:54) : (c.mobileView?50:47))
-            : 65) + Math.min(10, s.speed / 25)+(s.nitroActive?5:0)-(c.mobileView&&!outside(c.mode)?((c.mobileZoom??1.12)-1)*22:0),
+            : 65) + Math.min(10, s.speed / 25)+(s.nitroActive?5:0)-(c.mobileView&&!outside(c.mode)?((c.mobileZoom??1.12)-1)*22:0);
+      // Perspective projection scales with the cotangent of half the FOV.
+      // Magnify the desktop exterior car by 40% without changing its dimensions.
+      const targetFov = !c.mobileView && outside(c.mode)
+        ? T.MathUtils.radToDeg(2 * Math.atan(Math.tan(T.MathUtils.degToRad(baseFov / 2)) / 1.4))
+        : baseFov;
+      const fov = T.MathUtils.damp(
+        camera.fov,
+        targetFov,
         4,
         Math.min(dt, 0.05),
       );
@@ -560,7 +566,7 @@ function DriveSceneImpl({
         color={time === "night"?"#b7d3ee":time === "evening" ? "#ffb475" : "#fff0d6"}
       />
       <pointLight ref={tunnelLight} intensity={0} distance={23} decay={2} color="#ffebc5"/>
-      <Environment resolution={64}>
+      <Environment resolution={128}>
         <Lightformer
           intensity={time === "night" ? 0.3 : time === "day" ? 2.3 : 2}
           position={[0, 5, -4]}

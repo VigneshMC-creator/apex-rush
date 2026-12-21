@@ -13,12 +13,37 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     metalnessMap: source.metalnessMap,
     vertexColors: source.vertexColors,
     side: source.side,
-    roughness: 0.19,
+    roughness: 0.18,
     metalness: source.vertexColors ? 0.28 : 0.44,
     clearcoat: 1,
-    clearcoatRoughness: 0.075,
-    envMapIntensity: 1.12,
+    clearcoatRoughness: 0.048,
+    envMapIntensity: 1.35,
   });
+}
+
+// Subtle metallic flakes in the base coat. The clear coat stays uninterrupted,
+// so distant cars retain smooth highlights and the flakes never shimmer.
+export function paintDetail(material: T.MeshStandardMaterial, unitsPerMeter = 1) {
+  const compile = material.onBeforeCompile;
+  const cacheKey = material.customProgramCacheKey();
+  material.customProgramCacheKey = () => cacheKey + "/metallic-flake/" + unitsPerMeter;
+  material.onBeforeCompile = (shader, renderer) => {
+    compile.call(material, shader, renderer);
+    shader.uniforms.paintFlakeScale = { value: 120 / unitsPerMeter };
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 paintPoint;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\npaintPoint = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 paintPoint;\nuniform float paintFlakeScale;")
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+        {
+          vec3 flakePoint = paintPoint * paintFlakeScale;
+          float detail = 1. - smoothstep(.35, 1.2, length(fwidth(flakePoint)));
+          float flake = fract(sin(dot(floor(flakePoint), vec3(12.9898,78.233,39.425))) * 43758.5453);
+          roughnessFactor = clamp(roughnessFactor + (flake - .5) * .045 * detail, .07, 1.);
+          diffuseColor.rgb *= 1. + (flake - .5) * .075 * detail;
+        }`);
+  };
 }
 
 export function exteriorGlass(source: T.MeshStandardMaterial) {
@@ -33,7 +58,7 @@ export function exteriorGlass(source: T.MeshStandardMaterial) {
   glass.roughness = 0.1;
   glass.metalness = 0.08;
   glass.side = T.DoubleSide;
-  glass.envMapIntensity = 1.3;
+  glass.envMapIntensity = 1.45;
   return glass;
 }
 

@@ -17,7 +17,7 @@ import {
 import type { Controls } from "./DriveScene";
 import { OptionalAsset } from "./OptionalAsset";
 import { radiatorTexture } from "./Scenery";
-import { automotivePaint, exteriorGlass, rubberDetail, scratchFinish } from "./VehicleFinish";
+import { automotivePaint, exteriorGlass, paintDetail, rubberDetail, scratchFinish } from "./VehicleFinish";
 import { createVehicleReflection } from "./VehicleReflection";
 import {
   partitionFaces,
@@ -314,7 +314,7 @@ function TrafficBand({
       }
       count++;
     }
-    shade.current!.count = 0;
+    shade.current!.count = shadowCount;
     shade.current!.instanceMatrix.needsUpdate = true;
     for (const m of batches.current) {
       m.count = count;
@@ -448,9 +448,10 @@ export function Exterior({
             : source.clone());
       owned.add(m);
       if (name === "body_main") {
+        paintDetail(m, 100);
         scratches.apply(m);
         paints.add(m);
-        m.roughness = 0.26;
+        m.roughness = 0.18;
         m.metalness = 0.44;
       }
       if (name === "windows") {
@@ -463,7 +464,7 @@ export function Exterior({
       if (name === "windows" || name === "body_main") {
         reflective.push(m);
         m.envMap = null;
-        m.envMapIntensity = name === "windows" ? 1.12 : 1.17;
+        m.envMapIntensity = name === "windows" ? 1.35 : 1.38;
       }
     });
     if (signalMesh) {
@@ -568,7 +569,7 @@ export function Exterior({
     const c = controls.current;
     const active = outside(c.mode) && c.car === "porsche";
     car.body.visible = active;
-    shade.current!.visible = false;
+    shade.current!.visible = remote && active;
     if (!active) return;
     const s = sim.current;
     car.body.updateWorldMatrix(true, false);

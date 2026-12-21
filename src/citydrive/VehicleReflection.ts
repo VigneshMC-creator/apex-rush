@@ -2,12 +2,14 @@ import * as T from "three";
 import type { Controls } from "./DriveScene";
 
 export function createVehicleReflection() {
-  const targets = Array.from({ length: 2 }, () =>
-    new T.WebGLCubeRenderTarget(128, {
+  const makeTargets = (size: number, type: T.TextureDataType) => Array.from({ length: 2 }, () =>
+    new T.WebGLCubeRenderTarget(size, {
+      type,
       generateMipmaps: true,
       minFilter: T.LinearMipmapLinearFilter,
     }),
   );
+  let targets = makeTargets(128, T.UnsignedByteType);
   const probe = new T.CubeCamera(0.3, 380, targets[0]);
   const position = new T.Vector3();
   let sceneKey = "";
@@ -15,6 +17,8 @@ export function createVehicleReflection() {
   let nextFace = 0;
   let face = 6;
   let buffer = 0;
+  let resolution = 128;
+  let configured = false;
   return {
     dispose: () => targets.forEach(target => target.dispose()),
     update(
@@ -27,19 +31,41 @@ export function createVehicleReflection() {
       materials: T.MeshStandardMaterial[],
       height: number,
     ) {
-      // Give the wet-road reflection the extra scene pass during rain.
-      // Paint still uses the scene environment or its last complete capture.
-      if (!body.parent || !materials.length || controls.weather !== "clear" || controls.quality === "low") return;
-      const key = controls.time + controls.map + controls.weather;
+      if (!body.parent || !materials.length) return;
+      const key = `${controls.time}/${controls.map}/${controls.weather}/${controls.quality}`;
+      const changed = key !== sceneKey;
+      if (changed) {
+        sceneKey = key;
+        // Immediately switch to the current sky environment while a new cube
+        // is captured. Never retain reflections from a previous region or time.
+        for (const material of materials) {
+          if (material.envMap) {
+            material.envMap = null;
+            material.needsUpdate = true;
+          }
+        }
+        face = 6;
+      }
+      // Reserve extra render passes for wet asphalt and lower-end devices.
+      if (controls.weather !== "clear" || controls.quality === "low") return;
+      const desiredResolution = controls.quality === "high" ? 256 : 128;
+      if (!configured || resolution !== desiredResolution) {
+        const type = gl.extensions.has("EXT_color_buffer_float") ? T.HalfFloatType : T.UnsignedByteType;
+        targets.forEach(target => target.dispose());
+        targets = makeTargets(desiredResolution, type);
+        probe.renderTarget = targets[0];
+        buffer = 0;
+        resolution = desiredResolution;
+        configured = true;
+      }
       const fps = controls.renderFps ?? 60;
       body.parent.getWorldPosition(position);
       const moved = (position.x - probe.position.x) ** 2 + (position.z - probe.position.z) ** 2;
-      if (key !== sceneKey || (face === 6 && fps >= (controls.quality==="high"?28:40) &&
-        now >= nextCapture && moved > 7 ** 2)) {
-        sceneKey = key;
-        nextCapture = now + (controls.quality === "high" ? .48 : 1.12);
+      if (changed || (face === 6 && fps >= (controls.quality==="high"?30:40) &&
+        now >= nextCapture && moved > 6 ** 2)) {
+        nextCapture = now + (controls.quality === "high" ? .65 : 1.12);
         probe.position.copy(position);
-        probe.position.y += height * 0.28;
+        probe.position.y += height * 0.32;
         if (probe.coordinateSystem !== gl.coordinateSystem) {
           probe.coordinateSystem = gl.coordinateSystem;
           probe.updateCoordinateSystem();

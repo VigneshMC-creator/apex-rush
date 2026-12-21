@@ -1,5 +1,6 @@
 import * as T from "three";
 import { vehicleSpecs, groundHeight, slope, type Drive } from "./physics";
+import { skyDirection } from "./SkyDirection";
 
 export function createRoadReflection() {
   const target = new T.WebGLRenderTarget(512, 288);
@@ -78,9 +79,10 @@ export function roadVehicle(){
     value.set(x+spec.halfLength*Math.sin(yaw),z+spec.halfLength*Math.cos(yaw),yaw,
       s.braking?(c.time==="day"?.78:1.35):c.lights?.095:0);
     size.set(spec.halfWidth,spec.halfLength,spec.track,spec.front);
-    const evening=c.time==="evening";
-    light.set(evening?.49:-.64,evening?1.76:1.05,
-      c.time==="night"||c.weather!=="clear"?0:evening?.34:.47,spec.rear);
+    const [sunX,sunY,sunZ]=skyDirection(c.time);
+    const castLength=Math.min(spec.height / sunY, 4.5);
+    light.set(-sunX*castLength,-sunZ*castLength,
+      c.time==="night"||c.weather!=="clear"?0:c.time==="evening"?.40:.53,spec.rear);
   }};
 }
 
@@ -173,19 +175,22 @@ export function roadFinish(
         }
         // Twin pools of reflected light follow the actual road surface.
         vec2 deltaTail = roadXZ - rearLights.xy;
-        if(dot(deltaTail,deltaTail)<64.){
+        if(dot(deltaTail,deltaTail)<100.){
           vec2 axis=vec2(sin(rearLights.z),cos(rearLights.z));
           vec2 rightAxis=vec2(axis.y,-axis.x);
           vec2 local=vec2(dot(deltaTail,rightAxis),dot(deltaTail,axis)+footprint.y);
-          vec2 edge=abs(local)-footprint.xy+vec2(.24,.37);
-          float under=1.-smoothstep(-.16,.64,length(max(edge,0.))+min(max(edge.x,edge.y),0.));
+          vec2 edge=abs(local)-footprint.xy+vec2(.10,.22);
+          float bodyDistance=length(max(edge,0.))+min(max(edge.x,edge.y),0.);
+          float under=1.-smoothstep(-.18,.46,bodyDistance);
+          float ambientShade=1.-smoothstep(.08,.82,bodyDistance);
           vec2 wheel=vec2(abs(local.x)-footprint.z,min(abs(local.y+footprint.w),abs(local.y+sunCast.w)));
-          float contact=exp(-dot(wheel*vec2(5.,3.8),wheel*vec2(5.,3.8)));
+          float contact=exp(-dot(wheel*vec2(6.,4.2),wheel*vec2(6.,4.2)));
           vec2 drift=vec2(dot(sunCast.xy,rightAxis),dot(sunCast.xy,axis));
-          vec2 roof=abs(local-drift)-footprint.xy*vec2(.74,.61);
-          vec2 base=abs(local-.44*drift)-footprint.xy*vec2(.87,.87);
-          float penumbra=1.-smoothstep(.015,.56,min(length(max(roof,0.)),length(max(base,0.))));
-          outgoingLight*=(1.-under*.69)*(1.-contact*.8)*(1.-penumbra*sunCast.z);
+          float castAlong=clamp(dot(local,drift)/max(dot(drift,drift),.001),0.,1.);
+          vec2 castEdge=abs(local-drift*castAlong)-footprint.xy*mix(vec2(.94,.92),vec2(.59,.55),castAlong);
+          float castDistance=length(max(castEdge,0.))+min(max(castEdge.x,castEdge.y),0.);
+          float penumbra=1.-smoothstep(-.10,.24+castAlong*.44,castDistance);
+          outgoingLight*=(1.-ambientShade*.22)*(1.-under*.64)*(1.-contact*.85)*(1.-penumbra*sunCast.z);
         }
         if (rearLights.w > 0. && dot(deltaTail, deltaTail) < 49.) {
           vec2 back = vec2(sin(rearLights.z), cos(rearLights.z));
