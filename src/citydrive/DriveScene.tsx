@@ -224,7 +224,9 @@ function DriveSceneImpl({
     s.map = c.map;
     const race=c.race;
     const net=c.friends;
-    s.remoteObstacle=net?.host&&net.connected&&net.remote?.map===c.map&&performance.now()-net.received<2000?net.remote:undefined;
+    const friend=net?.connected&&net.remote?.map===c.map?net.remote:undefined;
+    s.remoteObstacle=net?.host?friend:undefined;
+    s.friendContact=friend?{...friend,side:net!.host?1:-1}:undefined;
     s.trafficSync=net?.connected&&!net.host&&net.traffic?.map===c.map&&performance.now()-net.trafficReceived<2500?net.traffic:undefined;
     s.closedCourse=!!race?.placed&&c.map==="dunes";
     const waiting=s.closedCourse&&!race!.result&&race!.countdown>0;
@@ -249,7 +251,9 @@ function DriveSceneImpl({
     );
     if(waiting){s.vx=s.vz=0;race!.place(s)}
     race?.advance(Math.min(dt,.05),s);
-    c.friends?.tick({x:s.x,z:s.z,yaw:s.yaw,speed:s.speed,map:c.map,car:c.car,paint:c.paint[c.car],time:c.time,weather:c.weather},race,s);
+    c.friends?.tick({x:s.x,z:s.z,yaw:s.yaw,speed:s.speed,map:c.map,car:c.car,paint:c.paint[c.car],time:c.time,weather:c.weather,
+      steer:s.renderSteer,distance:s.wheelDistance,lights:c.lights,braking:s.braking,left:c.left,right:c.right,signalOn:c.signalOn,
+      dashNeon:c.dashNeon,doorNeon:c.doorNeon,neonColor:c.neonColor,engine:c.engine,interior:c.interior,temp:c.temp,rpm:s.rpm,gear:s.gear,fuel:s.fuel},race,s);
     if(c.engine && !s.fuel)c.onEmpty?.();
     if (!!c.crashed !== s.crashed) {
       c.crashed = s.crashed;

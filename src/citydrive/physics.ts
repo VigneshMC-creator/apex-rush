@@ -477,6 +477,7 @@ export class Drive {
   crashed = false;
   closedCourse=false;
   remoteObstacle?:{x:number;z:number;yaw:number;car:Car};
+  friendContact?:{x:number;z:number;yaw:number;car:Car;side:1|-1};
   trafficSync?:{map:RoadMap;phases:number[]};
   private appliedTraffic?:{map:RoadMap;phases:number[]};
   private followTraffic(dt:number){
@@ -637,6 +638,11 @@ export class Drive {
   get alpha() {
     return Math.max(0, Math.min(1, this.acc * 120));
   }
+  setVisualMotion(x:number,z:number,yaw:number,speed:number,steer:number,distance:number,braking:boolean){
+    this.x=this.previousX=x;this.z=this.previousZ=z;this.yaw=this.previousYaw=yaw;
+    this.speed=speed;this.steer=this.previousSteer=steer;
+    this.wheelDistance=this.previousWheelDistance=distance;this.braking=braking;
+  }
   get renderSteeringWheel() {
     return this.renderSteer * steeringRatio;
   }
@@ -773,6 +779,7 @@ export class Drive {
         this.strike(0,-Math.sign(this.z));
       }
     }
+    if(this.friendContact)this.resolveFriendContact(car);
     for (let i = 0; !this.closedCourse && i < trafficCount(this.map); i++) {
       const t = this.traffic[i];
 
@@ -813,6 +820,36 @@ export class Drive {
         this.strike(nx,nz,0);
       }
     }
+  }
+
+  private resolveFriendContact(car:Car){
+    const friend=this.friendContact!;
+    const dx=this.x-friend.x,dz=this.z-friend.z;
+    if(Math.abs(dx)>6||Math.abs(dz)>6)return;
+    const own=vehicleSpecs[car],other=vehicleSpecs[friend.car];
+    const a=Math.cos(this.yaw),b=Math.sin(this.yaw);
+    const c=Math.cos(friend.yaw),d=Math.sin(friend.yaw);
+    let depth=Infinity,nx=0,nz=0;
+    for(let j=0;j<4;j++){
+      const x=j===0?a:j===1?b:j===2?c:d;
+      const z=j===0?-b:j===1?a:j===2?-d:c;
+      const distance=dx*x+dz*z;
+      const overlap=own.halfWidth*Math.abs(x*a-z*b)+own.halfLength*Math.abs(x*b+z*a)
+        +other.halfWidth*Math.abs(x*c-z*d)+other.halfLength*Math.abs(x*d+z*c)-Math.abs(distance);
+      if(overlap<=0)return;
+      if(overlap<depth){
+        depth=overlap;
+        // At identical positions pick opposite directions on the two peers.
+        const side=Math.abs(distance)<.001?friend.side*(x<-.001||(Math.abs(x)<.001&&z<0)?-1:1):Math.sign(distance);
+        nx=x*side;nz=z*side;
+      }
+    }
+    this.x+=nx*(depth+.025);
+    this.z+=nz*(depth+.025);
+    // Friendly contact only removes motion into the other car. No impact
+    // impulse, steering kick, damage or velocity transferred over the network.
+    const inward=this.vx*nx+this.vz*nz;
+    if(inward<0){this.vx-=inward*nx;this.vz-=inward*nz}
   }
 
   private contactSolid(x: number, z: number, halfX: number, halfZ: number) {

@@ -3,58 +3,65 @@ import { useFrame } from "@react-three/fiber";
 import { useGLTF, Text, Billboard } from "@react-three/drei";
 import * as T from "three";
 import { OptionalAsset } from "./OptionalAsset";
-import { usePorscheFile } from "./PorscheFiles";
+import { Exterior } from "./Vehicles";
+import { PlayerVehicle } from "./PlayerVehicle";
 import type { Car } from "./physics";
 import type { Controls } from "./DriveScene";
 import { finishZ, raceLane } from "./Race";
-import { duneX, duneWidth, groundHeight } from "./physics";
+import { duneX, duneWidth, groundHeight, chassisContact, Drive } from "./physics";
 
-function FriendModel({car,controls}:{car:Exclude<Car,"porsche">;controls:{current:Controls}}){
- const {scene}=usePorscheFile("./garage/"+car+".glb");
- const model=useMemo(()=>{
-   const root=scene.clone(true),materials:T.MeshStandardMaterial[]=[];
-   root.traverse(object=>{
-     if(object instanceof T.Mesh&&object.material instanceof T.MeshStandardMaterial&&/^body$/i.test(object.material.name)){
-       const mat=object.material.clone();object.material=mat;mat.roughness=.27;mat.metalness=.5;
-       if(car==="amg"){mat.map=null;mat.vertexColors=false}
-       materials.push(mat);
-     }
-   });
-   return {root,materials};
- },[scene,car]);
- useEffect(()=>()=>model.materials.forEach(m=>m.dispose()),[model]);
- useFrame(()=>{
-   const remote=controls.current.friends?.remote;
-   for(const mat of model.materials)if(remote?.paint&&car==="amg")mat.color.set(remote.paint);
- });
- return <primitive object={model.root} dispose={null}/>;
+function FriendModel({car,controls,sim}:{car:Car;controls:{current:Controls};sim:{current:Drive}}){
+  // The same exterior, wheel rig and material shaders used by the local car.
+  // Only the extra reflection probes are disabled for the remote vehicle.
+  return <group position={[0,.72,0]}>
+    {car==="porsche"?<Exterior controls={controls} sim={sim} remote/>:
+      <PlayerVehicle id={car} controls={controls} sim={sim} remote/>}
+  </group>;
 }
 function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
   const {scene}=useGLTF("./near.glb");
   const group=useRef<T.Group>(null);
   const parts=useMemo(()=>scene.children.filter((o):o is T.Mesh=>o instanceof T.Mesh),[scene]);
   const previous=useRef("");
-  const [remoteCar,setRemoteCar]=useState<Car>("porsche");
-  const activeCar=useRef<Car>("porsche");
+  const [remoteCar,setRemoteCar]=useState<Car>();
+  const activeCar=useRef<Car|undefined>(undefined);
+  const remoteControls=useMemo(()=>({current:{...controls.current,paint:{...controls.current.paint},mode:"fpv" as const}}),[controls]) as {current:Controls};
+  const remoteSim=useMemo(()=>({current:new Drive()}),[]);
   const target=useMemo(()=>new T.Vector3(),[]);
+  const contact=useMemo(()=>({height:0,pitch:0,roll:0}),[]);
   useFrame((_,dt)=>{
     const c=controls.current,race=c.race,net=c.friends;
     const remote=net?.remote;
     if(friend&&remote&&remote.car!==activeCar.current){activeCar.current=remote.car;setRemoteCar(remote.car)}
-    const valid=friend?net?.connected&&remote?.map===c.map&&performance.now()-net.received<2500:
+    const valid=friend?net?.connected&&remote?.map===c.map:
       race?.kind==="ai"&&race.placed&&!race.result&&c.map==="dunes";
     const car=group.current!;
     car.visible=!!valid;
+    if(friend)remoteControls.current.mode=valid?"chase":"fpv";
     if(!valid)return;
     const z=friend?remote!.z:race!.rivalZ;
     const x=friend?remote!.x:raceLane(z,-2.4);
     const yaw=friend?remote!.yaw:Math.atan2(duneX(z+1)-duneX(z-1),2);
-    target.set(x,groundHeight(c.map,x,z),z);
-    if(previous.current!==c.map||car.position.distanceTo(target)>35){
+    chassisContact(c.map,x,z,yaw,friend?remote!.car:"porsche",contact);
+    target.set(x,contact.height,z);
+    const near=friend&&c.here&&Math.hypot(x-c.here.x,z-c.here.z)<8;
+    if(previous.current!==c.map||car.position.distanceTo(target)>35||(near&&car.position.distanceTo(target)>.65)){
       car.position.copy(target);car.rotation.y=yaw;
     }else{
       car.position.lerp(target,1-Math.exp(-dt*(friend?15:40)));
       car.rotation.y+=Math.atan2(Math.sin(yaw-car.rotation.y),Math.cos(yaw-car.rotation.y))*(1-Math.exp(-dt*15));
+    }
+    car.rotation.set(contact.pitch,car.rotation.y,contact.roll,"YXZ");
+    if(friend&&remote){
+      const rc=remoteControls.current,rs=remoteSim.current;
+      rc.car=remote.car;rc.map=remote.map;rc.time=remote.time;rc.weather=remote.weather;
+      if(remote.paint)rc.paint[remote.car]=remote.paint;
+      rc.lights=remote.lights??false;rc.left=remote.left??false;rc.right=remote.right??false;rc.signalOn=remote.signalOn??false;
+      rc.dashNeon=remote.dashNeon??true;rc.doorNeon=remote.doorNeon??false;
+      rc.neonColor=remote.neonColor??"blue";rc.engine=remote.engine??false;rc.interior=remote.interior??false;rc.temp=remote.temp??21;
+      rs.map=remote.map;rs.rpm=remote.rpm??0;rs.gear=remote.gear??1;rs.fuel=remote.fuel??1;
+      rs.setVisualMotion(car.position.x,car.position.z,car.rotation.y,remote.speed,remote.steer??0,
+        remote.distance??rs.wheelDistance+remote.speed/3.6*Math.min(dt,.05),remote.braking??false);
     }
     previous.current=c.map;
   });
@@ -68,8 +75,8 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
       </group>
     </group>
   ;
-  return <group ref={group} visible={false}>
-    {friend&&remoteCar!=="porsche"?<OptionalAsset key={remoteCar} fallback={generic}><FriendModel controls={controls} car={remoteCar}/></OptionalAsset>:generic}
+  return <group ref={group} name={friend?"friend-vehicle":"race-rival"} visible={false}>
+    {friend&&remoteCar?<OptionalAsset key={remoteCar} fallback={generic}><FriendModel controls={remoteControls} sim={remoteSim} car={remoteCar}/></OptionalAsset>:generic}
     <Billboard position={[0,2,0]}><Text fontSize={.28} color={friend?"#90deff":"#ffd48b"} outlineWidth={.016} outlineColor="#111">{friend?"FRIEND":"APEX RIVAL"}</Text></Billboard>
   </group>;
 }
@@ -143,7 +150,7 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
       {net.code&&<div className="room-code"><strong>{net.code}</strong><button onClick={()=>void navigator.clipboard.writeText(net.code).catch(()=>{})}>Copy code</button></div>}
       {!net.connected&&<><button onClick={()=>net.open(true)}>Host room</button>
         <form onSubmit={e=>{e.preventDefault();net.open(false,room)}}><input aria-label="Friend room code" placeholder="Friend's room code" value={room} onChange={e=>setRoom(e.target.value.toUpperCase())}/><button>Join</button></form></>}
-      {net.connected&&<><p>Drive together. The host chooses the map and weather.</p><button onClick={()=>net.host?net.start():net.remote&&net.onFollow?.(net.remote)}>{net.host?"Start head-to-head race":"Follow host"}</button></>}
+      {net.connected&&<><p>Drive together. The host chooses the map and weather.</p><button onClick={()=>net.host?net.start():net.remote&&net.onFollow?.(net.remote,true)}>{net.host?"Start head-to-head race":"Follow host"}</button></>}
       <button onClick={()=>net.close()}>Leave room</button>
     </div>}
   </section>

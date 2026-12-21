@@ -363,7 +363,9 @@ function TrafficBand({
 export function Exterior({
   controls,
   sim,
+  remote=false,
 }: {
+  remote?:boolean;
   controls: { current: Controls };
   sim: { current: Drive };
 }) {
@@ -410,7 +412,7 @@ export function Exterior({
     const paints = new Set<T.MeshStandardMaterial>(),
       owned = new Set<T.MeshStandardMaterial>();
     owned.add(grilleMaterial);
-    const reflection = createVehicleReflection();
+    const reflection = remote?null:createVehicleReflection();
     const lamps: T.MeshStandardMaterial[] = [],
       tail: T.MeshStandardMaterial[] = [],
       signals: [T.MeshStandardMaterial[], T.MeshStandardMaterial[]] = [[], []];
@@ -551,10 +553,10 @@ export function Exterior({
       contactPoint: new T.Vector3(),
       bodyUp: new T.Vector3(),
     };
-  }, [file, intake]);
+  }, [file, intake,remote]);
   useEffect(
     () => () => {
-      car.reflection.dispose();
+      car.reflection?.dispose();
       car.grilleMap.dispose();
       car.owned.forEach((m) => m.dispose());
       car.indices.forEach((geometry) => geometry.dispose());
@@ -592,7 +594,7 @@ export function Exterior({
       wheel.steer.position.y = wheel.pivot.y + T.MathUtils.clamp(travel, -0.19, 0.19);
     }
     if (shade.current) {
-      car.reflection.update(gl, scene, clock.elapsedTime, c, car.body, shade.current, car.reflective, vehicleSpecs.porsche.height);
+      car.reflection?.update(gl, scene, clock.elapsedTime, c, car.body, shade.current, car.reflective, vehicleSpecs.porsche.height);
     }
     for (const m of car.paints) m.color.set(c.paint.porsche);
     for (const material of car.lamps) {

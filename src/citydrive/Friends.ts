@@ -1,6 +1,7 @@
 import {trafficCount,type Drive,type RoadMap} from "./physics";
 import type Peer from "peerjs";
 import type {DataConnection} from "peerjs";
+import { neonColors } from "./settings";
 import { Race, type Position } from "./Race";
 const maps=["city","country","highway","valley","alpine","dunes","snow"];
 const cars=["porsche","amg","bmw-e30"];
@@ -9,6 +10,14 @@ const legalPosition=(v:unknown):v is Position=>{
   const p=v as Position;
   return [p.x,p.z,p.yaw,p.speed].every(Number.isFinite) && Math.abs(p.x)<100000 && Math.abs(p.z)<100000 &&
     Math.abs(p.yaw)<100000 && p.speed>=0 && p.speed<=260 && maps.includes(p.map) && cars.includes(p.car) && (p.paint===undefined||/^#[0-9a-f]{6}$/i.test(p.paint)) &&
+    (p.steer===undefined||(Number.isFinite(p.steer)&&Math.abs(p.steer)<=1))&&
+    (p.distance===undefined||(Number.isFinite(p.distance)&&Math.abs(p.distance)<1e7))&&
+    (p.rpm===undefined||(Number.isFinite(p.rpm)&&p.rpm>=0&&p.rpm<10000))&&
+    (p.gear===undefined||(Number.isInteger(p.gear)&&p.gear>=-1&&p.gear<=8))&&
+    (p.fuel===undefined||(Number.isFinite(p.fuel)&&p.fuel>=0&&p.fuel<=1))&&
+    (p.neonColor===undefined||Object.hasOwn(neonColors,p.neonColor))&&
+    (p.temp===undefined||(Number.isFinite(p.temp)&&p.temp>=0&&p.temp<=50))&&
+    [p.lights,p.braking,p.left,p.right,p.signalOn,p.dashNeon,p.doorNeon,p.engine,p.interior].every(v=>v===undefined||typeof v==="boolean")&&
     ["day","evening","night"].includes(p.time) && ["clear","rain","rain-4k"].includes(p.weather);
 };
 export class Friends {
@@ -16,6 +25,8 @@ export class Friends {
   private connection?:DataConnection;
   private timeout?:ReturnType<typeof setTimeout>;
   private lastSend=0;
+  private latestPosition?:Position;
+  private poseHeartbeat?:ReturnType<typeof setInterval>;
   private sentFinish=false;
   private raceId="";
   private activeRace?:Race;
@@ -43,7 +54,7 @@ export class Friends {
   onStart?:(race:Race)=>void;
   onResult?:(win:boolean)=>void;
   onCancel?:()=>void;
-  onFollow?:(position:Position)=>void;
+  onFollow?:(position:Position,relocate?:boolean)=>void;
   onChange?:()=>void;
   private update(status:string){this.status=status;this.onChange?.()}
   get connected(){return this.connection?.open===true}
@@ -82,6 +93,13 @@ export class Friends {
       if(this.connection!==connection)return;
       clearTimeout(this.timeout);
       this.update("Friend connected");
+      // Browser render loops can pause in a background tab. Continue sending
+      // the latest pose independently while the data channel stays open.
+      clearInterval(this.poseHeartbeat);
+      this.poseHeartbeat=setInterval(()=>{
+        if(this.latestPosition&&performance.now()-this.lastSend>=400)
+          this.publishPose(this.latestPosition);
+      },500);
     });
     connection.on("close",()=>{
       if(this.connection!==connection)return;
@@ -96,9 +114,10 @@ export class Friends {
       const data=message as {type?:string;position?:unknown;id?:string;winner?:string;map?:RoadMap;phases?:number[]};
       if(data.type==="pose"&&legalPosition(data.position)){
         const first=!this.remote;
-        const changed=first||this.remote?.map!==data.position.map||this.remote?.time!==data.position.time||this.remote?.weather!==data.position.weather;
+        const mapChanged=first||this.remote?.map!==data.position.map;
+        const changed=mapChanged||this.remote?.time!==data.position.time||this.remote?.weather!==data.position.weather;
         this.remote=data.position;this.received=performance.now();
-        if(!this.host&&changed&&!this.raceId)this.onFollow?.(data.position);
+        if(!this.host&&changed&&!this.raceId)this.onFollow?.(data.position,mapChanged);
       }
       if(data.type==="traffic"&&!this.host&&data.map&&maps.includes(data.map)&&Array.isArray(data.phases)&&data.phases.length===trafficCount(data.map)*2&&
         data.phases.every((v,i)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=(i%2?1:1e8))){
@@ -125,10 +144,15 @@ export class Friends {
     });
   }
   private send(data:object){if(this.connection?.open)this.connection.send(data)}
+  private publishPose(position:Position){
+    this.lastSend=performance.now();
+    this.send({type:"pose",position});
+  }
   tick(position:Position,race?:Race,drive?:Drive){
     if(!this.connected)return;
     const now=performance.now();
-    if(now-this.lastSend>=66){this.lastSend=now;this.send({type:"pose",position})}
+    this.latestPosition=position;
+    if(now-this.lastSend>=66)this.publishPose(position);
     if(this.host&&drive&&!drive.closedCourse&&now-this.lastTraffic>=125){
       this.lastTraffic=now;
       const phases=drive.traffic.slice(0,trafficCount(drive.map)).flatMap(t=>[t.time,t.rate]);
@@ -163,7 +187,7 @@ export class Friends {
     if(this.raceId){this.send({type:"cancel",id:this.raceId});this.raceId="";this.onCancel?.()}
   }
   close(){
-    this.cancel();this.generation++;clearTimeout(this.timeout);
+    this.cancel();this.generation++;clearTimeout(this.timeout);clearInterval(this.poseHeartbeat);this.latestPosition=undefined;
     const peer=this.peer;this.peer=undefined;this.connection=undefined;
     peer?.destroy();this.remote=undefined;this.traffic=undefined;this.code="";this.update("Offline");
   }

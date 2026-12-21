@@ -647,3 +647,29 @@ test("multiplayer guest follows the host's independent traffic phases",()=>{
     assert.ok(Math.hypot(host.traffic[i].x-guest.traffic[i].x,host.traffic[i].z-guest.traffic[i].z)<.4);
   }
 });
+
+test("friends spawning at identical coordinates separate without bouncing or damage",()=>{
+  const host=new Drive("dunes"),guest=new Drive("dunes");
+  for(const [driver,side] of [[host,1],[guest,-1]]){
+    driver.x=2.4;driver.z=0;driver.yaw=0;
+    driver.friendContact={x:2.4,z:0,yaw:0,car:"bmw-e30",side};
+    driver.step({...input,gas:0},"bmw-e30",1/120);
+    assert.equal(driver.yaw,0);
+    assert.equal(driver.crashed,false);
+    assert.equal(driver.impact,0);
+  }
+  assert.ok(host.x>2.4&&guest.x<2.4);
+  assert.ok(host.x-guest.x>2);
+});
+
+test("friendly car stops inward motion without reversing or spinning the player",()=>{
+  const driver=new Drive("dunes");
+  driver.closedCourse=true;
+  driver.x=2.4;driver.z=-9.8;driver.yaw=0;driver.vz=-12;
+  driver.friendContact={x:2.4,z:-14,yaw:0,car:"bmw-e30",side:1};
+  for(let i=0;i<12;i++)driver.step({...input,gas:0},"bmw-e30",1/120);
+  assert.ok(driver.z>-10.1);
+  assert.ok(driver.vz<=.001&&driver.vz>=-.3);
+  assert.equal(driver.yaw,0);
+  assert.equal(driver.crashed,false);
+});

@@ -348,10 +348,10 @@ export function App() {
     friends.onStart=startRace;
     friends.onResult=win=>{if(controls.current.race)controls.current.race.result=win?"win":"loss"};
     friends.onCancel=()=>{if(controls.current.race&&!controls.current.race.result)controls.current.race.result="cancelled"};
-    friends.onFollow=(p:Position)=>{
+    friends.onFollow=(p:Position,relocate=false)=>{
       const c=controls.current;
       if(c.race&&!c.race.result)return;
-      if(c.map!==p.map||!c.here||Math.hypot(c.here.x-p.x,c.here.z-p.z)>120 || Math.hypot(c.here.x-p.x,c.here.z-p.z)<4){
+      if(c.map!==p.map||!c.here||(relocate&&(Math.hypot(c.here.x-p.x,c.here.z-p.z)>120||Math.hypot(c.here.x-p.x,c.here.z-p.z)<4))){
         c.spawn=p;c.travel?.(p.map);
       }
       c.time=p.time;setTime(p.time);c.weather=p.weather;setWeather(p.weather);

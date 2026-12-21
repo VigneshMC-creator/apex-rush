@@ -22,6 +22,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
   root.updateMatrixWorld(true);
   const indicator={value:0};
   const bmwLight={value:new T.Vector2()};
+  const bmwPaint={value:new T.Color("#080a10").multiplyScalar(2.5)};
   if(id==="amg"){
     for(let i=0;i<4;i++){
       const wheel=root.getObjectByName("wheel_"+i)!;
@@ -126,15 +127,15 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
           finish.map=null;
           finish.vertexColors=false;
         }else finish.onBeforeCompile=shader=>{
-          shader.uniforms.bmwLight=bmwLight;
+          shader.uniforms.bmwLight=bmwLight;shader.uniforms.bmwPaint=bmwPaint;
           shader.vertexShader="varying vec3 localPanel;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\nlocalPanel=position;");
-          shader.fragmentShader="uniform vec2 bmwLight; varying vec3 localPanel;\n"+shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
+          shader.fragmentShader="uniform vec2 bmwLight; uniform vec3 bmwPaint; varying vec3 localPanel;\n"+shader.fragmentShader.replace("#include <color_fragment>",`#include <color_fragment>
             float hi=max(diffuseColor.r,max(diffuseColor.g,diffuseColor.b));
             float lo=min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b));
             float paint=smoothstep(.04,.28,lo)*(1.-smoothstep(.10,.32,hi-lo));
             if(abs(localPanel.x)<.122 && ((localPanel.z>.92 && localPanel.y<-.016 && localPanel.y>-.079) ||
               (localPanel.z<-.97 && localPanel.y<-.139 && localPanel.y>-.211)))paint=0.;
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.006,.009,.014)*(.42+hi),paint);
+            diffuseColor.rgb=mix(diffuseColor.rgb,bmwPaint*(.42+hi),paint);
           `).replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
             // Illuminate the existing E30 lens pixels, in chassis space.
             vec3 p=localPanel*2.15961+vec3(.00033,.75033,-.00039);
@@ -180,14 +181,15 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
   }
   const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
   const cabin=id==="amg"?mercedesCabin(root):null;
-  return { root,cabin, wheels,finishes,indicator,bmwLight, lamps, glazing, owned, reflective };
+  return { root,cabin, wheels,finishes,indicator,bmwLight,bmwPaint, lamps, glazing, owned, reflective };
 }
 
 export function PlayerVehicle({
   id,
   controls,
-  sim,
+  sim, remote=false,
 }: {
+  remote?:boolean;
   id: ExteriorCar|"amg";
   controls: { current: Controls };
   sim: { current: Drive };
@@ -198,8 +200,8 @@ export function PlayerVehicle({
   const up = useMemo(() => new T.Vector3(), []);
   const shadow = useShadow();
   const shade = useRef<T.Mesh>(null);
-  const reflection = useMemo(createVehicleReflection, []);
-  useEffect(() => reflection.dispose, [reflection]);
+  const reflection = useMemo(()=>remote?null:createVehicleReflection(), [remote]);
+  useEffect(() => ()=>reflection?.dispose(), [reflection]);
   useEffect(
     () => () => {
       car.cabin?.dispose();
@@ -213,6 +215,7 @@ export function PlayerVehicle({
     const exterior = outside(mode);
     const lights=controls.current.lights;
     car.indicator.value=controls.current.signalOn?(controls.current.left?-1:1):0;
+    car.bmwPaint.value.set(controls.current.paint["bmw-e30"]).multiplyScalar(2.5);
     car.bmwLight.value.set(lights?4:0,drive.braking?5:lights?1.45:.085);
     car.root.visible = exterior || (id==="amg" && (mode==="wide"||mode==="cockpit"));
     if (shade.current) shade.current.visible = false;
@@ -246,7 +249,7 @@ export function PlayerVehicle({
           ? 4
           : Number(controls.current.lights) * (rear ? 1.25 : 3);
     if (exterior && shade.current)
-      reflection.update(gl, scene, clock.elapsedTime, controls.current, car.root, shade.current, car.reflective, vehicleSpecs[id].height);
+      reflection?.update(gl, scene, clock.elapsedTime, controls.current, car.root, shade.current, car.reflective, vehicleSpecs[id].height);
   });
   const { halfWidth, halfLength } = vehicleSpecs[id];
   return (
