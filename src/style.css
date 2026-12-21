@@ -1075,7 +1075,7 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
 .call-tile{min-width:0;position:relative;aspect-ratio:4/3;display:grid;place-items:center;border-radius:10px;overflow:hidden;background:#213444;border:1px solid #ffffff18}
 .call-tile video{width:100%;height:100%;object-fit:cover;position:absolute}
 .call-tile video[aria-label="Your camera"]{transform:scaleX(-1)}
-.call-avatar{display:grid;place-items:center;width:45%;aspect-ratio:1;border-radius:50%;background:#486580;color:#ecf6ff;font-size:26px;font-weight:700}
+.call-avatar{display:block;width:100%;height:100%;position:absolute;inset:0;object-fit:contain;object-position:center;background:#111a29}
 .call-tile>span{position:absolute;left:5px;right:5px;bottom:5px;padding:4px 6px;border-radius:5px;background:#09131cda;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .video-call .call-buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
 .call-buttons button{display:grid;justify-items:center;gap:3px;padding:6px 8px;min-height:45px}

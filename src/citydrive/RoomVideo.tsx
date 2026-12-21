@@ -12,7 +12,7 @@ function VideoTile({stream,name,local=false}:{stream?:MediaStream;name:string;lo
   },[stream]);
   return <div className="call-tile">
     <video ref={video} muted autoPlay playsInline hidden={!stream} aria-label={local?"Your camera":"Friend camera"}/>
-    {!stream&&<div className="call-avatar" aria-label={name+" camera off"}>{Array.from(name)[0]?.toUpperCase()??"D"}</div>}
+    {!stream&&<img className="call-avatar" src="./racer-helmet.webp" alt={name+" camera off · Racing helmet avatar"}/>}
     <span>{name}{local?" · You":""}</span>
   </div>;
 }
