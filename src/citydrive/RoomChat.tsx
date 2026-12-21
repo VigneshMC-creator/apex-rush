@@ -2,9 +2,10 @@ import {useEffect,useRef,useState} from "react";
 import type {Friends} from "./Friends";
 import {chatLimit,gifLabel,gifSource,reactionGifs,sanitizeGif,type RoomMessage} from "./RoomMessages";
 
-export function RoomAudio({net}:{net:Friends}){
+export function RoomAudio({net,volume}:{net:Friends;volume:number}){
   const ref=useRef<HTMLAudioElement>(null),[blocked,setBlocked]=useState(false);
   const stream=net.remoteAudio;
+  useEffect(()=>{if(ref.current)ref.current.volume=volume},[volume]);
   useEffect(()=>{
     const audio=ref.current!;
     audio.srcObject=stream??null;
@@ -52,7 +53,7 @@ function MessageGif({message}:{message:RoomMessage}){
     loading="lazy" referrerPolicy="no-referrer" onError={()=>setFailed(true)}/>;
 }
 
-export function RoomChat({net,close}:{net:Friends;close:()=>void}){
+export function RoomChat({net,close,openVideo}:{net:Friends;close:()=>void;openVideo:()=>void}){
   const [text,setText]=useState(""),[picker,setPicker]=useState<Picker>(null);
   const [category,setCategory]=useState<EmojiGroup>("Faces"),[gifUrl,setGifUrl]=useState(""),[gifError,setGifError]=useState("");
   const input=useRef<HTMLInputElement>(null),log=useRef<HTMLDivElement>(null);
@@ -87,6 +88,7 @@ export function RoomChat({net,close}:{net:Friends;close:()=>void}){
         </svg>
         {net.voiceEnabled?"Voice on":net.voicePending?"Cancel":"Enable voice"}
       </button>
+      <button type="button" onClick={openVideo} aria-label="Video call">▣ {net.friendCamera?"Join video":"Video call"}</button>
       {net.voiceEnabled&&<button aria-pressed={net.voiceMuted} onClick={()=>net.toggleMute()}>{net.voiceMuted?"Unmute mic":"Mute mic"}</button>}
     </div>
     <small role="status" className="voice-status">{net.voiceStatus}{net.friendVoice&&net.friendMuted?" · Friend muted":""}</small>

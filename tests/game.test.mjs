@@ -776,3 +776,21 @@ test("room chat preserves compound emoji and accepts only known reactions or dir
   assert.equal(sanitizeGif("https://example.com/reaction.GIF?x=1"),"https://example.com/reaction.GIF?x=1");
   for(const url of ["javascript:alert(1)","http://example.com/reaction.gif","https://example.com/photo.png","https://user@example.com/reaction.gif","../race.gif"]) assert.equal(sanitizeGif(url),"");
 });
+import {roadTunnels,tunnelAt,tunnelSection,tunnelBlend} from "../src/citydrive/physics.ts";
+import {channelVolume,defaultSound} from "../src/citydrive/SoundSettings.ts";
+test("tunnels follow every region road and fade acoustics at both portals",()=>{
+  assert.equal(new Set(roadTunnels.map(t=>t.map)).size,7);
+  for(const t of roadTunnels){
+    const z=(t.start+t.end)/2,section=tunnelSection(t,z);
+    assert.equal(tunnelAt(t.map,section.x,z),t);
+    assert.equal(tunnelBlend(t.map,section.x,z),1);
+    assert.equal(tunnelBlend(t.map,section.x+section.width+.5,z),0);
+    for(const edge of [t.start,t.end]){
+      const p=tunnelSection(t,edge);
+      assert.equal(tunnelBlend(t.map,p.x,edge),0);
+    }
+    assert.ok(section.width>4&&Number.isFinite(section.y));
+  }
+  assert.equal(channelVolume({...defaultSound,master:50,music:60},"music"),.3);
+  assert.equal(channelVolume({...defaultSound,master:0},"voice"),0);
+});

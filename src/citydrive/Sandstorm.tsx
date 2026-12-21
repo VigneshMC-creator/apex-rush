@@ -1,3 +1,4 @@
+import {tunnelAt} from "./physics";
 import {useEffect,useMemo,useRef} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
@@ -33,7 +34,7 @@ export function Sandstorm({controls,sim}:{controls:{current:Controls};sim:{curre
   useEffect(()=>()=>{art.texture.dispose();art.geometry.dispose()},[art]);
   useFrame(({clock})=>{
     const c=controls.current,s=sim.current,p=ref.current!;
-    p.visible=c.map==="dunes"&&c.weather==="sandstorm";
+    p.visible=c.map==="dunes"&&c.weather==="sandstorm"&&!tunnelAt(c.map,s.x,s.z);
     layers.current!.visible=p.visible;
     if(!p.visible)return;
     p.position.set(s.x,duneY(s.z),s.z);layers.current!.position.copy(p.position);

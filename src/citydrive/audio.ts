@@ -1,3 +1,4 @@
+import {channelVolume,defaultSound,type SoundSettings} from "./SoundSettings";
 import { starterSamples } from "./starter";
 let starter: AudioBuffer | undefined,
   crank: AudioBufferSourceNode | undefined,
@@ -25,7 +26,7 @@ export function ignition(on: boolean,silent=false) {
   const source = ctx.createBufferSource();
   crank = source;
   source.buffer = starter;
-  source.connect(ctx.destination);
+  source.connect(engineBus??ctx.destination);
   source.onended = () => {
     source.disconnect();
     if (crank === source) crank = undefined;
@@ -37,10 +38,44 @@ let ctx: AudioContext | undefined,
   engine: OscillatorNode | undefined,
   volume: GainNode | undefined,
   filter: BiquadFilterNode | undefined;
+let engineBus:GainNode|undefined,effectsBus:GainNode|undefined,tunnelWet:GainNode|undefined;
+let sound=defaultSound;
+export function applySoundSettings(next:SoundSettings){
+  sound=next;
+  if(ctx){
+    engineBus?.gain.setTargetAtTime(channelVolume(next,"engine"),ctx.currentTime,.04);
+    effectsBus?.gain.setTargetAtTime(channelVolume(next,"effects"),ctx.currentTime,.04);
+  }
+}
+function tunnelImpulse(context:AudioContext){
+  const buffer=context.createBuffer(2,Math.floor(context.sampleRate*1.85),context.sampleRate);
+  let seed=341;
+  for(let channel=0;channel<2;channel++){
+    const data=buffer.getChannelData(channel);
+    for(let i=0;i<data.length;i++){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      const t=i/context.sampleRate;
+      data[i]=(seed/4294967296*2-1)*Math.exp(-t*4.1)*Math.min(1,t/.012)*.28;
+    }
+    for(const [time,gain] of [[.038,.85],[.074,.52],[.14,.34],[.23,.18]]){
+      data[Math.floor((time+channel*.004)*context.sampleRate)]+=gain;
+    }
+  }
+  return buffer;
+}
 export function unlockAudio() {
   try {
     if (!ctx) {
       ctx = new AudioContext();
+      engineBus=ctx.createGain();effectsBus=ctx.createGain();
+      engineBus.gain.value=channelVolume(sound,"engine");
+      effectsBus.gain.value=channelVolume(sound,"effects");
+      engineBus.connect(ctx.destination);effectsBus.connect(ctx.destination);
+      const reverb=ctx.createConvolver();
+      reverb.buffer=tunnelImpulse(ctx);
+      const cutoff=ctx.createBiquadFilter();cutoff.type="lowpass";cutoff.frequency.value=2250;
+      tunnelWet=ctx.createGain();tunnelWet.gain.value=0;
+      engineBus.connect(cutoff).connect(reverb).connect(tunnelWet).connect(ctx.destination);
       engine = ctx.createOscillator();
       engine.setPeriodicWave(
         ctx.createPeriodicWave(
@@ -61,7 +96,7 @@ export function unlockAudio() {
       filter.frequency.value = 180;
       volume = ctx.createGain();
       volume.gain.value = 0;
-      engine.connect(filter).connect(volume).connect(ctx.destination);
+      engine.connect(filter).connect(volume).connect(engineBus);
       engine.start();
       pulse=ctx.createOscillator();
       pulse.setPeriodicWave(ctx.createPeriodicWave(new Float32Array(9),new Float32Array([0,.54,.1,.37,.08,.19,.03,.09,.05])));
@@ -73,14 +108,15 @@ export function unlockAudio() {
       breath=ctx.createGain();breath.gain.value=0;
       const pipe=ctx.createBiquadFilter();pipe.type="lowpass";pipe.frequency.value=740;
       pulse.connect(rumble).connect(pipe);air.connect(breath).connect(pipe);
-      pipe.connect(ctx.destination);pulse.start();air.start();
+      pipe.connect(engineBus);pulse.start();air.start();
     }
     void ctx.resume();
   } catch {}
 }
-export function engineAudio(on:boolean,speed:number,gas:number,car:string,gear:number,inside:boolean,rpm:number){
+export function engineAudio(on:boolean,speed:number,gas:number,car:string,gear:number,inside:boolean,rpm:number,tunnel=0){
   if(!ctx||!engine||!filter||!volume||!rumble||!pulse||!breath)return;
   const t=ctx.currentTime;
+  tunnelWet?.gain.setTargetAtTime(tunnel*(inside?.45:.8),t,.14);
   const porsche=car==="porsche";
   const level=on && car!=="amg" ? Math.max(0,Math.min(1,(t-startTime-.95)/.72)):0;
   const load=Number(gas*(gear<0?-1:1)>0);
@@ -106,7 +142,7 @@ export function clickAudio(start = false) {
   o.frequency.exponentialRampToValueAtTime(start ? 110 : 300, t + 0.08);
   g.gain.setValueAtTime(0.055, t);
   g.gain.exponentialRampToValueAtTime(0.001, t + (start ? 0.4 : 0.09));
-  o.connect(g).connect(ctx.destination);
+  o.connect(g).connect(effectsBus??ctx.destination);
   o.start(t);
   o.stop(t + (start ? 0.42 : 0.1));
 }

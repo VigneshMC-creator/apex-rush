@@ -2,7 +2,7 @@ import { galvanizedSteel, railSection } from "./Rail";
 import {useEffect, useMemo, useRef} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
-import {valleySpur,circuit, valleyHeight, valleyOffset, valleyPoint, vehicleSpecs, type Drive} from "./physics";
+import {tunnelClearance,valleySpur,circuit, valleyHeight, valleyOffset, valleyPoint, vehicleSpecs, type Drive} from "./physics";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {roadVehicle,createRoadReflection,roadFinish} from "./WetRoad";
 import type {Controls} from "./DriveScene";
@@ -83,7 +83,7 @@ function populate() {
     for(let n=0;n<118;n++){
       const x=(i+rnd())*240,z=(j+rnd())*240,y=landHeight(x,z);
       const dist=abs(valleyOffset(x,z));
-      if(valleySpur(x,z,14)||dist<9 || dist>235 || y< -6 || abs(z)<114 || y-valleyHeight(z)>57)continue;
+      if(!tunnelClearance("valley",x,z,5)||valleySpur(x,z,14)||dist<9 || dist>235 || y< -6 || abs(z)<114 || y-valleyHeight(z)>57)continue;
       if(n%6===0){
         const r=1+rnd()*4;
         obj.position.set(x,y,z);obj.scale.set(r,r*(.4+rnd()),r*.8);

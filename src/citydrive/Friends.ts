@@ -50,6 +50,73 @@ export class Friends {
   }
   private generation=0;
   private voiceRequest=0;
+  private cameraRequest=0;
+  private outboundVideo?:MediaConnection;
+  private inboundVideo?:MediaConnection;
+  localVideo?:MediaStream;
+  remoteVideo?:MediaStream;
+  cameraPending=false;
+  friendCamera=false;
+  cameraStatus="Camera off";
+  get cameraEnabled(){return !!this.localVideo}
+  async enableCamera(){
+    if(!this.connected||this.localVideo||this.cameraPending||!this.peer||!this.connection)return;
+    const request=++this.cameraRequest;
+    this.cameraPending=true;this.cameraStatus="Requesting camera…";this.onChange?.();
+    try{
+      if(!navigator.mediaDevices?.getUserMedia)throw new Error("Camera unavailable");
+      const stream=await navigator.mediaDevices.getUserMedia({
+        audio:false,video:{width:{ideal:640,max:960},height:{ideal:360,max:540},frameRate:{ideal:20,max:24},facingMode:"user"}
+      });
+      if(request!==this.cameraRequest||!this.connected||!this.peer||!this.connection){
+        stream.getTracks().forEach(track=>track.stop());return;
+      }
+      this.localVideo=stream;
+      const call=this.peer.call(this.connection.peer,stream,{metadata:{kind:"apex-room-video"}});
+      this.outboundVideo=call;this.cameraStatus="Camera on";
+      const failed=()=>{
+        if(this.outboundVideo!==call)return;
+        this.disableCamera();this.cameraStatus="Video disconnected. Turn camera on to retry.";this.onChange?.();
+      };
+      call.on("close",failed);call.on("error",failed);
+      for(const track of stream.getVideoTracks())track.addEventListener("ended",failed,{once:true});
+      this.send({type:"camera",enabled:true});
+    }catch(error){
+      if(request===this.cameraRequest){
+        this.disableCamera();
+        this.cameraStatus=error instanceof Error&&error.name==="NotAllowedError"?
+          "Camera permission denied. Allow access in your browser.":"Camera unavailable. Check your device.";
+      }
+    }finally{
+      // disableCamera invalidates the request when a failure stops the device.
+      if(request===this.cameraRequest)this.cameraPending=false;
+      this.onChange?.();
+    }
+  }
+  disableCamera(notify=true){
+    this.cameraRequest++;this.cameraPending=false;
+    const call=this.outboundVideo;this.outboundVideo=undefined;call?.close();
+    this.localVideo?.getTracks().forEach(track=>track.stop());
+    this.localVideo=undefined;this.cameraStatus="Camera off";
+    if(notify)this.send({type:"camera",enabled:false});
+    this.onChange?.();
+  }
+  private receiveCamera(call:MediaConnection){
+    const previous=this.inboundVideo;
+    this.inboundVideo=call;previous?.close();
+    const ended=()=>{
+      if(this.inboundVideo!==call)return;
+      this.inboundVideo=undefined;this.remoteVideo=undefined;this.friendCamera=false;this.onChange?.();
+    };
+    call.on("stream",stream=>{
+      if(this.inboundVideo!==call)return;
+      // Receive video only; microphone consent stays part of the voice call.
+      this.remoteVideo=new MediaStream(stream.getVideoTracks());
+      this.friendCamera=true;this.onChange?.();
+    });
+    call.on("close",ended);call.on("error",()=>{ended();call.close()});
+    try{call.answer()}catch{ended();call.close()}
+  }
   private microphone?:MediaStream;
   private voiceCall?:MediaConnection;
   voicePending=false;
@@ -188,6 +255,9 @@ export class Friends {
       this.attach(connection);
     });
     peer.on("call",call=>{
+      if(current()&&this.connected&&call.peer===this.connection?.peer&&call.metadata?.kind==="apex-room-video"){
+        this.receiveCamera(call);return;
+      }
       // Only accept the current private-room peer, after local consent. The
       // host initiates once both players have enabled their microphones.
       if(!current()||!this.connected||call.peer!==this.connection?.peer||
@@ -231,6 +301,13 @@ export class Friends {
         const gif=sanitizeGif(data.gif)||undefined;
         const text=sanitizeChat(data.text);
         if(text||gif)this.addMessage({id:data.id,text:text||"[GIF] "+gifLabel(gif!),name:this.remote?.nickname??normalizeNickname(data.name),mine:false,gif});
+      }
+      if(data.type==="camera"&&typeof data.enabled==="boolean"){
+        this.friendCamera=data.enabled;
+        if(!data.enabled){
+          const call=this.inboundVideo;this.inboundVideo=undefined;call?.close();this.remoteVideo=undefined;
+        }
+        this.onChange?.();
       }
       if(data.type==="voice"&&typeof data.enabled==="boolean"){
         this.friendVoice=data.enabled;this.friendMuted=!!data.muted;
@@ -320,6 +397,8 @@ export class Friends {
     if(this.raceId){this.send({type:"cancel",id:this.raceId});this.raceId="";this.onCancel?.()}
   }
   close(){
+    this.disableCamera(false);
+    const video=this.inboundVideo;this.inboundVideo=undefined;video?.close();this.remoteVideo=undefined;this.friendCamera=false;
     this.disableVoice(false);this.friendVoice=false;this.friendMuted=false;this.messages=[];this.unread=0;
     this.cancel();this.generation++;clearTimeout(this.timeout);clearInterval(this.poseHeartbeat);this.latestPosition=undefined;
     const peer=this.peer;this.peer=undefined;this.connection=undefined;

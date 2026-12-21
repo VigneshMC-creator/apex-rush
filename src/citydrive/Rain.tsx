@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
-import type { Car, Drive } from "./physics";
+import {tunnelAt,type Car,type Drive} from "./physics";
 import type { Controls } from "./DriveScene";
 import { seededRandom } from "./LookoutCorridor";
 
@@ -50,7 +50,7 @@ export function Rainfall({ controls, sim }: RainProps) {
   }, [rain]);
   useFrame(({ clock, camera }) => {
     if (!mesh.current) return;
-    const active = controls.current.weather === "rain"||controls.current.weather === "rain-4k";
+    const active = (controls.current.weather === "rain"||controls.current.weather === "rain-4k")&&!tunnelAt(sim.current.map,sim.current.x,sim.current.z);
     mesh.current.visible = active;
     if (!active) return;
     rain.g.setDrawRange(0, (controls.current.weather === "rain-4k" && (controls.current.renderFps ?? 60) > 47 ? 1600 : 850) * 2);

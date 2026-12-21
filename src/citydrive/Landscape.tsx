@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as T from "three";
 import {
-  buildings,
+  buildings,tunnelClearance,type RoadMap,
   elevation,
   groundHeight,
   isPark,
@@ -28,7 +28,8 @@ const foliageBend = {
   5: "mix(0.65, 1.15, position.y + 0.5)",
 };
 
-export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive } }) {
+export function Landscape({ map, sim }: { map:RoadMap; sim: { current: Drive } }) {
+  const city=map==="city";
   const refs = useRef<T.InstancedMesh[]>([]);
   const bark = useMemo(barkTexture, []);
   const leaves = useMemo(crownTexture, []);
@@ -168,6 +169,7 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
       ry = 0,
       rz = 0,
     ) {
+      if((k===0||k===1||k===4||k===5)&&!tunnelClearance(map,x,z,Math.max(w,d)))return;
       const b = m[k];
       if (b.count >= b.instanceMatrix.count) return;
       o.position.set(x, y + (city ? elevation(z) : 0), z);
@@ -178,7 +180,7 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
       b.setColorAt(b.count++, col.set(color));
     }
     function tree(x: number, z: number, id: number) {
-      if (city && parkLinkAt(x, z, 1.4)) return;
+      if ((city && parkLinkAt(x, z, 1.4))||!tunnelClearance(map,x,z,4.5)) return;
       const s = 0.89 + Math.sin(id * 37) ** 2 * (city ? 0.72 : 1.12);
       const realistic = !city || onLookoutCorridor(x, z);
       const base = city ? groundHeight("city", x, z) - elevation(z) : 0;
@@ -247,6 +249,7 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
       }
     }
     function palm(x: number, z: number, id: number) {
+      if(!tunnelClearance(map,x,z,4.5))return;
       const height = 5.1 + 1.7 * Math.sin(id * 6.8) ** 2;
       const base = city ? groundHeight("city", x, z) - elevation(z) : 0;
       const lean = Math.sin(id * 12.1) * 0.57;
@@ -282,6 +285,7 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
       }
     }
     function cycle(x: number, z: number, color: string) {
+      if(!tunnelClearance(map,x,z,1.2))return;
       scenery.push({ x, z, halfX: 0.84, halfZ: 0.18 });
       for (const side of [-1, 1]) {
         item(3, x + 0.54 * side, 0.5, z, 1, 1, 1, "#22242a");
@@ -407,7 +411,7 @@ export function Landscape({ city, sim }: { city: boolean; sim: { current: Drive 
     return () => {
       if (sim.current.scenery === index) sim.current.scenery = indexScenery([]);
     };
-  }, [city, sim]);
+  }, [map, city, sim]);
   return (
     <>
       {[960, 3800, 2050, 160, 320, 6400].map((limit, k) => (

@@ -12,14 +12,15 @@ import { MAX_SPEED_KMH } from "./physics";
 import { Navigation, tollywoodLookout, nextGatewayDestination } from "./Navigation";
 import { vehicleCameras, outside, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
-function horn() {
+function horn(level:number) {
+  if(level<=0)return;
   try {
     audio ??= new AudioContext();
     void audio.resume();
     const t = audio.currentTime;
     const gain = audio.createGain();
     gain.gain.setValueAtTime(0.001, t);
-    gain.gain.exponentialRampToValueAtTime(0.09, t + 0.035);
+    gain.gain.exponentialRampToValueAtTime(Math.max(.001,.09*level), t + 0.035);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.48);
     gain.connect(audio.destination);
     for (const hz of [400, 500]) {
@@ -32,7 +33,8 @@ function horn() {
     }
   } catch {}
 }
-import { unlockAudio, ignition } from "./audio";
+import { unlockAudio, ignition, applySoundSettings } from "./audio";
+import {channelVolume,restoreSound,saveSound,type SoundSettings} from "./SoundSettings";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Canvas } from "@react-three/fiber";
 import { prepareCabin, prepareExterior } from "./PorscheFiles";
@@ -51,6 +53,10 @@ function ResolutionStatus({controls}:{controls:{current:Controls}}){
   </output>;
 }
 export function App() {
+  const [sound,setSound]=useState(restoreSound);
+  const soundRef=useRef(sound);
+  const soundtrack=useRef<HTMLAudioElement>(null);
+  const activated=useRef(false);
   const [crashed, setCrashed] = useState(false);
   const [showApple,setShowApple]=useState(false);
   const [appleMounted,setAppleMounted]=useState(false);
@@ -58,6 +64,7 @@ export function App() {
     controls.current.media=open;
     if(open){
       music.current?.pause();
+      soundtrack.current?.pause();
       setMenu(false);
       setAppleMounted(true);
     }
@@ -165,6 +172,35 @@ export function App() {
   }
   const music = useRef<HTMLAudioElement>(null),
     fileUrl = useRef("");
+  function syncBackground(){
+    const bg=soundtrack.current,settings=soundRef.current,c=controls.current;
+    if(!bg)return;
+    bg.volume=channelVolume(settings,"music");
+    const allowed=activated.current&&settings.background&&bg.volume>0&&!c.media&&!c.music&&!c.youtube&&!apple.playing&&apple.tabTrack?.state!=="playing";
+    if(!allowed){if(!bg.paused)bg.pause();return}
+    if(bg.paused)void bg.play().catch(()=>{});
+  }
+  useEffect(()=>{
+    soundRef.current=sound;
+    saveSound(sound);applySoundSettings(sound);
+    if(music.current)music.current.volume=channelVolume(sound,"music");
+    syncBackground();
+  },[sound]);
+  useEffect(()=>{
+    const activate=()=>{activated.current=true;syncBackground()};
+    window.addEventListener("pointerdown",activate);
+    window.addEventListener("keydown",activate);
+    const timer=window.setInterval(syncBackground,800);
+    return ()=>{
+      clearInterval(timer);
+      window.removeEventListener("pointerdown",activate);
+      window.removeEventListener("keydown",activate);
+      soundtrack.current?.pause();
+    };
+  },[]);
+  function changeSound<K extends keyof SoundSettings>(key:K,value:SoundSettings[K]){
+    setSound(previous=>({...previous,[key]:value}));
+  }
   useEffect(
     () => () => {
       fx.current?.dispose();
@@ -260,7 +296,7 @@ export function App() {
     if (key === "KeyI") c.interior = !c.interior;
     if (key === "KeyX") setDashNeon((c.dashNeon = !c.dashNeon));
     if (key === "KeyU") setDoorNeon((c.doorNeon = !c.doorNeon));
-    if (key === "KeyH") horn();
+    if (key === "KeyH") horn(channelVolume(soundRef.current,"effects"));
   };
   const cameraView = (v: View) => {
     const c = controls.current;
@@ -386,7 +422,7 @@ export function App() {
         <option value="city">V City</option><option value="dunes">Sand Dunes</option><option value="valley">Ember Valley</option>
         <option value="snow">Frost Summit · 30 km</option><option value="alpine">Alpine Pass</option><option value="country">Country road</option><option value="highway">Highway</option>
       </select>}
-      <RacePanel controls={controls} start={()=>startRace(new Race("ai",true))}/>
+      <RacePanel controls={controls} voiceVolume={channelVolume(sound,"voice")} start={()=>startRace(new Race("ai",true))}/>
       {outside(mode) && <MiniMap controls={controls} />}
       {crashed && <button className="wreck" onClick={() => controls.current.reset++}>
         Engine fire · Press R or tap to reset
@@ -502,8 +538,19 @@ export function App() {
         <small>ENGINE</small>
         {running ? "STOP" : "START"}
       </button>
+      <audio ref={soundtrack} src="./apex-nightdrive.wav" loop preload="none" hidden aria-label="Background soundtrack"/>
       <aside hidden={!menu} aria-label="Drive settings">
         <strong>Drive settings</strong>
+        <details className="sound-settings" open>
+          <summary>Sound settings</summary>
+          <label className="sound-switch"><input type="checkbox" checked={sound.background}
+            onChange={e=>changeSound("background",e.target.checked)}/> Background music · Night Drive</label>
+          {(["master","engine","effects","music","voice"] as const).map(channel=><label className="sound-slider" key={channel}>
+            <span>{{master:"Master volume",engine:"Engine & exhaust",effects:"Sound effects",music:"Music volume",voice:"Voice chat volume"}[channel]} <output>{sound[channel]}%</output></span>
+            <input type="range" min="0" max="100" step="5" aria-label={{master:"Master volume",engine:"Engine and exhaust volume",effects:"Sound effects volume",music:"Music volume",voice:"Voice chat volume"}[channel]}
+              value={sound[channel]} onChange={e=>changeSound(channel,e.currentTarget.valueAsNumber)}/>
+          </label>)}
+        </details>
         <button onClick={()=>document.getElementById("navigation-settings")?.scrollIntoView({behavior:"smooth",block:"start"})}>GPS / Destination map</button>
         <nav
           hidden={!menu}
@@ -788,6 +835,7 @@ export function App() {
             onPlay={()=>{void fx.current?.resume()}}
             ref={music}
             onPlaying={() => {
+              soundtrack.current?.pause();
               apple.pause();
               setAppleMounted(false);
               displayApple(false);

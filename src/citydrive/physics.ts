@@ -145,6 +145,46 @@ export function valleyOffset(x:number,z:number) {
   return (dz > 0 ? Math.hypot(x + radius, dz) : Math.abs(x + radius) - sweep(z)) - radius;
 }
 const loopOffset=valleyOffset;
+export type RoadTunnel={map:RoadMap;name:string;start:number;end:number;halfWidth:number};
+export const roadTunnels:ReadonlyArray<RoadTunnel>=[
+  {map:"city",name:"V City Underpass",start:106,end:133,halfWidth:9.1},
+  {map:"country",name:"Pine Cut",start:-112,end:-54,halfWidth:5.3},
+  {map:"highway",name:"East Link Tunnel",start:-105,end:-18,halfWidth:9.7},
+  {map:"valley",name:"Ember Gorge",start:-475,end:-285,halfWidth:6.7},
+  {map:"alpine",name:"Granite Pass",start:-425,end:-155,halfWidth:6.7},
+  {map:"alpine",name:"High Ridge Tunnel",start:-10550,end:-10180,halfWidth:6.7},
+  {map:"dunes",name:"Red Rock Tunnel",start:-385,end:-150,halfWidth:6.7},
+  {map:"dunes",name:"Desert Cut",start:-7200,end:-6960,halfWidth:6.7},
+  {map:"snow",name:"Glacier Gallery",start:-470,end:-220,halfWidth:6.7},
+  {map:"snow",name:"Frost Summit Tunnel",start:-15450,end:-15150,halfWidth:6.7}
+];
+export const tunnelCeiling=7.5;
+export function tunnelSection(tunnel:RoadTunnel,z:number){
+  const map=tunnel.map;
+  const x=scenicLength(map)?scenicCenter(map,z):map==="valley"?valleyPoint(800-z).x:0;
+  const width=tunnel.halfWidth*(map==="alpine"?passWidth(z):map==="dunes"?duneWidth(z):map==="snow"?snowWidth(z):1);
+  return {x,y:groundHeight(map,x,z),width};
+}
+export function tunnelAt(map:RoadMap,x:number,z:number){
+  return roadTunnels.find(tunnel=>{
+    if(tunnel.map!==map||z<tunnel.start||z>tunnel.end)return false;
+    const section=tunnelSection(tunnel,z);
+    return Math.abs(x-section.x)<section.width;
+  });
+}
+export function tunnelClearance(map:RoadMap,x:number,z:number,radius:number){
+  return !roadTunnels.some(tunnel=>{
+    if(tunnel.map!==map||z+radius<tunnel.start||z-radius>tunnel.end)return false;
+    const section=tunnelSection(tunnel,Math.max(tunnel.start,Math.min(tunnel.end,z)));
+    return Math.abs(x-section.x)<section.width+radius;
+  });
+}
+export function tunnelBlend(map:RoadMap,x:number,z:number){
+  const tunnel=tunnelAt(map,x,z);
+  if(!tunnel)return 0;
+  const fade=Math.min(1,(z-tunnel.start)/12,(tunnel.end-z)/12);
+  return fade*fade*(3-2*fade);
+}
 export const valleyLoop = Array.from({length: 384}, (_,i)=>valleyPoint(i*circuit/384));
 export const valleyStops = [
   {name:"Ember Bridge",x:0,z:0}, {name:"Summit Bend",x:-220,z:-1020},
@@ -807,6 +847,24 @@ export class Drive {
           0.46 + spec.halfWidth,
           0.925 + spec.halfWidth,
         );
+      }
+    }
+    if(this.map==="city"){
+      const tunnel=roadTunnels.find(t=>t.map==="city"&&this.z>=t.start&&this.z<=t.end);
+      if(tunnel){
+        const section=tunnelSection(tunnel,this.z);
+        const extent=Math.abs(c)*spec.halfWidth+Math.abs(s)*spec.halfLength;
+        const offset=this.x-section.x,previous=this.previousX-section.x;
+        // Keep the car on its original side of the underpass wall.
+        for(const side of [-1,1]){
+          const edge=side*section.width;
+          const inside=previous*side<edge*side;
+          const overlap=inside?offset*side+extent-edge*side:edge*side+.55-(offset*side-extent);
+          if(overlap>0&&Math.abs(offset-edge)<extent+.65){
+            this.x+=(inside?-side:side)*overlap;
+            this.strike(inside?-side:side,0);
+          }
+        }
       }
     }
     const cx = Math.floor(this.x / sceneryCell);

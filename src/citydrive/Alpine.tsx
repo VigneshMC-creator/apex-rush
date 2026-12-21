@@ -3,7 +3,7 @@ import {skyDirection} from "./SkyDirection";
 import {useEffect,useMemo,useRef,useState} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
-import {snowX,snowY,snowWidth,snowLength,duneX,duneY,duneWidth,passClear,passX,passY,passWidth,passLength,cityBounds,elevation,valleyHeight,valleyPoint,circuit,vehicleSpecs,type Drive,type RoadMap} from "./physics";
+import {tunnelClearance,snowX,snowY,snowWidth,snowLength,duneX,duneY,duneWidth,passClear,passX,passY,passWidth,passLength,cityBounds,elevation,valleyHeight,valleyPoint,circuit,vehicleSpecs,type Drive,type RoadMap} from "./physics";
 import {seededRandom} from "./LookoutCorridor";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {roadVehicle,createRoadReflection,roadFinish} from "./WetRoad";
@@ -103,6 +103,7 @@ function segment(start:number,m:ReturnType<typeof materials>){
    }
    for(let i=0;i<(snow?160:210);i++){
      const z=start+random()*span,d=side*(11+random()**1.55*102),x=roadX(z)+d*width(z),y=bank(z,d);
+     if(!tunnelClearance(snow?"snow":desert?"dunes":"alpine",x,z,5))continue;
      const high=Math.min(1,Math.max(0,(roadY(z)-160)/490));
      const h=(6+random()*16)*(1-high*.36);
      if(i%4===0 || (high>.58 && i%3===0)){
@@ -116,6 +117,7 @@ function segment(start:number,m:ReturnType<typeof materials>){
    }
    for(let i=0;i<(snow?110:1050);i++){
      const z=start+random()*span,d=side*(6.52+random()*3),h=.14+random()*.36;
+     if(!tunnelClearance(snow?"snow":desert?"dunes":"alpine",roadX(z)+d*width(z),z,.3))continue;
      add(m.blade,roadX(z)+d*width(z),bank(z,d)+h*.32,z,.023,h,.029,snow?"#bac5cd":i%2?"#879343":"#495f26",random()*5,random()-.5);
    }
  }

@@ -359,7 +359,7 @@ export function City({
         <boxGeometry args={[0.12, 0.012, 3]} />
         <meshStandardMaterial color="#e5e1c7" />
       </instancedMesh>
-      <Landscape city={map === "city"} sim={sim} />
+      <Landscape map={map} sim={sim} />
       <instancedMesh ref={poles} args={[undefined, undefined, 24]}>
         <cylinderGeometry args={[0.065, 0.11, 6, 8]} />
         <meshStandardMaterial color="#606970" />

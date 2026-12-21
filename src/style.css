@@ -1061,3 +1061,27 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
 .gif-error{color:#ff8f9c}
 @media(max-width:550px){.game .race-hud:has(.chat-toggle){top:calc(max(126px, 15dvh + 43px) + env(safe-area-inset-top))}.race-actions .chat-toggle svg{width:25px;height:25px}.room-chat{max-height:calc(100dvh - max(126px, 15dvh + 43px) - 67px - env(safe-area-inset-top));overflow:auto}}
 @media(max-height:500px){.room-chat .chat-log{max-height:95px;min-height:52px}.room-chat .emoji-grid,.room-chat .gif-grid{max-height:100px}}
+.sound-settings{display:grid;background:#142130;border:1px solid #ffffff2b;border-radius:10px;padding:10px;margin:9px 0;font-size:12px}
+.sound-settings summary{cursor:pointer;color:#b3deff;font-weight:750;padding:2px 0 7px}
+.sound-settings .sound-switch{display:flex;align-items:center;gap:6px;color:#e1ecff}
+.sound-settings .sound-slider{display:grid;gap:3px;margin-top:10px}
+.sound-slider span{display:flex;justify-content:space-between;color:#d9e8f3;font-size:12px}
+.sound-slider output{color:#87d8ff;font-weight:700}
+.sound-slider input{width:100%;accent-color:#67c9ff}
+.video-call{max-height:calc(100dvh - 152px);overflow:auto;overscroll-behavior:contain}
+.video-call .call-heading{justify-content:space-between}
+.video-call .call-heading button{font-size:18px;padding:3px 12px}
+.video-call .call-tiles{display:grid;grid-template-columns:1fr 1fr;gap:7px}
+.call-tile{min-width:0;position:relative;aspect-ratio:4/3;display:grid;place-items:center;border-radius:10px;overflow:hidden;background:#213444;border:1px solid #ffffff18}
+.call-tile video{width:100%;height:100%;object-fit:cover;position:absolute}
+.call-tile video[aria-label="Your camera"]{transform:scaleX(-1)}
+.call-avatar{display:grid;place-items:center;width:45%;aspect-ratio:1;border-radius:50%;background:#486580;color:#ecf6ff;font-size:26px;font-weight:700}
+.call-tile>span{position:absolute;left:5px;right:5px;bottom:5px;padding:4px 6px;border-radius:5px;background:#09131cda;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.video-call .call-buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.call-buttons button{display:grid;justify-items:center;gap:3px;padding:6px 8px;min-height:45px}
+.call-buttons button svg{width:22px;height:22px}
+.call-buttons button[aria-pressed=true]{border-color:#7acaff;background:#23465f}
+.call-buttons button.call-end{background:#a82743;border-color:#ff7b8f;color:white}
+.video-call>small{color:#a3cbda;font-size:11px}
+.race-hud .call-return{border-color:#76c9ff;background:#15364b;color:#d8f1ff;font-size:12px}
+@media(max-width:550px){.video-call{max-height:calc(100dvh - max(126px, 15dvh + 43px) - 67px - env(safe-area-inset-top))}}

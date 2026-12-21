@@ -1,3 +1,4 @@
+import {RoomVideo} from "./RoomVideo";
 import {RoomAudio,RoomChat,RoomNotification} from "./RoomChat";
 import {nicknameLimit,defaultNickname} from "./Nickname";
 import {Indicators} from "./Indicators";
@@ -111,10 +112,10 @@ export function RaceWorld({controls}:{controls:{current:Controls}}){
   </>;
 }
 
-export function RacePanel({controls,start}:{controls:{current:Controls};start:()=>void}){
+export function RacePanel({controls,start,voiceVolume}:{controls:{current:Controls};start:()=>void;voiceVolume:number}){
   const [,refresh]=useState(0),[room,setRoom]=useState(""),[open,setOpen]=useState(false);
   const [invite,setInvite]=useState(false);
-  const [chatOpen,setChatOpen]=useState(false);
+  const [chatOpen,setChatOpen]=useState(false),[videoOpen,setVideoOpen]=useState(false);
   const [nickname,setNickname]=useState(()=>controls.current.friends?.nickname??defaultNickname);
   const nextInvite=useRef(Date.now()+12000);
   const [trophies,setTrophies]=useState(()=>{try{return Math.max(0,Number(localStorage.getItem("apex.trophies"))||0)}catch{return 0}});
@@ -132,10 +133,11 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
     return ()=>clearInterval(timer);
   },[controls]);
   const c=controls.current,r=c.race,net=c.friends!;
-  useEffect(()=>{if(r&&!r.result){setOpen(false);setChatOpen(false)}},[r]);
-  useEffect(()=>{if(!net.connected)setChatOpen(false)},[net.connected]);
+  useEffect(()=>{if(r&&!r.result){setOpen(false);setChatOpen(false);setVideoOpen(false)}},[r]);
+  useEffect(()=>{if(!net.connected){setChatOpen(false);setVideoOpen(false)}},[net.connected]);
   const latestUnread=net.unread>0&&!chatOpen?net.messages.slice().reverse().find(message=>!message.mine):undefined;
-  function openChat(){c.keys.clear();setOpen(false);setChatOpen(true);net.markChatRead()}
+  function openChat(){c.keys.clear();setOpen(false);setVideoOpen(false);setChatOpen(true);net.markChatRead()}
+  function openVideo(){c.keys.clear();setOpen(false);setChatOpen(false);setVideoOpen(true)}
   function saveName(){net.setNickname(nickname);setNickname(net.nickname)}
   function dismiss(){setInvite(false);nextInvite.current=Date.now()+60000}
   return <section className="race-hud" aria-label="Racing and multiplayer">
@@ -148,7 +150,7 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
           setOpen(false);setInvite(true);
         }
       }} disabled={!!r&&!r.result}>Race</button>
-      <button onClick={()=>{setChatOpen(false);setOpen(v=>!v)}}>{net.connected?"● "+(net.remote?.nickname??"Friend")+" online":"Multiplayer"}</button>
+      <button onClick={()=>{setChatOpen(false);setVideoOpen(false);setOpen(v=>!v)}}>{net.connected?"● "+(net.remote?.nickname??"Friend")+" online":"Multiplayer"}</button>
       {net.connected&&<button className={"chat-toggle"+(net.unread>0&&!chatOpen?" has-unread":"")} aria-label="Room chat" aria-expanded={chatOpen}
         onClick={()=>chatOpen?setChatOpen(false):openChat()}>
         <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 4h16v12H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h6"/></svg>{net.unread>0&&!chatOpen&&<sup aria-label={net.unread+" unread messages"}>{net.unread>99?"99+":net.unread}</sup>}
@@ -156,8 +158,10 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
       <span title="Apex trophies earned">🏆 {trophies}</span>
     </div>
     {net.connected&&latestUnread&&<RoomNotification message={latestUnread} unread={net.unread} open={openChat}/>}
-    <RoomAudio net={net}/>
-    {chatOpen&&net.connected&&<RoomChat net={net} close={()=>setChatOpen(false)}/>}
+    <RoomAudio net={net} volume={voiceVolume}/>
+    {net.connected&&!videoOpen&&!chatOpen&&(net.cameraEnabled||net.friendCamera)&&<button className="call-return" onClick={openVideo}>▣ {net.friendCamera&&!net.cameraEnabled?"Friend video · Join":"Return to video call"}</button>}
+    {net.connected&&videoOpen&&<RoomVideo net={net} minimize={()=>setVideoOpen(false)} end={()=>{net.disableCamera();net.disableVoice();setVideoOpen(false)}}/>}
+    {chatOpen&&net.connected&&<RoomChat net={net} close={()=>setChatOpen(false)} openVideo={openVideo}/>}
     {invite&&!r&&!net.connected&&!open&&<div className="race-card">
       <b>APEX RIVAL</b><p>“Fancy a race? First across the Sand Dunes finish line wins the Apex Trophy.”</p>
       <div><button onClick={()=>{dismiss();start()}}>Accept 1.2 km sprint</button><button onClick={dismiss}>Later</button></div>

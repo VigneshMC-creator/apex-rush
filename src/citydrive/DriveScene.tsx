@@ -1,3 +1,4 @@
+import {Tunnels} from "./Tunnels";
 import {Sandstorm} from "./Sandstorm";
 import {skyDirection} from "./SkyDirection";
 import {WorldGateways} from "./WorldGateways";
@@ -25,7 +26,7 @@ import {
   cityBounds,
   MAX_SPEED_KMH,
   chassisContact,
-  groundHeight,
+  groundHeight,tunnelAt,tunnelBlend,tunnelSection,tunnelCeiling,
   vehicleSpecs,
   Drive,
   type Car,
@@ -122,6 +123,8 @@ function DriveSceneImpl({
     cabin = useRef<T.Group>(null),
     rig = useRef<T.Group>(null),
     sun = useRef<T.DirectionalLight>(null),
+    ambient = useRef<T.HemisphereLight>(null),
+    tunnelLight = useRef<T.PointLight>(null),
     beam = useRef<T.SpotLight>(null),
     beam2 = useRef<T.SpotLight>(null),
     blink = useRef(-1),
@@ -244,10 +247,11 @@ function DriveSceneImpl({
     const gust=Date.now()/1000;
     s.storm=T.MathUtils.damp(s.storm,storm?1:0,2,Math.min(dt,.05));
     const exposed=(c.map==="alpine"||c.map==="snow")?T.MathUtils.clamp(groundHeight(c.map,s.x,s.z)/450,.12,1):c.map==="valley"&&Math.abs(s.z)<145?.35:0;
-    const crosswind=s.storm+(c.weather==="rain"||c.weather==="rain-4k"?.16:0)+exposed*.18;
+    const shelter=tunnelBlend(map,s.x,s.z);
+    const crosswind=(s.storm+(c.weather==="rain"||c.weather==="rain-4k"?.16:0)+exposed*.18)*(1-shelter);
     s.windX=crosswind*(.65+.42*Math.sin(gust*.72)+.24*Math.sin(gust*2.1+s.z*.006));
     s.windZ=crosswind*.21*Math.sin(gust*.38);
-    s.wetness = T.MathUtils.damp(s.wetness, c.weather === "rain"||c.weather === "rain-4k" ? 1 : 0, 1.5, Math.min(dt, 0.05));
+    s.wetness = T.MathUtils.damp(s.wetness, (c.weather === "rain"||c.weather === "rain-4k" ? 1 : 0)*(1-shelter), 1.5, Math.min(dt, 0.05));
     const gas =
         Number(k.has("KeyW") || k.has("ArrowUp")) -
         Number(k.has("KeyS") || k.has("ArrowDown")),
@@ -414,6 +418,13 @@ function DriveSceneImpl({
           camera.position.y,
           groundHeight(map, camera.position.x, camera.position.z) + 0.62,
         );
+        const tunnel=tunnelAt(map,s.x,s.z);
+        if(tunnel&&camera.position.z>=tunnel.start&&camera.position.z<=tunnel.end){
+          const section=tunnelSection(tunnel,camera.position.z);
+          camera.position.x=T.MathUtils.clamp(camera.position.x,section.x-section.width+.9,section.x+section.width-.9);
+          const lateral=(camera.position.x-section.x)/section.width;
+          camera.position.y=Math.min(camera.position.y,section.y+3.5+(tunnelCeiling-3.5)*Math.sqrt(1-lateral*lateral)-.65);
+        }
         const lead=c.mode==="drone"?4+pace*3:c.mode==="chase"?pace*1.5:0;
         camera.lookAt(
           g.position.x-lead*Math.sin(yaw),
@@ -449,7 +460,16 @@ function DriveSceneImpl({
       }
     }
     if(c.youtube && g)projectVideo(camera,g,car==="amg",c.mode==="cockpit"||c.mode==="wide");
+    const tunnelMix=tunnelBlend(map,s.x,s.z);
+    const sunLevel=time==="night"?.16:weather!=="clear"?.72:time==="evening"?((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?3.25:1.85):4.15;
+    const ambientLevel=time==="night"?.32:time==="evening"?((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?1.5:.88):weather==="clear"?1.45:1.1;
+    if(ambient.current)ambient.current.intensity=T.MathUtils.damp(ambient.current.intensity,ambientLevel*(1-.78*tunnelMix),5,dt);
+    if(tunnelLight.current){
+      tunnelLight.current.position.set(s.x,groundHeight(map,s.x,s.z)+6,s.z-3);
+      tunnelLight.current.intensity=T.MathUtils.damp(tunnelLight.current.intensity,38*tunnelMix,5,dt);
+    }
     if (sun.current) {
+      sun.current.intensity=T.MathUtils.damp(sun.current.intensity,sunLevel*(1-.94*tunnelMix),5,dt);
       const [dx,dy,dz]=skyDirection(time);
       sun.current.position.set(s.x+dx*90,groundHeight(map,s.x,s.z)+dy*90,s.z+dz*90);
       sun.current.target.position.set(s.x, groundHeight(map, s.x, s.z), s.z);
@@ -462,7 +482,7 @@ function DriveSceneImpl({
     timer.current += dt;
     if (timer.current >= 0.1) {
       timer.current = 0;
-      engineAudio(c.engine, s.speed / 3.6, gas, c.car, s.gear, !outside(c.mode),s.rpm);
+      engineAudio(c.engine, s.speed / 3.6, gas, c.car, s.gear, !outside(c.mode),s.rpm,tunnelMix);
       const currentSpeed = String(Math.round(s.speed));
       hud.current?.setAttribute("aria-valuenow", currentSpeed);
       if (hudSpeed.current) hudSpeed.current.textContent = currentSpeed;
@@ -491,7 +511,7 @@ function DriveSceneImpl({
           map==="dunes"&&weather==="sandstorm"?67:map==="snow"?(weather==="clear"?425:230):map==="alpine"?(weather==="clear"?275:165):weather === "clear" ? (map==="dunes"?575:map==="valley"?675:315) : 235,
         ]}
       />
-      <hemisphereLight
+      <hemisphereLight ref={ambient}
         args={[
           time === "evening" ? "#c7d6ff" : "#e6f2ff",
           time === "evening" ? "#886177" : "#898278",
@@ -504,6 +524,7 @@ function DriveSceneImpl({
         intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?3.25:1.85) : 4.15}
         color={time === "night"?"#b7d3ee":time === "evening" ? "#ffb475" : "#fff0d6"}
       />
+      <pointLight ref={tunnelLight} intensity={0} distance={23} decay={2} color="#ffebc5"/>
       <Environment resolution={64}>
         <Lightformer
           intensity={time === "night" ? 0.3 : time === "day" ? 2.3 : 2}
@@ -527,6 +548,7 @@ function DriveSceneImpl({
       </Environment>
       <RaceWorld controls={controls}/>
       <WorldGateways map={map}/>
+      <Tunnels map={map}/>
       <RoadDetails key={map} map={map} sim={sim} controls={controls}/>
       {map==="alpine"||map==="dunes"||map==="snow"?<>
         <Alpine key={map} sim={sim} controls={controls}/>
