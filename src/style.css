@@ -1059,5 +1059,5 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
 .race-card .gif-link input{font-size:11px;padding:7px}
 .race-card .gif-link button{white-space:nowrap;font-size:11px;padding-inline:6px}
 .gif-error{color:#ff8f9c}
-@media(max-width:550px){.game .race-hud:has(.chat-toggle){top:calc(127px + env(safe-area-inset-top))}.race-actions .chat-toggle svg{width:25px;height:25px}.room-chat{max-height:calc(100dvh - 195px);overflow:auto}}
+@media(max-width:550px){.game .race-hud:has(.chat-toggle){top:calc(max(126px, 15dvh + 43px) + env(safe-area-inset-top))}.race-actions .chat-toggle svg{width:25px;height:25px}.room-chat{max-height:calc(100dvh - max(126px, 15dvh + 43px) - 67px - env(safe-area-inset-top));overflow:auto}}
 @media(max-height:500px){.room-chat .chat-log{max-height:95px;min-height:52px}.room-chat .emoji-grid,.room-chat .gif-grid{max-height:100px}}
