@@ -456,7 +456,8 @@ function DriveSceneImpl({
         const lead=c.mode==="drone"?4+pace*3:c.mode==="chase"?pace*1.5:0;
         camera.lookAt(
           g.position.x-lead*Math.sin(yaw),
-          g.position.y + spec.height * (c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") ? .58 : .45) : 0.06),
+          g.position.y + spec.height * (c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") ? .58 : .45) : 0.06)
+            - (!c.mobileView && c.mode === "chase" ? .54 + pace * .18 : 0),
           g.position.z-lead*Math.cos(yaw),
         );
         if(c.mode==="chase")camera.rotateZ(chaseLag.current*.14);
