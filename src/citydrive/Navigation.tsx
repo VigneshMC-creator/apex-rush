@@ -99,6 +99,7 @@ function WorldNavigation({c,close,local,refresh}:{c:Controls;close:()=>void;loca
   const selected=c.worldTarget??"";
   const path=selected?regionRoute(c.map,selected):[];
   const choose=(map:RoadMap|"")=>{
+    if(c.friends?.sceneLocked)return;
     c.worldTarget=map&&map!==c.map?map:undefined;
     c.destination=c.worldTarget?nextGatewayDestination(c.map,c.worldTarget):undefined;
     refresh();
@@ -120,7 +121,7 @@ function WorldNavigation({c,close,local,refresh}:{c:Controls;close:()=>void;loca
         </g>
       })}
     </svg>
-    <select aria-label="World destination" value={selected} onChange={e=>choose(e.target.value as RoadMap|"")}>
+    <select aria-label="World destination" disabled={c.friends?.sceneLocked} value={selected} onChange={e=>choose(e.target.value as RoadMap|"")}>
       <option value="">Choose a region</option>
       {(Object.keys(atlas) as RoadMap[]).filter(m=>m!==c.map).map(m=><option value={m} key={m}>{mapTitle[m]}</option>)}
     </select>

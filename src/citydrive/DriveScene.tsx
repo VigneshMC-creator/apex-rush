@@ -52,7 +52,7 @@ export type Controls = {
   openApple?: () => void;
   openAudio?: () => void;
   appleAction?: (command: "previous" | "next" | "toggle") => void;
-  travel?: (map: RoadMap, through?:boolean) => void;
+  travel?: (map: RoadMap, through?:boolean, authoritative?:boolean) => void;
   crossing?:GatewayEntry;
   worldTarget?:RoadMap;
   door?: boolean;
@@ -298,7 +298,7 @@ function DriveSceneImpl({
     }
     c.here = s;
     const gateway=gatewayAt(c.map,s.x,s.z);
-    if(gateway&&!s.crashed){
+    if(gateway&&!s.crashed&&!c.friends?.sceneLocked){
       c.crossing=gatewayEntry(gateway,s.speed);
       c.travel?.(c.crossing.map,true);
       return;

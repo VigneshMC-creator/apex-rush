@@ -230,6 +230,7 @@ export class Friends {
     this.onChange?.();
   }
   get connected(){return this.connection?.open===true}
+  get sceneLocked(){return this.connected&&!this.host}
   async open(host:boolean,code=""){
     this.close();
     this.host=host;
@@ -324,7 +325,9 @@ export class Friends {
         const mapChanged=first||this.remote?.map!==data.position.map;
         const changed=mapChanged||this.remote?.time!==data.position.time||this.remote?.weather!==data.position.weather;
         this.remote={...data.position,nickname:normalizeNickname(data.position.nickname)};this.received=performance.now();
-        if(!this.host&&changed&&!this.raceId)this.onFollow?.(data.position,mapChanged);
+        const local=this.latestPosition;
+        const mismatch=local&&(local.map!==data.position.map||local.time!==data.position.time||local.weather!==data.position.weather);
+        if(!this.host&&(changed||mismatch))this.onFollow?.(data.position,mapChanged&&!this.raceId);
       }
       if(data.type==="traffic"&&!this.host&&data.map&&maps.includes(data.map)&&Array.isArray(data.phases)&&data.phases.length===trafficCount(data.map)*2&&
         data.phases.every((v,i)=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=(i%2?1:1e8))){

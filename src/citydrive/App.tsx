@@ -102,6 +102,7 @@ export function App() {
   }
   const [temp, setTemp] = useState(initial.temp);
   const [friends]=useState(()=>new Friends());
+  const [sceneLocked,setSceneLocked]=useState(false);
   const controls = useRef<Controls>({
       ...initial,
       friends,
@@ -239,7 +240,8 @@ export function App() {
       }
     };
     c.appleAction = (action) => void apple.action(action, music.current);
-    c.travel = (v,through=false) => {
+    c.travel = (v,through=false,authoritative=false) => {
+      if(c.friends?.sceneLocked&&!authoritative)return;
       if(c.race?.placed&&!c.race.result&&v!=="dunes"){
         c.friends?.cancel();c.race.result="cancelled";
       }
@@ -400,29 +402,32 @@ export function App() {
     const c=controls.current;
     c.race=race;
     c.keys.clear();
-    c.travel?.("dunes");
+    c.travel?.("dunes",false,true);
     if(!c.engine){unlockAudio();ignition(true,c.car==="amg");c.engine=true;setRunning(true)}
     c.startUntil=0;
     cameraView("chase");
     displayApple(false);
   }
   useEffect(()=>{
+    friends.onChange=()=>setSceneLocked(friends.sceneLocked);
     friends.onStart=startRace;
     friends.onResult=win=>{if(controls.current.race)controls.current.race.result=win?"win":"loss"};
     friends.onCancel=()=>{if(controls.current.race&&!controls.current.race.result)controls.current.race.result="cancelled"};
     friends.onFollow=(p:Position,relocate=false)=>{
       const c=controls.current;
-      if(c.race&&!c.race.result)return;
+      if(!friends.sceneLocked)return;
+      if(c.race&&!c.race.result&&c.map!==p.map)return;
       if(c.map!==p.map||!c.here||(relocate&&(Math.hypot(c.here.x-p.x,c.here.z-p.z)>120||Math.hypot(c.here.x-p.x,c.here.z-p.z)<4))){
-        c.spawn=p;c.travel?.(p.map);
+        c.spawn=p;c.travel?.(p.map,false,true);
       }
-      c.time=p.time;setTime(p.time);c.weather=p.weather;setWeather(p.weather);
+      if(c.time!==p.time){c.time=p.time;setTime(p.time)}
+      if(c.weather!==p.weather){c.weather=p.weather;setWeather(p.weather)}
     };
-    return ()=>{friends.onStart=undefined;friends.onResult=undefined;friends.onCancel=undefined;friends.onFollow=undefined;friends.close()};
+    return ()=>{friends.onChange=undefined;friends.onStart=undefined;friends.onResult=undefined;friends.onCancel=undefined;friends.onFollow=undefined;friends.close()};
   },[friends]);
   return (
     <main className={outside(mode) ? "game exterior" : "game"}>
-      {outside(mode) && <select aria-label="Travel to" title="Travel to another map" value={map}
+      {outside(mode) && <select aria-label="Travel to" disabled={sceneLocked} title={sceneLocked?"Map controlled by host":"Travel to another map"} value={map}
         style={{position:"absolute",zIndex:5,left:"3%",top:"15%",background:"#101822bc",border:"1px solid #ffffff40",borderRadius:16,color:"white",padding:"6px 10px",fontSize:12}}
         onChange={e=>controls.current.travel?.(e.target.value as Controls["map"])}>
         <option value="city">V City</option><option value="dunes">Sand Dunes</option><option value="valley">Ember Valley</option>
@@ -551,6 +556,7 @@ export function App() {
       <audio ref={soundtrack} src="./apex-nightdrive.wav" loop preload="none" hidden aria-label="Background soundtrack"/>
       <aside hidden={!menu} aria-label="Drive settings">
         <strong>Drive settings</strong>
+        {sceneLocked&&<small role="status">Map, time and weather controlled by the host.</small>}
         <details className="sound-settings" open>
           <summary>Sound settings</summary>
           <label className="sound-switch"><input type="checkbox" checked={sound.background}
@@ -589,7 +595,7 @@ export function App() {
             <div><span>Back</span><button onClick={()=>adjustSeat(0)}>Reset seat</button><span>Forward</span></div>
           </div>
           <select
-            aria-label="Map"
+            aria-label="Map" disabled={sceneLocked}
             value={map}
             onChange={(e) => {
               const v = e.target.value as Controls["map"];
@@ -604,9 +610,10 @@ export function App() {
             <option value="country">Country road</option>
           </select>
           <select
-            aria-label="Time"
+            aria-label="Time" disabled={sceneLocked}
             value={time}
             onChange={(e) => {
+              if(friends.sceneLocked)return;
               const v = e.target.value as Controls["time"];
               setTime(v);
               controls.current.time = v;
@@ -666,9 +673,10 @@ export function App() {
           <button onClick={() => controls.current.reset++}>Reset (R)</button>
           <button onClick={()=>{controls.current.refuel=true;setCameraStatus("")}}>Refuel</button>
           <select
-            aria-label="Weather"
+            aria-label="Weather" disabled={sceneLocked}
             value={weather}
             onChange={(event) => {
+              if(friends.sceneLocked)return;
               const next = event.target.value as Settings["weather"];
               controls.current.weather = next;
               setWeather(next);
@@ -711,8 +719,7 @@ export function App() {
             c={controls.current}
             startLookout={() => {
               controls.current.destination = tollywoodLookout;
-              controls.current.time = "evening";
-              setTime("evening");
+              if(!friends.sceneLocked){controls.current.time="evening";setTime("evening")}
               cameraView("cockpit");
               setMenu(false);
             }}
