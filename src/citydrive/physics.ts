@@ -272,6 +272,7 @@ export type Input = {
   powered?: boolean;
   gas: number;
   turn: number;
+  steeringSensitivity?:number;
   drift: boolean;
   boost: boolean;
 };
@@ -1139,7 +1140,8 @@ export class Drive {
     }
     const speed = Math.abs(f);
     const lockTangent = Math.tan(spec.steer);
-    const reserve = 1.24 + this.handbrake * .9;
+    const sensitivity=Math.max(.2,Math.min(1,k.steeringSensitivity??.5));
+    const reserve = 1.24 + (sensitivity-.5)*.85 + this.handbrake * .9;
     const demand = speed * speed * lockTangent / (spec.wheelbase * spec.traction * reserve);
     const lock = Math.atan(lockTangent / Math.hypot(1, demand));
     const correction = k.drift ? Math.max(-.22, Math.min(.22, l * .035)) : 0;
@@ -1148,10 +1150,10 @@ export class Drive {
     const pace = Math.min(1, speed / 24);
     const reversing = target * this.steer < 0;
     const centering = Math.abs(target) < Math.abs(this.steer);
-    const response = reversing ? 15 + pace * 3 : centering ? 11 + pace * 5 : 10 - pace * 2;
+    const response = (reversing ? 15 + pace * 3 : centering ? 11 + pace * 5 : 10 - pace * 2)*(0.65+sensitivity*.7);
     // Limit the first few ticks of a key press for small lane corrections.
     const step = (target - this.steer) * (1 - Math.exp(-response * dt));
-    const maxStep = lock * (reversing ? 10 : 5.6 - pace * 1.9) * dt;
+    const maxStep = lock * (reversing ? 10 : 5.6 - pace * 1.9) * (0.65+sensitivity*.7)*dt;
     this.steer += centering && !reversing ? step : Math.max(-maxStep, Math.min(maxStep, step));
     const braking = k.gas * f < -0.5;
     this.handbrake +=

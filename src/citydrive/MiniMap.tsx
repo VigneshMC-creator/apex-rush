@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Controls } from "./DriveScene";
 import type { Drive } from "./physics";
-import { trafficCount,snowX,duneX,passX,valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
+import { desertStationPoint,trafficCount,snowX,duneX,passX,valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
 import { routeForMap } from "./Navigation";
 
 export function MiniMap({ controls }: {controls:{current:Controls}}) {
@@ -45,8 +45,28 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
       }
       ctx.fillStyle="#ff8d68";
       for (const car of ((here as Drive).closedCourse?[]:(here as Drive).traffic.slice(0,trafficCount(map)))) ctx.fillRect(car.x-1.6,car.z-1.6,3.2,3.2);
-      const friend=controls.current.friends?.remote;if(friend?.map===map&&controls.current.friends?.connected){ctx.fillStyle="#54ceff";ctx.beginPath();ctx.arc(friend.x,friend.z,3.5,0,Math.PI*2);ctx.fill()}
+
       ctx.restore();
+      const marker=(point:{x:number;z:number},color:string,label:string,heading?:number)=>{
+        const dx=point.x-x,dz=point.z-z;
+        let px=160+1.95*(dx*Math.cos(yaw)-dz*Math.sin(yaw)),py=185+1.95*(dx*Math.sin(yaw)+dz*Math.cos(yaw));
+        const radius=Math.hypot(px-160,py-160),far=radius>122;
+        if(far){px=160+(px-160)*122/radius;py=160+(py-160)*122/radius}
+        ctx.save();ctx.translate(px,py);ctx.fillStyle=color;ctx.strokeStyle="#081519";ctx.lineWidth=3;
+        if(heading!==undefined){
+          ctx.rotate(yaw-heading);ctx.beginPath();ctx.moveTo(0,-14);ctx.lineTo(10,11);ctx.lineTo(0,6);ctx.lineTo(-10,11);ctx.closePath();ctx.stroke();ctx.fill();
+        }else{
+          ctx.beginPath();ctx.roundRect(-13,-13,26,26,5);ctx.stroke();ctx.fill();
+          ctx.fillStyle="#10242b";ctx.font="bold 19px sans-serif";ctx.textAlign="center";ctx.fillText("F",0,7);
+        }
+        ctx.restore();
+        ctx.font="bold 15px sans-serif";ctx.textAlign="center";ctx.fillStyle="#fff";ctx.strokeStyle="#0d1721";ctx.lineWidth=3;
+        const distance=Math.hypot(dx,dz),text=far?(distance>=1000?(distance/1000).toFixed(1)+"km":Math.round(distance)+"m"):label;
+        ctx.strokeText(text,px,py+25);ctx.fillText(text,px,py+25);
+      };
+      if(map==="dunes")marker(desertStationPoint(17,-6016),"#69f2a2","Fuel");
+      const net=controls.current.friends,friend=net?.sampleRemote();
+      if(net?.connected&&friend?.map===map)marker(friend,"#54ceff",friend.nickname??"Friend",friend.yaw);
       ctx.fillStyle="white";ctx.strokeStyle="#18222b";ctx.lineWidth=3;
       ctx.beginPath();ctx.moveTo(160,158);ctx.lineTo(176,205);ctx.lineTo(160,196);ctx.lineTo(144,205);ctx.closePath();ctx.stroke();ctx.fill();
       const nx=160+136*Math.sin(yaw),ny=160-136*Math.cos(yaw);

@@ -309,6 +309,7 @@ function ScenicNavigation({c,here,close,set,world}:{c:Controls;here:Point;close:
   const minX=Math.min(...xs),maxX=Math.max(...xs);
   const xCenter=(minX+maxX)/2;
   const scaleX=nearby?Math.min(.7,120/Math.max(1,maxX-minX)):100/Math.max(1,maxX-minX);
+  const friend=c.friends?.connected?c.friends.sampleRemote():undefined;
   const projectX=(x:number)=>158+(x-xCenter)*scaleX;
   const projectY=(z:number)=>20+(z-from)*320/Math.max(1,to-from);
   const svgPoints=(points:Point[])=>points.map(p=>projectX(p.x)+","+projectY(p.z)).join(" ");
@@ -342,6 +343,7 @@ function ScenicNavigation({c,here,close,set,world}:{c:Controls;here:Point;close:
         <circle cx={projectX(p.x)} cy={projectY(p.z)} r="5" fill="#ffbf64"/>
         <text x={i%2?305:11} y={projectY(p.z)+4} textAnchor={i%2?"end":"start"}>{p.name?.includes(" · ")?p.name.split(" · ")[1]:p.name}</text>
       </g>)}
+      {friend?.map===c.map&&visible(friend)&&<g><circle cx={projectX(friend.x)} cy={projectY(friend.z)} r="7" stroke="#fff" strokeWidth="2" fill="#258fff"/><text x={projectX(friend.x)} y={projectY(friend.z)-10} textAnchor="middle">{friend.nickname??"Friend"}</text></g>}
       {visible(here)&&<circle cx={projectX(here.x)} cy={projectY(here.z)} r="6" stroke="#fff" strokeWidth="2" fill="#19cffe"/>}
       {selected&&visible(selected)&&<circle cx={projectX(selected.x)} cy={projectY(selected.z)} r="8" fill="none" stroke="#ff725d" strokeWidth="3"/>}
     </svg>
@@ -373,6 +375,7 @@ export function Navigation({
     valley = c.map==="valley",
     list = [...(valley ? valleyStops : city ? places : returns),...tunnelStops(c.map)],
     here = c.here || places[0];
+  const friend=c.friends?.connected?c.friends.sampleRemote():undefined;
   const set = (p?: Point) => {
     c.worldTarget=undefined;
     c.destination = p;
@@ -449,6 +452,7 @@ export function Navigation({
             </text>
           </g>
         ))}
+        {friend?.map===c.map&&<g><circle cx={friend.x} cy={friend.z} r="12" stroke="#fff" strokeWidth="3" fill="#258fff"/><text x={friend.x} y={friend.z-17} textAnchor="middle">{friend.nickname??"Friend"}</text></g>}
         <circle
           cx={here.x}
           cy={here.z}

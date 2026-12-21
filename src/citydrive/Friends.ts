@@ -1,3 +1,4 @@
+import {RemoteMotion} from "./RemoteMotion";
 import {sanitizeChat,sanitizeGif,gifLabel,type RoomMessage} from "./RoomMessages";
 import {normalizeNickname,savedNickname} from "./Nickname";
 import {signalPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
@@ -17,6 +18,7 @@ const legalPosition=(v:unknown):v is Position=>{
     (p.distance===undefined||(Number.isFinite(p.distance)&&Math.abs(p.distance)<1e7))&&
     (p.rpm===undefined||(Number.isFinite(p.rpm)&&p.rpm>=0&&p.rpm<10000))&&
     (p.gear===undefined||(Number.isInteger(p.gear)&&p.gear>=-1&&p.gear<=8))&&
+    [p.vx,p.vz].every(v=>v===undefined||(Number.isFinite(v)&&Math.abs(v)<85))&&
     (p.scratches===undefined||(Array.isArray(p.scratches)&&p.scratches.length===4&&p.scratches.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))&&
     (p.fuel===undefined||(Number.isFinite(p.fuel)&&p.fuel>=0&&p.fuel<=1))&&
     (p.neonColor===undefined||Object.hasOwn(neonColors,p.neonColor))&&
@@ -217,6 +219,8 @@ export class Friends {
   trafficReceived=0;
   private lastTraffic=0;
   received=0;
+  private motion=new RemoteMotion();
+  sampleRemote(now=performance.now()){return this.motion.sample(now)??this.remote}
   onStart?:(race:Race)=>void;
   onResult?:(win:boolean)=>void;
   onCancel?:()=>void;
@@ -324,7 +328,7 @@ export class Friends {
         const first=!this.remote;
         const mapChanged=first||this.remote?.map!==data.position.map;
         const changed=mapChanged||this.remote?.time!==data.position.time||this.remote?.weather!==data.position.weather;
-        this.remote={...data.position,nickname:normalizeNickname(data.position.nickname)};this.received=performance.now();
+        this.remote={...data.position,nickname:normalizeNickname(data.position.nickname)};this.received=performance.now();this.motion.push(this.remote,this.received);
         const local=this.latestPosition;
         const mismatch=local&&(local.map!==data.position.map||local.time!==data.position.time||local.weather!==data.position.weather);
         if(!this.host&&(changed||mismatch))this.onFollow?.(data.position,mapChanged&&!this.raceId);
@@ -366,7 +370,7 @@ export class Friends {
     const now=performance.now();
     this.latestPosition=position;this.latestPositionAt=now;
     const signal=[position.left,position.right,position.signalOn].join(",");
-    if(now-this.lastSend>=66||signal!==this.lastSignal)this.publishPose(position);
+    if(now-this.lastSend>=42||signal!==this.lastSignal)this.publishPose(position);
     if(this.host&&drive&&!drive.closedCourse&&now-this.lastTraffic>=125){
       this.lastTraffic=now;
       const phases=drive.traffic.slice(0,trafficCount(drive.map)).flatMap(t=>[t.time,t.rate]);
@@ -406,6 +410,6 @@ export class Friends {
     this.disableVoice(false);this.friendVoice=false;this.friendMuted=false;this.messages=[];this.unread=0;
     this.cancel();this.generation++;clearTimeout(this.timeout);clearInterval(this.poseHeartbeat);this.latestPosition=undefined;
     const peer=this.peer;this.peer=undefined;this.connection=undefined;
-    peer?.destroy();this.remote=undefined;this.traffic=undefined;this.code="";this.update("Offline");
+    peer?.destroy();this.remote=undefined;this.motion.clear();this.traffic=undefined;this.code="";this.update("Offline");
   }
 }

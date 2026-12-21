@@ -851,3 +851,24 @@ test("scenic terrain anchors match the rendered terrain grid samples",()=>{
     assert.ok(Math.abs(scenicGroundSurface(map,center+d*width,z)-scenicBankHeight(map,z,d))<.000001);
   }
 });
+
+import {RemoteMotion} from "../src/citydrive/RemoteMotion.ts";
+import {gyroInput,tiltTurn} from "../src/citydrive/Steering.ts";
+test("remote motion interpolates positions and shortest-angle yaw, then limits packet loss prediction",()=>{
+  const motion=new RemoteMotion(),base={map:"dunes",car:"amg",time:"day",weather:"clear",speed:36,x:0,z:0,yaw:3.1};
+  motion.push({...base,vx:10,vz:0,distance:0},1000);
+  motion.push({...base,x:1,yaw:-3.1,vx:10,vz:0,distance:1},1100);
+  const halfway=motion.sample(1140);
+  assert.ok(Math.abs(halfway.x-.5)<.001);
+  assert.ok(Math.abs(Math.abs(halfway.yaw)-Math.PI)<.05);
+  assert.equal(motion.sample(2000).x,2);
+  motion.push({...base,map:"city",x:80},2050);
+  assert.equal(motion.sample(2050).x,80);
+});
+test("gyro tilt has a center dead zone, device rotation and capped steering",()=>{
+  assert.equal(gyroInput(0,20,0),20);
+  assert.ok(Math.abs(gyroInput(20,0,90)+20)<.001);
+  assert.equal(Math.abs(tiltTurn(1,0)),0);
+  assert.equal(tiltTurn(30,0),-1);
+  assert.equal(tiltTurn(-30,0),1);
+});

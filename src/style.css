@@ -1091,3 +1091,7 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
 .fuel-hud b{color:#b8f7bb}
 .fuel-hud button{cursor:pointer;color:#ecfff4;background:#216e58;border:1px solid #8df2bd;border-radius:8px;padding:8px 15px;font-weight:700}
 @media(max-width:550px){.fuel-hud{top:auto;bottom:calc(275px + env(safe-area-inset-bottom));font-size:11px;max-width:220px}}
+
+@media(pointer:coarse) and (orientation:portrait){.game .mini-map{width:clamp(91px,25vw,114px)}.game .speedometer{width:98px;height:98px}}
+.steering-settings{grid-column:1/-1}
+.steering-settings button{font-size:12px}

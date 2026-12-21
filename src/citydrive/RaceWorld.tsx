@@ -40,7 +40,7 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
   const contact=useMemo(()=>({height:0,pitch:0,roll:0}),[]);
   useFrame((_,dt)=>{
     const c=controls.current,race=c.race,net=c.friends;
-    const remote=net?.remote;
+    const remote=net?.sampleRemote();
     if(friend&&remote&&(remote.nickname??defaultNickname)!==activeName.current){activeName.current=remote.nickname??defaultNickname;setRemoteName(activeName.current)}
     if(friend&&remote&&remote.car!==activeCar.current){activeCar.current=remote.car;setRemoteCar(remote.car)}
     const valid=friend?net?.connected&&remote?.map===c.map:
@@ -54,11 +54,11 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
     const yaw=friend?remote!.yaw:Math.atan2(duneX(z+1)-duneX(z-1),2);
     chassisContact(c.map,x,z,yaw,friend?remote!.car:"porsche",contact);
     target.set(x,contact.height,z);
-    const near=friend&&c.here&&Math.hypot(x-c.here.x,z-c.here.z)<8;
-    if(previous.current!==c.map||car.position.distanceTo(target)>35||(near&&car.position.distanceTo(target)>.65)){
+
+    if(previous.current!==c.map||car.position.distanceTo(target)>35){
       car.position.copy(target);car.rotation.y=yaw;
     }else{
-      car.position.lerp(target,1-Math.exp(-dt*(friend?15:40)));
+      car.position.lerp(target,1-Math.exp(-dt*(friend?24:40)));
       car.rotation.y+=Math.atan2(Math.sin(yaw-car.rotation.y),Math.cos(yaw-car.rotation.y))*(1-Math.exp(-dt*15));
     }
     car.rotation.set(contact.pitch,car.rotation.y,contact.roll,"YXZ");

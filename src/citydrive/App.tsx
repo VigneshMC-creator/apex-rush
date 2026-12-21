@@ -1,3 +1,4 @@
+import {steeringPreference,gyroInput,tiltTurn} from "./Steering";
 import {prepareStartupAssets,startupSnapshot,markSceneReady} from "./AssetProgress";
 import {FullscreenButton} from "./FullscreenButton";
 import {touchControls,DrivingIcon} from "./DrivingIcons";
@@ -103,6 +104,9 @@ export function App() {
   const [temp, setTemp] = useState(initial.temp);
   const [friends]=useState(()=>new Friends());
   const [sceneLocked,setSceneLocked]=useState(false);
+  const [steering,setSteering]=useState(steeringPreference);
+  const [gyro,setGyro]=useState(false),[gyroStatus,setGyroStatus]=useState("");
+  const gyroState=useRef<{neutral?:number;last?:number;angle?:number}>({});
   const controls = useRef<Controls>({
       ...initial,
       friends,
@@ -112,6 +116,8 @@ export function App() {
       music: false,
       mode: initial.car === "porsche" && !["alpine","valley","dunes","snow"].includes(initial.map) ? "cockpit" : "chase",
       keys: new Set(),
+      steeringSensitivity:steering/100,
+      mobileView:matchMedia("(pointer:coarse),(max-width:700px)").matches,
       reset: 0,
       left: false,
       right: false,
@@ -126,6 +132,40 @@ export function App() {
     hudSpeed = useRef<HTMLElement>(null),
     hudState = useRef<HTMLSpanElement>(null),
     speedMotion = useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const media=matchMedia("(pointer:coarse),(max-width:700px)");
+    const update=()=>{controls.current.mobileView=media.matches};
+    media.addEventListener("change",update);return ()=>media.removeEventListener("change",update);
+  },[]);
+  useEffect(()=>{
+    controls.current.steeringSensitivity=steering/100;
+    try{localStorage.setItem("apex.steering",String(steering))}catch{}
+  },[steering]);
+  useEffect(()=>{
+    controls.current.gyroEnabled=gyro;
+    controls.current.gyroTurn=0;
+    if(!gyro)return;
+    const handle=(e:DeviceOrientationEvent)=>{
+      if(e.beta===null||e.gamma===null)return;
+      const angle=screen.orientation?.angle??(window as Window&{orientation?:number}).orientation??0;
+      const value=gyroInput(e.beta,e.gamma,angle),state=gyroState.current;
+      if(state.neutral===undefined||state.angle!==angle){state.neutral=value;state.angle=angle;setGyroStatus("Tilt to steer · calibrated")}
+      state.last=value;
+      const target=tiltTurn(value,state.neutral);
+      controls.current.gyroTurn=(controls.current.gyroTurn??0)*.65+target*.35;
+    };
+    window.addEventListener("deviceorientation",handle);
+    return ()=>{window.removeEventListener("deviceorientation",handle);controls.current.gyroTurn=0};
+  },[gyro]);
+  async function toggleGyro(){
+    if(gyro){setGyro(false);setGyroStatus("");return}
+    try{
+      if(typeof DeviceOrientationEvent==="undefined")throw new Error();
+      const orientation=DeviceOrientationEvent as typeof DeviceOrientationEvent&{requestPermission?:()=>Promise<string>};
+      if(orientation.requestPermission&&await orientation.requestPermission()!=="granted")throw new Error();
+      gyroState.current={};setGyro(true);setGyroStatus("Hold your phone level to calibrate");
+    }catch{setGyroStatus("Motion sensor unavailable or permission denied")}
+  }
   const [car, setCar] = useState<Controls["car"]>(initial.car);
   const [mode, setMode] = useState<View>(controls.current.mode),
     [quality, setQuality] = useState(initial.quality),
@@ -593,6 +633,14 @@ export function App() {
               value={seat} onChange={e=>adjustSeat(e.currentTarget.valueAsNumber)}
               onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.blur();setMenu(false)}}} />
             <div><span>Back</span><button onClick={()=>adjustSeat(0)}>Reset seat</button><span>Forward</span></div>
+          </div>
+          <div className="seat-adjust steering-settings">
+            <label htmlFor="steering-sensitivity">Steering sensitivity <output>{steering}%</output></label>
+            <input id="steering-sensitivity" aria-label="Steering sensitivity" type="range" min="20" max="100" step="5" value={steering}
+              onChange={e=>setSteering(e.currentTarget.valueAsNumber)}/>
+            <button aria-pressed={gyro} onClick={()=>void toggleGyro()}>Gyro steering {gyro?"on":"off"}</button>
+            {gyro&&<button onClick={()=>{gyroState.current.neutral=gyroState.current.last;controls.current.gyroTurn=0;setGyroStatus("Calibrated")}}>Recalibrate tilt</button>}
+            {gyroStatus&&<small role="status">{gyroStatus}</small>}
           </div>
           <select
             aria-label="Map" disabled={sceneLocked}

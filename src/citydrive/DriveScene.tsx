@@ -70,6 +70,10 @@ export type Controls = {
   paint: Record<Car,string>;
   here?: { x: number; z: number };
   keys: Set<string>;
+  steeringSensitivity?:number;
+  gyroTurn?:number;
+  gyroEnabled?:boolean;
+  mobileView?:boolean;
   reset: number;
   youtube?:boolean;
   onEmpty?:()=>void;
@@ -244,7 +248,7 @@ function DriveSceneImpl({
     s.map = c.map;
     const race=c.race;
     const net=c.friends;
-    const friend=net?.connected&&net.remote?.map===c.map?net.remote:undefined;
+    const friend=net?.connected&&net.remote?.map===c.map?net.sampleRemote():undefined;
     s.remoteObstacle=net?.host?friend:undefined;
     s.friendContact=friend?{...friend,side:net!.host?1:-1}:undefined;
     s.trafficSync=net?.connected&&!net.host&&net.traffic?.map===c.map&&performance.now()-net.trafficReceived<2500?net.traffic:undefined;
@@ -271,7 +275,8 @@ function DriveSceneImpl({
       {
         powered:c.engine,
         gas: !waiting && c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
-        turn:waiting?0:turn,
+        turn:waiting?0:turn||(c.gyroEnabled?c.gyroTurn??0:0),
+        steeringSensitivity:c.steeringSensitivity,
         drift: k.has("Space"),
         boost: k.has("ShiftLeft") || k.has("ShiftRight"),
       },
@@ -288,7 +293,7 @@ function DriveSceneImpl({
       if(s.collisionSerial>0)impactAudio(s.collisionSound,s.collisionScrape);
       lastCollision.current=s.collisionSerial;
     }
-    c.friends?.tick({x:s.x,z:s.z,yaw:s.yaw,speed:s.speed,map:c.map,car:c.car,paint:c.paint[c.car],scratches:s.scratches.slice(),time:c.time,weather:c.weather,
+    c.friends?.tick({x:s.x,z:s.z,yaw:s.yaw,speed:s.speed,vx:s.vx,vz:s.vz,map:c.map,car:c.car,paint:c.paint[c.car],scratches:s.scratches.slice(),time:c.time,weather:c.weather,
       steer:s.renderSteer,distance:s.wheelDistance,lights:c.lights,braking:s.braking,left:c.left,right:c.right,signalOn:c.signalOn,signalPhaseMs:phaseMs,
       dashNeon:c.dashNeon,doorNeon:c.doorNeon,neonColor:c.neonColor,engine:c.engine,interior:c.interior,temp:c.temp,rpm:s.rpm,gear:s.gear,fuel:s.fuel},race,s);
     if(c.engine && !s.fuel)c.onEmpty?.();
@@ -405,9 +410,9 @@ function DriveSceneImpl({
                 : 0) +
           look.current.x-(c.mode==="chase"?chaseLag.current:0);
         const spec = vehicleSpecs[car];
-        const radius = c.mode==="drone"?12+pace*4:
+        const radius = c.mode==="drone"?(c.mobileView?9:12)+pace*4:
           ((c.mode === "chase" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") ? 3.9 : 3.36)+pace*.36 : 3) + spec.halfLength) *
-          Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1));
+          (c.mobileView?((camera as T.PerspectiveCamera).aspect<1?1.05:.88):Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1)));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
@@ -461,7 +466,7 @@ function DriveSceneImpl({
           ? (car !== "amg" ? 64 : 66) -
             Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
-            ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") && c.mode === "chase" ? 54 : 47)
+            ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow") && c.mode === "chase" ? (c.mobileView?57:54) : (c.mobileView?50:47))
             : 65) + Math.min(10, s.speed / 25),
         4,
         Math.min(dt, 0.05),
