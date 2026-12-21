@@ -1,3 +1,4 @@
+import {normalizeNickname,savedNickname} from "./Nickname";
 import {signalPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
 import {trafficCount,type Drive,type RoadMap} from "./physics";
 import type Peer from "peerjs";
@@ -47,6 +48,7 @@ export class Friends {
     }
   }
   private generation=0;
+  nickname=savedNickname();
   status="Offline";
   code="";
   host=false;
@@ -61,6 +63,12 @@ export class Friends {
   onFollow?:(position:Position,relocate?:boolean)=>void;
   onChange?:()=>void;
   private update(status:string){this.status=status;this.onChange?.()}
+  setNickname(value:string){
+    this.nickname=normalizeNickname(value);
+    try{localStorage.setItem("apex.nickname",this.nickname)}catch{}
+    if(this.latestPosition&&this.connected)this.publishPose(this.latestPosition,performance.now()-this.latestPositionAt);
+    this.onChange?.();
+  }
   get connected(){return this.connection?.open===true}
   async open(host:boolean,code=""){
     this.close();
@@ -120,7 +128,7 @@ export class Friends {
         const first=!this.remote;
         const mapChanged=first||this.remote?.map!==data.position.map;
         const changed=mapChanged||this.remote?.time!==data.position.time||this.remote?.weather!==data.position.weather;
-        this.remote=data.position;this.received=performance.now();
+        this.remote={...data.position,nickname:normalizeNickname(data.position.nickname)};this.received=performance.now();
         if(!this.host&&changed&&!this.raceId)this.onFollow?.(data.position,mapChanged);
       }
       if(data.type==="traffic"&&!this.host&&data.map&&maps.includes(data.map)&&Array.isArray(data.phases)&&data.phases.length===trafficCount(data.map)*2&&
@@ -153,7 +161,7 @@ export class Friends {
     const phase=position.signalPhaseMs===undefined?undefined:signalPhaseMs(position.signalPhaseMs+elapsed);
     const signalOn=phase===undefined?position.signalOn:signalLit(!!position.left,!!position.right,phase);
     this.lastSignal=[position.left,position.right,signalOn].join(",");
-    this.send({type:"pose",position:{...position,signalPhaseMs:phase,signalOn}});
+    this.send({type:"pose",position:{...position,nickname:this.nickname,signalPhaseMs:phase,signalOn}});
   }
   tick(position:Position,race?:Race,drive?:Drive){
     if(!this.connected)return;

@@ -486,6 +486,7 @@ export function App() {
       </button>
       <aside hidden={!menu} aria-label="Drive settings">
         <strong>Drive settings</strong>
+        <button onClick={()=>document.getElementById("navigation-settings")?.scrollIntoView({behavior:"smooth",block:"start"})}>GPS / Destination map</button>
         <nav
           hidden={!menu}
           className={"game-controls" + (menu ? " expanded" : "")}

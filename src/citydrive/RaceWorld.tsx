@@ -1,3 +1,4 @@
+import {nicknameLimit,defaultNickname} from "./Nickname";
 import {Indicators} from "./Indicators";
 import {signalLit} from "./TurnSignal";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -28,6 +29,8 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
   const previous=useRef("");
   const [remoteCar,setRemoteCar]=useState<Car>();
   const activeCar=useRef<Car|undefined>(undefined);
+  const [remoteName,setRemoteName]=useState(defaultNickname);
+  const activeName=useRef(defaultNickname);
   const remoteControls=useMemo(()=>({current:{...controls.current,paint:{...controls.current.paint},mode:"fpv" as const}}),[controls]) as {current:Controls};
   const remoteSim=useMemo(()=>({current:new Drive()}),[]);
   const target=useMemo(()=>new T.Vector3(),[]);
@@ -35,6 +38,7 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
   useFrame((_,dt)=>{
     const c=controls.current,race=c.race,net=c.friends;
     const remote=net?.remote;
+    if(friend&&remote&&(remote.nickname??defaultNickname)!==activeName.current){activeName.current=remote.nickname??defaultNickname;setRemoteName(activeName.current)}
     if(friend&&remote&&remote.car!==activeCar.current){activeCar.current=remote.car;setRemoteCar(remote.car)}
     const valid=friend?net?.connected&&remote?.map===c.map:
       race?.kind==="ai"&&race.placed&&!race.result&&c.map==="dunes";
@@ -83,7 +87,7 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
   ;
   return <group ref={group} name={friend?"friend-vehicle":"race-rival"} visible={false}>
     {friend&&remoteCar?<OptionalAsset key={remoteCar} fallback={generic}><FriendModel controls={remoteControls} sim={remoteSim} car={remoteCar}/></OptionalAsset>:generic}
-    <Billboard position={[0,2,0]}><Text fontSize={.28} color={friend?"#90deff":"#ffd48b"} outlineWidth={.016} outlineColor="#111">{friend?"FRIEND":"APEX RIVAL"}</Text></Billboard>
+    <Billboard position={[0,2,0]}><Text fontSize={friend?Math.min(.28,3.5/Math.max(remoteName.length,1)):.28} color={friend?"#90deff":"#ffd48b"} outlineWidth={.016} outlineColor="#111">{friend?remoteName:"APEX RIVAL"}</Text></Billboard>
   </group>;
 }
 export function RaceWorld({controls}:{controls:{current:Controls}}){
@@ -108,6 +112,7 @@ export function RaceWorld({controls}:{controls:{current:Controls}}){
 export function RacePanel({controls,start}:{controls:{current:Controls};start:()=>void}){
   const [,refresh]=useState(0),[room,setRoom]=useState(""),[open,setOpen]=useState(false);
   const [invite,setInvite]=useState(false);
+  const [nickname,setNickname]=useState(()=>controls.current.friends?.nickname??defaultNickname);
   const nextInvite=useRef(Date.now()+12000);
   const [trophies,setTrophies]=useState(()=>{try{return Math.max(0,Number(localStorage.getItem("apex.trophies"))||0)}catch{return 0}});
   const awarded=useRef<object|undefined>(undefined);
@@ -125,6 +130,7 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
   },[controls]);
   const c=controls.current,r=c.race,net=c.friends!;
   useEffect(()=>{if(r&&!r.result)setOpen(false)},[r]);
+  function saveName(){net.setNickname(nickname);setNickname(net.nickname)}
   function dismiss(){setInvite(false);nextInvite.current=Date.now()+60000}
   return <section className="race-hud" aria-label="Racing and multiplayer">
     <div className="race-actions">
@@ -136,7 +142,7 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
           setOpen(false);setInvite(true);
         }
       }} disabled={!!r&&!r.result}>Race</button>
-      <button onClick={()=>setOpen(v=>!v)}>{net.connected?"● Friend online":"Multiplayer"}</button>
+      <button onClick={()=>setOpen(v=>!v)}>{net.connected?"● "+(net.remote?.nickname??"Friend")+" online":"Multiplayer"}</button>
       <span title="Apex trophies earned">🏆 {trophies}</span>
     </div>
     {invite&&!r&&!net.connected&&!open&&<div className="race-card">
@@ -147,12 +153,19 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
       <b>{r.result==="win"?"APEX TROPHY · YOU WIN":r.result==="loss"?"Race lost":r.result==="cancelled"?"Race cancelled":r.startAt===undefined?"Waiting for racers":r.countdown>0?"START IN "+Math.ceil(r.countdown):r.finished?"Finish crossed · Waiting for result":"APEX SPRINT"}</b>
       {r.result?<><p>{r.result==="win"?"🏆 Trophy added to your garage.":r.result==="loss"?"Your rival won. Try again!":"Return to free drive."}</p><button onClick={()=>{c.race=undefined;refresh(n=>n+1)}}>Continue driving</button></>:<>
         <p>{Math.max(0,Math.round((c.here?.z??0)-finishZ))} m remaining · {r.elapsed.toFixed(1)} s</p>
-        <p>{r.kind==="ai"?"Rival": "Friend"} {Math.max(0,Math.round((r.kind==="ai"?r.rivalZ:net.remote?.map==="dunes"?net.remote.z:0)-finishZ))} m from finish</p>
+        <p>{r.kind==="ai"?"Rival":net.remote?.nickname??"Friend"} {Math.max(0,Math.round((r.kind==="ai"?r.rivalZ:net.remote?.map==="dunes"?net.remote.z:0)-finishZ))} m from finish</p>
         <button onClick={()=>{net.cancel();r.result="cancelled"}}>Leave race</button>
       </>}
     </div>}
     {open&&<div className="race-card">
-      <b>PRIVATE MULTIPLAYER</b><p role="status">{net.status}</p>
+      <b>PRIVATE MULTIPLAYER</b>
+      <label htmlFor="driver-nickname">Your nickname</label>
+      <form onSubmit={e=>{e.preventDefault();saveName()}}>
+        <input id="driver-nickname" aria-label="Driver nickname" value={nickname} maxLength={nicknameLimit}
+          onChange={e=>setNickname(e.target.value)} onBlur={saveName} placeholder="Driver"/>
+        <button type="submit">Save</button>
+      </form>
+      <p role="status">{net.status}</p>
       {net.code&&<div className="room-code"><strong>{net.code}</strong><button onClick={()=>void navigator.clipboard.writeText(net.code).catch(()=>{})}>Copy code</button></div>}
       {!net.connected&&<><button onClick={()=>net.open(true)}>Host room</button>
         <form onSubmit={e=>{e.preventDefault();net.open(false,room)}}><input aria-label="Friend room code" placeholder="Friend's room code" value={room} onChange={e=>setRoom(e.target.value.toUpperCase())}/><button>Join</button></form></>}

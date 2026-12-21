@@ -10,7 +10,7 @@ import {
   cityJunctions,
   isPark,
   slope,
-  snowLength, snowX, snowY, snowWidth, trafficCount, crossesDunesFinish, duneX, duneY, exitAt,passClear,passX,passY,passLength,passWidth,
+  scenicLength,scenicCenter,scenicPath,snowLength, snowX, snowY, snowWidth, trafficCount, crossesDunesFinish, duneX, duneY, exitAt,passClear,passX,passY,passLength,passWidth,
   trafficPose,
   green,
   signalPhase,
@@ -683,4 +683,25 @@ test("multiplayer indicators preserve the same side and advance across blink bou
   const received=signalHalfPeriod-15;
   assert.equal(signalLit(false,true,received+20),false);
   assert.equal(signalPhaseMs(signalPeriod+25),25);
+});
+
+import {normalizeNickname,nicknameLimit} from "../src/citydrive/Nickname.ts";
+test("multiplayer nicknames are bounded and preserve valid display names",()=>{
+  assert.equal(normalizeNickname("  Apex   Driver  "),"Apex Driver");
+  assert.equal(normalizeNickname(""),"Driver");
+  assert.equal(normalizeNickname(undefined),"Driver");
+  assert.equal(normalizeNickname("a".repeat(100)).length,nicknameLimit);
+  assert.equal(normalizeNickname("Apex\u0000\u202e"),"Apex");
+});
+
+test("GPS routes on all three scenic roads follow the actual road bends and finish at the selected pin",()=>{
+  for(const map of ["snow","dunes","alpine"]){
+    const z=-scenicLength(map)*.75;
+    const points=scenicPath(map,{x:2.4,z:0},{x:scenicCenter(map,z),z});
+    assert.ok(points.length>10);
+    for(const p of points.slice(1))assert.ok(Math.abs(p.x-scenicCenter(map,p.z))<.0001);
+    assert.equal(points.at(-1).z,z);
+    const preview=scenicPath(map,{x:2.4,z:0},{x:scenicCenter(map,z),z},200);
+    assert.equal(preview.at(-1).z,-200);
+  }
 });

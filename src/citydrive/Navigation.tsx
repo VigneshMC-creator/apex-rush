@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import { snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
+import { scenicLength,scenicCenter,scenicPath,type RoadMap,snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
 export type Point = { x: number; z: number; name?: string };
 const streets = [
   "Westgate",
@@ -52,6 +52,41 @@ export const places: Point[] = [
   { name: "Country exit", x: -288, z: 0 },
 ];
 const returns = [{ x: 0, z: -183, name: "Return to V City" }];
+export const mapTitle:Record<RoadMap,string>={
+  city:"V City",highway:"Highway",country:"Country road",valley:"Ember Valley",alpine:"Alpine Pass",dunes:"Sand Dunes",snow:"Frost Summit"
+};
+export function scenicPin(map:RoadMap,z:number):Point{
+  const length=scenicLength(map);
+  const roadZ=Math.max(-length,Math.min(0,Math.round(z/10)*10));
+  return {x:scenicCenter(map,roadZ),z:roadZ,name:mapTitle[map]+" · "+(-roadZ/1000).toFixed(2)+" km"};
+}
+function scenicStops(map:RoadMap):Point[]{
+  const length=scenicLength(map);
+  const destinations=map==="dunes"?["V City entrance","Frost Summit exit"]:
+    map==="snow"?["Sand Dunes entrance","Alpine Pass exit"]:["V City entrance","Ember Valley exit"];
+  const points=[{...scenicPin(map,0),name:destinations[0]}];
+  const interval=map==="dunes"?3000:5000;
+  for(let km=interval;km<length;km+=interval)points.push({...scenicPin(map,-km),name:mapTitle[map]+" · "+km/1000+" km"});
+  points.push({...scenicPin(map,-length),name:destinations[1]});
+  return points;
+}
+export function routeForMap(map:RoadMap,start:Point,end:Point,range=Infinity):Point[]{
+  if(scenicLength(map))return scenicPath(map,start,end,range);
+  if(map==="valley")return valleyRoute(start,end);
+  if(map==="city")return route(start,end);
+  return [start,{x:0,z:start.z},{x:0,z:end.z},end];
+}
+export function mapZoom(c:Controls,s:Point){
+  if(scenicLength(c.map))return 1.43;
+  return c.destination?.name?Math.min(2.25,193/(Math.abs(s.x-c.destination.x)+4),98/(Math.abs(s.z-c.destination.z)+4)):1.43;
+}
+function distanceOf(points:Point[]){
+  let distance=0;
+  for(let i=1;i<points.length;i++)distance+=Math.hypot(points[i].x-points[i-1].x,points[i].z-points[i-1].z);
+  return distance;
+}
+function distanceLabel(distance:number){return distance>=1000?(distance/1000).toFixed(1)+" km":Math.round(distance)+" m"}
+
 export function pin(x: number, z: number): Point {
   x = clamp(snap(x), cityBounds.west, cityBounds.east);
   z = clamp(snap(z), cityBounds.north, cityBounds.south);
@@ -129,13 +164,7 @@ export function drawMap(
 ) {
   const city = c.map === "city",
     target = c.destination;
-  const zoom = target?.name
-    ? Math.min(
-        2.25,
-        193 / (Math.abs(s.x - target.x) + 4),
-        98 / (Math.abs(s.z - target.z) + 4),
-      )
-    : 1.43;
+  const zoom = mapZoom(c,s);
   const X = (v: number) => 240 + (v - s.x) * zoom,
     Z = (v: number) => 147 + (v - s.z) * zoom;
   ctx.save();
@@ -171,16 +200,12 @@ export function drawMap(
       ? "Highway"
       : c.map==="snow"?"Frost Summit · "+Math.max(0,30+s.z/1000).toFixed(1)+" km": c.map==="dunes"?"Sand Dunes · "+(12+s.z/1000).toFixed(1)+" km": c.map==="valley" ? "Ember Valley" : c.map==="alpine"?"Alpine Pass · "+Math.max(0,32+s.z/1000).toFixed(1)+" km" : "Country road";
   if (target) {
-    const points = c.map==="valley" ? valleyRoute(s,target) : route(s, target);
+    const points = routeForMap(c.map,s,target,330);
     ctx.strokeStyle = "#ffbd57";
     ctx.lineWidth = 9;
     ctx.beginPath();
-    let distance = 0;
-    points.forEach((p, i) => {
-      if (i)
-        distance += Math.hypot(p.x - points[i - 1].x, p.z - points[i - 1].z);
-      ctx.lineTo(X(p.x), Z(p.z));
-    });
+    const distance=distanceOf(routeForMap(c.map,s,target));
+    points.forEach(p=>ctx.lineTo(X(p.x),Z(p.z)));
     ctx.stroke();
     ctx.fillStyle = "#ff6d56";
     ctx.beginPath();
@@ -196,7 +221,7 @@ export function drawMap(
           : Math.sin(a) > 0
             ? "Left"
             : "Right";
-    text = distance < 5 ? "Arrived" : turn + "  " + Math.round(distance) + " m";
+    text = distance < 5 ? "Arrived" : turn + "  " + distanceLabel(distance);
     ctx.fillStyle = "#fff";
     ctx.font = "bold 41px Arial";
     ctx.fillText(target.name || "Pin", 54, 53, 410);
@@ -216,6 +241,67 @@ export function drawMap(
   ctx.lineTo(-22, 24);
   ctx.fill();
   ctx.restore();
+}
+function ScenicNavigation({c,here,close,set}:{c:Controls;here:Point;close:()=>void;set:(p?:Point)=>void}){
+  const [nearby,setNearby]=useState(false);
+  const length=scenicLength(c.map);
+  const list=useMemo(()=>scenicStops(c.map),[c.map]);
+  const from=nearby?Math.max(-length,here.z-650):-length;
+  const to=nearby?Math.min(0,here.z+650):0;
+  const road=useMemo(()=>{
+    const count=Math.max(1,Math.min(550,Math.ceil((to-from)/5)));
+    return Array.from({length:count+1},(_,i)=>{
+      const z=from+(to-from)*i/count;
+      return {x:scenicCenter(c.map,z),z};
+    });
+  },[c.map,from,to]);
+  const xs=road.map(p=>p.x);
+  const minX=Math.min(...xs),maxX=Math.max(...xs);
+  const xCenter=(minX+maxX)/2;
+  const scaleX=nearby?Math.min(.7,120/Math.max(1,maxX-minX)):100/Math.max(1,maxX-minX);
+  const projectX=(x:number)=>158+(x-xCenter)*scaleX;
+  const projectY=(z:number)=>20+(z-from)*320/Math.max(1,to-from);
+  const svgPoints=(points:Point[])=>points.map(p=>projectX(p.x)+","+projectY(p.z)).join(" ");
+  const visible=(p:Point)=>p.z>=from&&p.z<=to;
+  const selected=c.destination;
+  const routeMin=selected?Math.min(here.z,selected.z):0;
+  const routeMax=selected?Math.max(here.z,selected.z):0;
+  const path=selected?road.filter(p=>p.z>=routeMin&&p.z<=routeMax):[];
+  if(selected){
+    const start=Math.max(from,routeMin),end=Math.min(to,routeMax);
+    if(start<end){
+      path.unshift({x:scenicCenter(c.map,start),z:start});
+      path.push({x:scenicCenter(c.map,end),z:end});
+    }
+  }
+  return <section id="navigation-settings" className="routing scenic-routing" aria-label="Scenic GPS">
+    <strong>Navigation</strong><small>{mapTitle[c.map]}</small>
+    <button onClick={()=>setNearby(v=>!v)}>{nearby?"Full route":"Nearby roads"}</button>
+    <small>{(length/1000).toFixed(0)} km route</small>
+    <svg viewBox="0 0 316 360" aria-label="Destination map" onClick={e=>{
+      const matrix=e.currentTarget.getScreenCTM();if(!matrix)return;
+      const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(matrix.inverse());
+      const z=from+(p.y-20)/320*(to-from);
+      set(scenicPin(c.map,z));
+    }}>
+      <polyline points={svgPoints(road)} fill="none" stroke="#38536a" strokeWidth="10" strokeLinejoin="round" strokeLinecap="round"/>
+      <polyline points={svgPoints(road)} fill="none" stroke="#7893a7" strokeWidth="3" strokeLinejoin="round" strokeLinecap="round"/>
+      {selected&&path.length>1&&<polyline points={svgPoints(path)} fill="none" stroke="#ffbc64" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/>}
+      {list.filter(visible).map((p,i)=><g key={p.name} onClick={e=>{e.stopPropagation();set(p)}} className="scenic-stop">
+        <circle cx={projectX(p.x)} cy={projectY(p.z)} r="5" fill="#ffbf64"/>
+        <text x={i%2?305:11} y={projectY(p.z)+4} textAnchor={i%2?"end":"start"}>{p.name?.includes(" · ")?p.name.split(" · ")[1]:p.name}</text>
+      </g>)}
+      {visible(here)&&<circle cx={projectX(here.x)} cy={projectY(here.z)} r="6" stroke="#fff" strokeWidth="2" fill="#19cffe"/>}
+      {selected&&visible(selected)&&<circle cx={projectX(selected.x)} cy={projectY(selected.z)} r="8" fill="none" stroke="#ff725d" strokeWidth="3"/>}
+    </svg>
+    <select aria-label="Destination" value={selected?.name??""} onChange={e=>set(list.find(p=>p.name===e.target.value))}>
+      <option value="">Choose a destination</option>
+      {list.map(p=><option key={p.name}>{p.name}</option>)}
+      {selected&&!list.some(p=>p.name===selected.name)&&<option>{selected.name}</option>}
+    </select>
+    {selected&&<small className="scenic-distance">{distanceLabel(distanceOf(routeForMap(c.map,here,selected)))} remaining</small>}
+    <button onClick={close}>Show in cockpit</button><button onClick={()=>set()}>Clear route</button>
+  </section>;
 }
 export function Navigation({
   c,
@@ -240,13 +326,9 @@ export function Navigation({
     c.media = false;
     refresh((t) => t + 1);
   };
-  if(c.map==="snow")return <section className="routing"><strong>Frost Summit</strong><p>{Math.max(0,30+here.z/1000).toFixed(1)} km to Alpine Pass · Return to Sand Dunes</p><button onClick={()=>set()}>Return to drive</button></section>;
-  if(c.map==="dunes")return <section className="routing"><strong>Sand Dunes</strong><p>{(12+here.z/1000).toFixed(1)} km north to Frost Summit · South to V City</p><button onClick={()=>set()}>Return to drive</button></section>;
-  if(c.map==="alpine")return <section className="routing"><strong>Alpine Pass</strong>
-     <p>{(32+here.z/1000).toFixed(1)} km north to Ember Valley · {Math.abs(here.z/1000).toFixed(1)} km south to City</p>
-     <button onClick={()=>set()}>Return to drive</button></section>;
+  if(scenicLength(c.map))return <ScenicNavigation key={c.map} c={c} here={here} close={close} set={set}/>;
   return (
-    <section className="routing">
+    <section id="navigation-settings" className="routing">
       <strong>Navigation</strong>
       <small>{city ? street(here) : c.map}</small>
       <svg
@@ -295,7 +377,7 @@ export function Navigation({
             fill="none"
             stroke="#ffbc64"
             strokeWidth="8"
-            points={(valley?valleyRoute:route)(here, c.destination)
+            points={routeForMap(c.map,here,c.destination)
               .map((p) => p.x + "," + p.z)
               .join(" ")}
           />

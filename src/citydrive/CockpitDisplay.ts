@@ -1,7 +1,7 @@
 import { valleyStops } from "./physics";
 import { MathUtils } from "three";
-import { drawMap, pin } from "./Navigation";
-import { MAX_SPEED_KMH, type Drive } from "./physics";
+import { drawMap, pin, scenicPin, mapZoom } from "./Navigation";
+import { MAX_SPEED_KMH, scenicLength, type Drive } from "./physics";
 import type { Controls } from "./DriveScene";
 
 export function resizeCockpitDisplay(ctx: CanvasRenderingContext2D, c: Controls) {
@@ -204,17 +204,11 @@ export function operateCockpitDisplay(c: Controls, s: Drive, u: number, v: numbe
     return;
   }
   if (u < 490) {
-    const scale = c.destination
-      ? Math.min(
-          2.25,
-          193 / (Math.abs(s.x - c.destination.x) + 4),
-          98 / (Math.abs(s.z - c.destination.z) + 4),
-        )
-      : 1.43;
+    const scale = mapZoom(c,s);
     c.destination =
       c.map === "city"
         ? pin(s.x + (u - 240) / scale, s.z + (v - 147) / scale)
-        : c.map==="valley" ? valleyStops.reduce((a,b)=>Math.hypot(b.x-s.x-(u-240)/scale,b.z-s.z-(v-147)/scale)<Math.hypot(a.x-s.x-(u-240)/scale,a.z-s.z-(v-147)/scale)?b:a) : { x: 0, z: -183, name: "V City" };
+        : scenicLength(c.map)?scenicPin(c.map,s.z+(v-147)/scale):c.map==="valley" ? valleyStops.reduce((a,b)=>Math.hypot(b.x-s.x-(u-240)/scale,b.z-s.z-(v-147)/scale)<Math.hypot(a.x-s.x-(u-240)/scale,a.z-s.z-(v-147)/scale)?b:a) : { x: 0, z: -183, name: "V City" };
   } else if (u > 855) c.toggleMusic?.();
   else
     c.setTemp?.(MathUtils.clamp(c.temp + (v < 170 ? 1 : -1), 16, 28));

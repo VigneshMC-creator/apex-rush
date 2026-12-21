@@ -3,7 +3,7 @@ import type { Weather, NeonColor } from "./settings";
 export const finishZ = -1200;
 export type RaceKind = "ai" | "friend";
 export type RaceResult = "win" | "loss" | "cancelled";
-export type Position = {x:number;z:number;yaw:number;speed:number;map:RoadMap;car:Car;paint?:string;
+export type Position = {x:number;z:number;yaw:number;speed:number;map:RoadMap;car:Car;paint?:string;nickname?:string;
   steer?:number;distance?:number;lights?:boolean;braking?:boolean;left?:boolean;right?:boolean;signalOn?:boolean;signalPhaseMs?:number;
   dashNeon?:boolean;doorNeon?:boolean;neonColor?:NeonColor;engine?:boolean;interior?:boolean;temp?:number;rpm?:number;gear?:number;fuel?:number;time:"day"|"evening"|"night";weather:Weather};
 export const raceLane = (z:number, lane:number) => duneX(z)+lane*duneWidth(z);

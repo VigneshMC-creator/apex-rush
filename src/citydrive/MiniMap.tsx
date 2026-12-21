@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Controls } from "./DriveScene";
 import type { Drive } from "./physics";
 import { trafficCount,snowX,duneX,passX,valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
-import { route } from "./Navigation";
+import { routeForMap } from "./Navigation";
 
 export function MiniMap({ controls }: {controls:{current:Controls}}) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -37,7 +37,7 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
       } else {ctx.moveTo(0,-191);ctx.lineTo(0,191)}
       ctx.lineWidth=map==="highway"?13:6;ctx.strokeStyle="#859597";ctx.stroke();
       if(destination){
-        const path=map==="valley"?valleyRoute(here,destination):map==="city"?route(here,destination):[here,destination];
+        const path=routeForMap(map,here,destination,200);
         ctx.beginPath();ctx.moveTo(x,z);
         for(const p of path)ctx.lineTo(p.x,p.z);
         ctx.strokeStyle="#ffc44e";ctx.lineWidth=3.8;ctx.stroke();

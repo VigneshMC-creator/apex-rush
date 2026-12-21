@@ -81,6 +81,28 @@ export function passY(z:number){
   const d=Math.min(-z,ridge.length-2),i=Math.floor(d);
   return ridge[i]+(ridge[i+1]-ridge[i])*(d-i);
 }
+export function scenicLength(map:RoadMap):number {
+  return map==="snow"?snowLength:map==="dunes"?12000:map==="alpine"?passLength:0;
+}
+export function scenicCenter(map:RoadMap,z:number):number {
+  return map==="snow"?snowX(z):map==="dunes"?duneX(z):passX(z);
+}
+export function scenicPath(map:RoadMap,start:{x:number;z:number},end:{x:number;z:number},range=Infinity){
+  const length=scenicLength(map);
+  if(!length)return [start,end];
+  const targetZ=Math.max(-length,Math.min(0,end.z));
+  const z0=Math.max(-length,Math.min(0,start.z));
+  const direction=Math.sign(targetZ-z0);
+  const z1=z0+direction*Math.min(Math.abs(targetZ-z0),range);
+  const steps=Math.max(1,Math.min(320,Math.ceil(Math.abs(z1-z0)/5)));
+  const points=[start,{x:scenicCenter(map,z0),z:z0}];
+  for(let i=1;i<=steps;i++){
+    const z=z0+(z1-z0)*i/steps;
+    points.push({x:scenicCenter(map,z),z});
+  }
+  if(z1===targetZ)points.push({x:scenicCenter(map,targetZ),z:targetZ});
+  return points;
+}
 export function passWidth(z:number){
  return Math.hypot(1,(passX(z+1)-passX(z-1))*.5);
 }
