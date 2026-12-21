@@ -94,3 +94,45 @@ export function rubberDetail(
   };
   return rubber;
 }
+
+export function scratchFinish(){
+  const damage={value:new T.Vector4()},carSpace={value:new T.Matrix4()};
+  return {
+    apply(material:T.MeshStandardMaterial){
+      const compile=material.onBeforeCompile,cacheKey=material.customProgramCacheKey();
+      material.customProgramCacheKey=()=>cacheKey+"/surface-scratches";
+      material.onBeforeCompile=(shader,renderer)=>{
+        compile.call(material,shader,renderer);
+        shader.uniforms.scratchDamage=damage;shader.uniforms.scratchCarSpace=carSpace;
+        shader.vertexShader=shader.vertexShader
+          .replace("#include <common>","#include <common>\nuniform mat4 scratchCarSpace; varying vec3 scratchPoint;")
+          .replace("#include <project_vertex>","scratchPoint=(scratchCarSpace*modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>");
+        shader.fragmentShader=shader.fragmentShader
+          .replace("#include <common>","#include <common>\nuniform vec4 scratchDamage; varying vec3 scratchPoint;")
+          .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
+            vec3 p=scratchPoint;
+            float sideDamage=p.x<0.?scratchDamage.x:scratchDamage.y;
+            float endDamage=p.z<0.?scratchDamage.z:scratchDamage.w;
+            float sideMask=smoothstep(.55,.8,abs(p.x))*(1.-smoothstep(1.65,2.22,abs(p.z)));
+            float endMask=smoothstep(1.75,2.06,abs(p.z));
+            float panelHeight=smoothstep(-.64,-.42,p.y)*(1.-smoothstep(.08,.37,p.y));
+            float across=mix(p.z,p.x,endMask);
+            float wear=max(sideDamage*sideMask,endDamage*endMask);
+            float band=1.-smoothstep(.10,.36,abs(p.y+.19-.055*sin(across*6.)));
+            float strain=sin(p.y*182.+across*1.8+.42*sin(across*13.));
+            float streak=smoothstep(.54,.93,strain)*smoothstep(-.19,.38,sin(across*5.3+p.y*45.));
+            float scuffMask=smoothstep(.06,.7,wear)*panelHeight*band*(.24+.76*streak);
+            float exposed=scuffMask*smoothstep(.43,.97,strain);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.20,.19),scuffMask*.62);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.68,.66,.60),exposed*.88);
+            roughnessFactor=mix(roughnessFactor,.83,scuffMask);
+          `);
+      };
+    },
+    update(root:T.Object3D,values:readonly number[]){
+      damage.value.set(values[0]??0,values[1]??0,values[2]??0,values[3]??0);
+      const rig=root.parent;
+      if(rig){rig.updateWorldMatrix(true,false);carSpace.value.copy(rig.matrixWorld).invert()}
+    }
+  };
+}

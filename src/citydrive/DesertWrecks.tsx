@@ -1,7 +1,7 @@
 import {usePorscheFile} from "./PorscheFiles";
 import {useLayoutEffect,useMemo,useRef,useEffect} from "react";
 import * as T from "three";
-import {duneX,duneY,duneWidth} from "./physics";
+import {desertStationClear,scenicGroundSurface,duneX,duneWidth} from "./physics";
 
 function rustTexture(){
   const canvas=document.createElement("canvas");canvas.width=canvas.height=512;
@@ -20,10 +20,6 @@ function rustTexture(){
   map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
   return map;
 }
-function desertY(z:number,d:number){
-  const r=Math.max(0,Math.abs(d)-7);
-  return duneY(z)-.07+r*(.105+.076*Math.sin(d/19+z/55)+.055*Math.cos(d/27-z/38));
-}
 export function DesertWrecks({center}:{center:number}){
   const {scene}=usePorscheFile("./near.glb");
   const meshes=useMemo(()=>scene.children.filter((o):o is T.Mesh=>o instanceof T.Mesh),[scene]);
@@ -38,7 +34,8 @@ export function DesertWrecks({center}:{center:number}){
     for(let i=first;i<=center+3;i++){
       if(i%2!==0||i>0||i*192< -12200)continue;
       const z=i===0?-52:i*192+105,side=i%4===0?1:-1,d=side*(13+Math.abs(i%5)*2.5);
-      obj.position.set(duneX(z)+d*duneWidth(z),desertY(z,d)-.12,z);
+      if(!desertStationClear(duneX(z)+d*duneWidth(z),z,4))continue;
+      obj.position.set(duneX(z)+d*duneWidth(z),scenicGroundSurface("dunes",duneX(z)+d*duneWidth(z),z)-.16,z);
       obj.rotation.set(.14*(side),.7+i*.78,.17*side,"YXZ");
       obj.scale.set(.92,.67,.92);obj.updateMatrix();
       matrices.push(obj.matrix.clone().multiply(rotation).multiply(offset));

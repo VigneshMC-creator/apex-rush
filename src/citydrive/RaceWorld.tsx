@@ -72,7 +72,7 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
         signalLit(rc.left,rc.right,remote.signalPhaseMs+Math.max(0,performance.now()-net!.received));
       rc.dashNeon=remote.dashNeon??true;rc.doorNeon=remote.doorNeon??false;
       rc.neonColor=remote.neonColor??"blue";rc.engine=remote.engine??false;rc.interior=remote.interior??false;rc.temp=remote.temp??21;
-      rs.map=remote.map;rs.rpm=remote.rpm??0;rs.gear=remote.gear??1;rs.fuel=remote.fuel??1;
+      rs.map=remote.map;rs.rpm=remote.rpm??0;rs.gear=remote.gear??1;rs.fuel=remote.fuel??1;rs.scratches=remote.scratches??[0,0,0,0];
       rs.setVisualMotion(car.position.x,car.position.z,car.rotation.y,remote.speed,remote.steer??0,
         remote.distance??rs.wheelDistance+remote.speed/3.6*Math.min(dt,.05),remote.braking??false);
     }

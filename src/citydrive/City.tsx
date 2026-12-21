@@ -6,7 +6,7 @@ import { District } from "./District";
 
 import * as T from "three";
 import {
-  elevation,
+  elevation,tunnelClearance,
   slope,
   buildings,
   benchParts,
@@ -120,7 +120,28 @@ export function City({
   sim: { current: Drive };
   controls: { current: Controls };
 }) {
-  const lamp = useRef<T.PointLight>(null);
+  const lamps=useRef<T.PointLight[]>([]);
+  const lampPositions=useMemo(()=>{
+    const result:{x:number;z:number;y:number;heading:number}[]=[];
+    if(map==="city"){
+      for(let road=cityGrid.west;road<=cityGrid.east;road++)for(let row=cityGrid.north;row<cityGrid.south;row++){
+        const z=row*48+24;
+        for(const side of [-1,1]){
+          const x=road*48+side*9.5;
+          if(tunnelClearance(map,x,z,1.2))result.push({x,z,y:groundHeight(map,x,z),heading:0});
+        }
+      }
+      for(let row=cityGrid.north;row<=cityGrid.south;row++)for(let road=cityGrid.west;road<cityGrid.east;road++){
+        const x=road*48+24,z=row*48+9.5;
+        if(tunnelClearance(map,x,z,1.2))result.push({x,z,y:groundHeight(map,x,z),heading:Math.PI/2});
+      }
+    }else for(let z=-168;z<=168;z+=24)for(const side of [-1,1]){
+      const x=side*(map==="highway"?10.4:6);
+      if(tunnelClearance(map,x,z,1.4))result.push({x,z,y:0,heading:0});
+    }
+    return result;
+  },[map]);
+  const lightUpdate=useRef(-1);
   const wet = useMemo(() => ({ value: 0 }), []);
   const rearLights = useMemo(roadVehicle, []);
   const roadTime = useMemo(() => ({ value: 0 }), []);
@@ -155,17 +176,18 @@ export function City({
     if (clock.elapsedTime >= reflectionView.current.resume && (renderFps ?? 60) >= 35)
       reflection.update(gl, scene, camera, sim.current, clock.elapsedTime);
     else reflection.enabled.value = 0;
-    if (!lamp.current) return;
-    const { x, z } = sim.current;
-    const laneX = Math.sign(x || 1) * (map === "city" ? 9.5 : 6);
-    const nearestZ = Math.round((z - 24) / 48) * 48 + 24;
-    const dist = Math.hypot(x - laneX, z - nearestZ);
-    lamp.current.position.set(
-      laneX,
-      5.7 + (map === "city" ? elevation(nearestZ) : 0),
-      nearestZ,
-    );
-    lamp.current.intensity = 77 * (1 - T.MathUtils.smoothstep(dist, 8, 23));
+    if(clock.elapsedTime-lightUpdate.current>.18||lightUpdate.current<0){
+      lightUpdate.current=clock.elapsedTime;
+      const {x,z}=car,nightLevel=c.time==="night"?1:c.time==="evening"?.42:0;
+      const nearby=lampPositions.map(p=>({p,d:(p.x-x)**2+(p.z-z)**2})).sort((a,b)=>a.d-b.d).slice(0,4);
+      lamps.current.forEach((lamp,i)=>{
+        const candidate=nearby[i];
+        if(!candidate){lamp.intensity=0;return}
+        const {p,d}=candidate;
+        lamp.position.set(p.x,p.y+5.85,p.z);
+        lamp.intensity=nightLevel*1180*(1-T.MathUtils.smoothstep(Math.sqrt(d),27,65));
+      });
+    }
   });
   const occlusion = useRoadOcclusion(false);
   const roadMaps = useSurfaceMaps(
@@ -188,21 +210,16 @@ export function City({
     bulbs = useRef<T.InstancedMesh>(null);
   useLayoutEffect(() => {
     const o = new T.Object3D();
-    for (let i = 0; i < 24; i++) {
-      const side = i % 2 ? 1 : -1;
-      const z = ((Math.floor(i / 2) % 8) - 3.5) * 48 + (i >= 16 ? 8 : 0);
-      const x =
-        map === "city" ? side * 9.5 : side * (map === "highway" ? 10 : 6);
-      o.position.set(x, 3 + (map === "city" ? elevation(z) : 0), z);
-      o.updateMatrix();
-      poles.current?.setMatrixAt(i, o.matrix);
-      o.position.y += 3;
-      o.updateMatrix();
-      bulbs.current?.setMatrixAt(i, o.matrix);
-    }
+    lampPositions.forEach((p,i)=>{
+      o.position.set(p.x,p.y+3,p.z);o.rotation.set(0,p.heading,0);
+      o.updateMatrix();poles.current?.setMatrixAt(i,o.matrix);
+      o.position.y+=3;o.updateMatrix();bulbs.current?.setMatrixAt(i,o.matrix);
+    });
+    if(poles.current)poles.current.count=lampPositions.length;
+    if(bulbs.current)bulbs.current.count=lampPositions.length;
     for (const r of [poles, bulbs])
       if (r.current) r.current.instanceMatrix.needsUpdate = true;
-  }, [map]);
+  }, [lampPositions]);
   const marks = useRef<T.InstancedMesh>(null);
   useLayoutEffect(() => {
     const o = new T.Object3D();
@@ -360,19 +377,19 @@ export function City({
         <meshStandardMaterial color="#e5e1c7" />
       </instancedMesh>
       <Landscape map={map} sim={sim} />
-      <instancedMesh ref={poles} args={[undefined, undefined, 24]}>
+      <instancedMesh ref={poles} args={[undefined, undefined, 550]}>
         <cylinderGeometry args={[0.065, 0.11, 6, 8]} />
         <meshStandardMaterial color="#606970" />
       </instancedMesh>
-      <instancedMesh ref={bulbs} args={[undefined, undefined, 24]}>
+      <instancedMesh ref={bulbs} args={[undefined, undefined, 550]}>
         <boxGeometry args={[0.65, 0.15, 0.3]} />
         <meshStandardMaterial
           color="#d5d9dc"
           emissive="#ffdfaa"
-          emissiveIntensity={night ? 6 : 0}
+          emissiveIntensity={night ? 10 : 0}
         />
       </instancedMesh>
-      {night && <pointLight ref={lamp} distance={23} color="#ffe4bd" />}
+      {Array.from({length:4},(_,i)=><pointLight key={i} ref={v=>{if(v)lamps.current[i]=v}} distance={48} decay={2} color="#ffe5bb" intensity={0}/>)}
     </>
   );
 }

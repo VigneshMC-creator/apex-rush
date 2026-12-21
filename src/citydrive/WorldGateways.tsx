@@ -1,6 +1,6 @@
 import {useEffect,useMemo} from "react";
 import * as T from "three";
-import {worldGates,gatePair,groundHeight,type WorldGate,type RoadMap} from "./physics";
+import {worldGates,gatePair,groundHeight,scenicLength,scenicGroundSurface,type WorldGate,type RoadMap} from "./physics";
 import {SignLabel} from "./Scenery";
 import {mapTitle} from "./Navigation";
 
@@ -48,7 +48,8 @@ function GateArch({gate,texture}:{gate:WorldGate;texture:T.Texture}){
   const width=gate.width,angle=Math.atan2(gate.outX,gate.outZ);
   const y=groundHeight(gate.map,gate.x,gate.z);
   const signX=width/2+3,signZ=-20;
-  const signY=groundHeight(gate.map,gate.x+Math.cos(angle)*signX+Math.sin(angle)*signZ,
+  const surface=scenicLength(gate.map)?scenicGroundSurface:groundHeight;
+  const signY=surface(gate.map,gate.x+Math.cos(angle)*signX+Math.sin(angle)*signZ,
     gate.z-Math.sin(angle)*signX+Math.cos(angle)*signZ)-y;
   return <group name={"Region arch "+gate.id} position={[gate.x,y,gate.z]} rotation-y={angle}>
     <mesh geometry={geometry}>

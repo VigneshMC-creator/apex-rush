@@ -20,13 +20,13 @@ import { useEffect, useRef, memo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
 import * as T from "three";
-import { engineAudio, clickAudio } from "./audio";
+import { engineAudio, clickAudio, impactAudio } from "./audio";
 import {
   gatewayAt,gatewayEntry,type GatewayEntry,
   cityBounds,
   MAX_SPEED_KMH,
   chassisContact,
-  groundHeight,tunnelAt,tunnelBlend,tunnelSection,tunnelCeiling,
+  groundHeight,desertStationNearby,desertStationPump,tunnelAt,tunnelBlend,tunnelSection,tunnelCeiling,
   vehicleSpecs,
   Drive,
   type Car,
@@ -74,6 +74,10 @@ export type Controls = {
   youtube?:boolean;
   onEmpty?:()=>void;
   refuel?:boolean;
+  stationRefuel?:boolean;
+  stationState?:string;
+  onStation?:(state:string)=>void;
+  onFuelMessage?:(message:string)=>void;
   onCrash?: (state: boolean) => void;
   crashed?: boolean;
   left: boolean;
@@ -144,6 +148,7 @@ function DriveSceneImpl({
       v: new T.Vector3(),
       contact: { height: 0, pitch: 0, roll: 0 },
     });
+  const lastCollision=useRef(0);
   const view = useRef<Controls["mode"]>("cockpit");
   const { camera, gl, scene } = useThree();
   useEffect(() => {
@@ -219,7 +224,9 @@ function DriveSceneImpl({
       c.door = false;
       c.media = false;
       if(c.crossing){s.crossRegion(c.crossing);c.crossing=undefined}
+      else if(s.crashed&&s.map===c.map&&!c.spawn)s.repairAtCrash();
       else s.reset(c.map);
+      lastCollision.current=s.collisionSerial;
       if(c.spawn){
         const p=c.spawn;c.spawn=undefined;
         s.x=s.previousX=p.x+Math.sin(p.yaw)*8;
@@ -259,6 +266,7 @@ function DriveSceneImpl({
         Number(k.has("KeyA") || k.has("ArrowLeft")) -
         Number(k.has("KeyD") || k.has("ArrowRight"));
     if(c.refuel){s.refuel(c.car);c.refuel=false;}
+    if(c.stationRefuel){c.stationRefuel=false;c.onFuelMessage?.(s.stationFuel(c.car))}
     s.step(
       {
         powered:c.engine,
@@ -276,7 +284,11 @@ function DriveSceneImpl({
     const phaseMs=signalPhaseMs(signalElapsed);
     const signalPhase=(c.left||c.right)?Math.floor(signalElapsed/signalHalfPeriod):-1;
     c.signalOn=signalLit(c.left,c.right,phaseMs);
-    c.friends?.tick({x:s.x,z:s.z,yaw:s.yaw,speed:s.speed,map:c.map,car:c.car,paint:c.paint[c.car],time:c.time,weather:c.weather,
+    if(s.collisionSerial!==lastCollision.current){
+      if(s.collisionSerial>0)impactAudio(s.collisionSound,s.collisionScrape);
+      lastCollision.current=s.collisionSerial;
+    }
+    c.friends?.tick({x:s.x,z:s.z,yaw:s.yaw,speed:s.speed,map:c.map,car:c.car,paint:c.paint[c.car],scratches:s.scratches.slice(),time:c.time,weather:c.weather,
       steer:s.renderSteer,distance:s.wheelDistance,lights:c.lights,braking:s.braking,left:c.left,right:c.right,signalOn:c.signalOn,signalPhaseMs:phaseMs,
       dashNeon:c.dashNeon,doorNeon:c.doorNeon,neonColor:c.neonColor,engine:c.engine,interior:c.interior,temp:c.temp,rpm:s.rpm,gear:s.gear,fuel:s.fuel},race,s);
     if(c.engine && !s.fuel)c.onEmpty?.();
@@ -483,6 +495,8 @@ function DriveSceneImpl({
     if (timer.current >= 0.1) {
       timer.current = 0;
       engineAudio(c.engine, s.speed / 3.6, gas, c.car, s.gear, !outside(c.mode),s.rpm,tunnelMix);
+      const station=c.map==="dunes"&&desertStationNearby(s.x,s.z)?(desertStationPump(s.x,s.z)?(s.speed<=4&&!s.crashed&&!s.closedCourse?"ready":"stop"):"near"):"";
+      if(c.stationState!==station){c.stationState=station;c.onStation?.(station)}
       const currentSpeed = String(Math.round(s.speed));
       hud.current?.setAttribute("aria-valuenow", currentSpeed);
       if (hudSpeed.current) hudSpeed.current.textContent = currentSpeed;

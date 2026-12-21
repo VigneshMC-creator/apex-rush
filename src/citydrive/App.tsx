@@ -57,6 +57,9 @@ export function App() {
   const soundRef=useRef(sound);
   const soundtrack=useRef<HTMLAudioElement>(null);
   const activated=useRef(false);
+  const [station,setStation]=useState("");
+  const [fuelMessage,setFuelMessage]=useState("");
+  const fuelTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
   const [crashed, setCrashed] = useState(false);
   const [showApple,setShowApple]=useState(false);
   const [appleMounted,setAppleMounted]=useState(false);
@@ -220,6 +223,8 @@ export function App() {
         requestAnimationFrame(() => panel.scrollIntoView({ block: "nearest" }));
       }
     };
+    c.onStation=setStation;
+    c.onFuelMessage=message=>{setFuelMessage(message);clearTimeout(fuelTimer.current);fuelTimer.current=setTimeout(()=>setFuelMessage(""),4000)};
     c.onEmpty=()=>{c.engine=false;setRunning(false);setCameraStatus("Empty tank · Refuel in settings")};
     c.onCrash = state => {
       setCrashed(state);
@@ -284,6 +289,7 @@ export function App() {
       c.right = !c.right;
       c.left = false;
     }
+    if (key === "KeyK") c.stationRefuel=true;
     if (key === "KeyL") c.lights = !c.lights;
     if (key === "KeyJ") {
       c.wipers = !c.wipers;
@@ -424,8 +430,12 @@ export function App() {
       </select>}
       <RacePanel controls={controls} voiceVolume={channelVolume(sound,"voice")} start={()=>startRace(new Race("ai",true))}/>
       {outside(mode) && <MiniMap controls={controls} />}
+      {(station||fuelMessage)&&<div className="fuel-hud" role="status">
+        {station&&<><strong>APEX OASIS · FUEL & REST</strong><span>{station==="ready"?"Press K or tap to refuel":station==="stop"?"Stop beside the pump":"Turn into the forecourt and park beside a pump"}</span>{station==="ready"&&<button onClick={()=>controls.current.stationRefuel=true}>Refuel · K</button>}</>}
+        {fuelMessage&&<b>{fuelMessage}</b>}
+      </div>}
       {crashed && <button className="wreck" onClick={() => controls.current.reset++}>
-        Engine fire · Press R or tap to reset
+        Engine fire · Press R or tap to repair here
       </button>}
       <Canvas
         shadows={false}
@@ -882,7 +892,7 @@ export function App() {
       )}
       {cameraStatus && <div className="camera-status" role="status">{cameraStatus}</div>}
       <div className="help">
-        B ignition · WASD drive · Space handbrake · J wipers · O Porsche door · C camera
+        B ignition · WASD drive · Space handbrake · K refuel · J wipers · C camera
       </div>
       <div className="touch-drive" aria-label="Touch driving controls">
         {touchControls.map(({key,label,caption,icon}) => (

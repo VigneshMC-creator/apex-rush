@@ -17,6 +17,7 @@ const legalPosition=(v:unknown):v is Position=>{
     (p.distance===undefined||(Number.isFinite(p.distance)&&Math.abs(p.distance)<1e7))&&
     (p.rpm===undefined||(Number.isFinite(p.rpm)&&p.rpm>=0&&p.rpm<10000))&&
     (p.gear===undefined||(Number.isInteger(p.gear)&&p.gear>=-1&&p.gear<=8))&&
+    (p.scratches===undefined||(Array.isArray(p.scratches)&&p.scratches.length===4&&p.scratches.every(v=>Number.isFinite(v)&&v>=0&&v<=1)))&&
     (p.fuel===undefined||(Number.isFinite(p.fuel)&&p.fuel>=0&&p.fuel<=1))&&
     (p.neonColor===undefined||Object.hasOwn(neonColors,p.neonColor))&&
     (p.temp===undefined||(Number.isFinite(p.temp)&&p.temp>=0&&p.temp<=50))&&

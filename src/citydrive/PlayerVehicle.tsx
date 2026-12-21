@@ -11,12 +11,13 @@ import {
 } from "./physics";
 
 import { outside, useShadow } from "./Vehicles";
-import { automotivePaint, exteriorGlass, rubberDetail } from "./VehicleFinish";
+import { automotivePaint, exteriorGlass, rubberDetail, scratchFinish } from "./VehicleFinish";
 import { createVehicleReflection } from "./VehicleReflection";
 import type { Controls } from "./DriveScene";
 import {mercedesCabin} from "./MercedesCabin";
 
 function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
+  const scratches=scratchFinish();
   const root = scene.clone(true);
   root.name = id;
   root.updateMatrixWorld(true);
@@ -157,6 +158,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
           finish.roughness=.225;
           finish.envMapIntensity=1.26;
         }
+        scratches.apply(finish);
         finishes.set(original, finish);
         owned.add(finish);
       }
@@ -181,7 +183,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
   }
   const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
   const cabin=id==="amg"?mercedesCabin(root):null;
-  return { root,cabin, wheels,finishes,indicator,bmwLight,bmwPaint, lamps, glazing, owned, reflective };
+  return { root,cabin, wheels,finishes,scratches,indicator,bmwLight,bmwPaint, lamps, glazing, owned, reflective };
 }
 
 export function PlayerVehicle({
@@ -225,6 +227,7 @@ export function PlayerVehicle({
     for (const { mesh, cabin, tinted } of car.glazing)
       mesh.material = tinted;
     car.root.updateWorldMatrix(true, false);
+    car.scratches.update(car.root,drive.scratches);
     car.cabin?.update(controls.current,drive,clock.elapsedTime,gl,scene,!exterior);
     up.setFromMatrixColumn(car.root.matrixWorld, 1).normalize();
     for (const { axle, spin, radius, height, front } of car.wheels) {

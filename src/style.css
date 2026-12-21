@@ -1085,3 +1085,9 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
 .video-call>small{color:#a3cbda;font-size:11px}
 .race-hud .call-return{border-color:#76c9ff;background:#15364b;color:#d8f1ff;font-size:12px}
 @media(max-width:550px){.video-call{max-height:calc(100dvh - max(126px, 15dvh + 43px) - 67px - env(safe-area-inset-top))}}
+
+.fuel-hud{position:absolute;z-index:8;left:50%;top:15%;transform:translateX(-50%);display:grid;gap:5px;justify-items:center;max-width:min(340px,calc(100% - 30px));padding:10px 14px;color:#ecf7ff;background:#102336e8;border:1px solid #7dc6eb70;border-radius:12px;box-shadow:0 6px 24px #0005;text-align:center;font:12px system-ui}
+.fuel-hud strong{font-size:13px;color:#8bddff;letter-spacing:.05em}
+.fuel-hud b{color:#b8f7bb}
+.fuel-hud button{cursor:pointer;color:#ecfff4;background:#216e58;border:1px solid #8df2bd;border-radius:8px;padding:8px 15px;font-weight:700}
+@media(max-width:550px){.fuel-hud{top:auto;bottom:calc(275px + env(safe-area-inset-bottom));font-size:11px;max-width:220px}}

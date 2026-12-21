@@ -794,3 +794,60 @@ test("tunnels follow every region road and fade acoustics at both portals",()=>{
   assert.equal(channelVolume({...defaultSound,master:50,music:60},"music"),.3);
   assert.equal(channelVolume({...defaultSound,master:0},"voice"),0);
 });
+
+import {desertStation,desertStationPoint,desertStationPump,desertStationExtent,scenicGroundSurface,scenicBankHeight,duneWidth} from "../src/citydrive/physics.ts";
+test("desert fuel and parking forecourt is connected to the road and K refueling requires a stop at the pumps",()=>{
+  const drive=new Drive("dunes");
+  const pump=desertStationPoint(17,-6016);
+  drive.setVisualMotion(pump.x,pump.z,0,0,0,0,false);
+  drive.fuel=.28;
+  assert.equal(desertStationPump(drive.x,drive.z),true);
+  assert.equal(drive.stationFuel("bmw-e30"),"Refueled · Tank full");
+  assert.equal(drive.fuel,1);
+  drive.speed=15;
+  assert.match(drive.stationFuel("bmw-e30"),/Park beside/);
+  drive.speed=0;drive.z=0;
+  assert.match(drive.stationFuel("bmw-e30"),/Find the Apex Oasis/);
+  assert.ok(desertStationExtent(desertStation.z)>45);
+  assert.equal(desertStationExtent(desertStation.start),5.94);
+  const parked=new Drive("dunes"),lot=desertStationPoint(25,-5967);
+  parked.setVisualMotion(lot.x,lot.z,0,0,0,0,false);
+  for(let i=0;i<120;i++)parked.step({...input,gas:0,powered:false},"bmw-e30",1/120);
+  assert.ok(Math.abs(parked.x-lot.x)<.05);
+  assert.ok(!parked.crashed);
+  assert.ok(Math.abs(scenicGroundSurface("dunes",lot.x,lot.z)-lot.y)<.12);
+});
+test("desert guardrail scrape records damage and an impact sound without requiring a total wreck",()=>{
+  const drive=new Drive("dunes"),z=-60;
+  drive.closedCourse=true;
+  drive.setVisualMotion(duneX(z)+4.85*duneWidth(z),z,0,31,0,0,false);
+  drive.vx=2;drive.vz=-8;
+  for(let i=0;i<120;i++)drive.step({...input,gas:0},"bmw-e30",1/120);
+  assert.ok(drive.collisionSerial>0);
+  assert.ok(drive.scratches.some(v=>v>0));
+  assert.ok(!drive.crashed);
+});
+test("head-on multiplayer contact causes impact damage without reversing either driver's velocity",()=>{
+  const drive=new Drive("dunes");
+  drive.closedCourse=true;
+  drive.setVisualMotion(2.4,-8,0,50,0,0,false);
+  drive.vz=-15;
+  drive.friendContact={x:2.4,z:-12.4,yaw:Math.PI,car:"bmw-e30",side:1,speed:60};
+  for(let i=0;i<8;i++)drive.step({...input,gas:0},"bmw-e30",1/120);
+  assert.ok(drive.crashed);
+  assert.ok(drive.collisionSerial>0);
+  assert.ok(drive.vz<=.001);
+  const {x,z,yaw}=drive;
+  drive.repairAtCrash();
+  assert.equal(drive.crashed,false);
+  assert.equal(drive.x,x);assert.equal(drive.z,z);assert.equal(drive.yaw,yaw);
+  assert.equal(drive.speed,0);assert.deepEqual(drive.scratches,[0,0,0,0]);
+});
+test("scenic terrain anchors match the rendered terrain grid samples",()=>{
+  for(const map of ["dunes","alpine","snow"]){
+    const z=-6000,d=17;
+    const center=map==="dunes"?duneX(z):map==="alpine"?passX(z):snowX(z);
+    const width=map==="dunes"?duneWidth(z):map==="alpine"?passWidth(z):snowWidth(z);
+    assert.ok(Math.abs(scenicGroundSurface(map,center+d*width,z)-scenicBankHeight(map,z,d))<.000001);
+  }
+});

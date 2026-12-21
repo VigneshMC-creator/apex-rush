@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import { roadTunnels,tunnelSection,worldGates,gatePair,worldRoute as regionRoute,scenicLength,scenicCenter,scenicPath,type RoadMap,snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
+import { desertStation,desertStationPoint,roadTunnels,tunnelSection,worldGates,gatePair,worldRoute as regionRoute,scenicLength,scenicCenter,scenicPath,type RoadMap,snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
 export type Point = { x: number; z: number; name?: string };
 const streets = [
   "Westgate",
@@ -74,6 +74,7 @@ function scenicStops(map:RoadMap):Point[]{
   const interval=map==="dunes"?3000:5000;
   for(let km=interval;km<length;km+=interval)points.push({...scenicPin(map,-km),name:mapTitle[map]+" · "+km/1000+" km"});
   points.push({...scenicPin(map,-length),name:destinations[1]});
+  if(map==="dunes"){const p=desertStationPoint(17,-6016);points.push({name:desertStation.name,x:p.x,z:p.z})}
   return [...points,...tunnelStops(map)];
 }
 export function routeForMap(map:RoadMap,start:Point,end:Point,range=Infinity):Point[]{

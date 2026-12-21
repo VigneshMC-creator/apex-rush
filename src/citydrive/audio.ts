@@ -146,3 +146,34 @@ export function clickAudio(start = false) {
   o.start(t);
   o.stop(t + (start ? 0.42 : 0.1));
 }
+
+let crashBuffer:AudioBuffer|undefined,scrapeBuffer:AudioBuffer|undefined;
+function contactSample(context:AudioContext,scrape:boolean){
+  const rate=context.sampleRate,duration=scrape?.55:.7;
+  const buffer=context.createBuffer(1,Math.floor(rate*duration),rate),data=buffer.getChannelData(0);
+  let seed=1974,previous=0,body=0;
+  for(let i=0;i<data.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const noise=seed/4294967296*2-1,t=i/rate;
+    body+=.085*(noise-body);
+    const grit=noise-previous;previous=noise;
+    const ring=Math.sin(t*2*Math.PI*721)+.42*Math.sin(t*2*Math.PI*1181)+.24*Math.sin(t*2*Math.PI*1753);
+    const pulse=scrape?Math.min(1,t/.035)*Math.min(1,(duration-t)/.17):Math.exp(-t*14);
+    const sit=scrape?(grit*.22+ring*.09*Math.sin(t*36)):body*.65+grit*.30+ring*.11*Math.exp(-t*4);
+    const thud=scrape?0:.52*Math.sin(2*Math.PI*(64*t+4*(1-Math.exp(-t*45))))*Math.exp(-t*22);
+    data[i]=Math.tanh((sit*pulse+thud)*1.55)*.9;
+  }
+  return buffer;
+}
+export function impactAudio(strength:number,scrape:boolean){
+  if(!ctx||!effectsBus||ctx.state!=="running")return;
+  const source=ctx.createBufferSource(),gain=ctx.createGain();
+  if(scrape)scrapeBuffer??=contactSample(ctx,true);
+  else crashBuffer??=contactSample(ctx,false);
+  source.buffer=scrape?scrapeBuffer!:crashBuffer!;
+  source.playbackRate.value=.94+Math.random()*.15;
+  gain.gain.value=(scrape?.22:.62)*Math.max(.12,Math.min(1, strength));
+  source.connect(gain).connect(effectsBus);
+  source.onended=()=>{source.disconnect();gain.disconnect()};
+  source.start();
+}

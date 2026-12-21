@@ -61,6 +61,39 @@ export const snowWidth=(z:number)=>Math.hypot(1,(snowX(z+1)-snowX(z-1))*.5);
 const snowOffset=(x:number,z:number)=>x-snowX(z);
 export const duneWidth=(z:number)=>Math.hypot(1,(duneX(z+1)-duneX(z-1))*.5);
 const duneOffset=(x:number,z:number)=>x-duneX(z);
+export const desertStation={name:"Apex Oasis Fuel & Rest",z:-6000,start:-6080,end:-5920,parkingStart:-5988,parkingEnd:-5948};
+export function desertStationExtent(z:number){
+  const t=Math.max(0,Math.min(1,(z-desertStation.start)/27,(desertStation.end-z)/27));
+  return 5.94+44*t*t*(3-2*t);
+}
+export const desertStationOffset=(x:number,z:number)=>(x-duneX(z))/duneWidth(z);
+export function desertStationPoint(offset:number,z:number){
+  return {x:duneX(z)+offset*duneWidth(z),z,y:duneY(z)};
+}
+export function desertStationNearby(x:number,z:number){
+  return z>=desertStation.start-42&&z<=desertStation.end+42&&desertStationOffset(x,z)>-13;
+}
+export function desertStationPaved(x:number,z:number){
+  const offset=desertStationOffset(x,z);
+  return offset>=0&&offset<=desertStationExtent(z);
+}
+export function desertStationPump(x:number,z:number){
+  const offset=desertStationOffset(x,z);
+  return z>=-6038&&z<=-5990&&offset>=10&&offset<=30;
+}
+export function desertStationClear(x:number,z:number,radius=0){
+  if(z+radius<desertStation.start||z-radius>desertStation.end)return true;
+  return desertStationOffset(x,z)>desertStationExtent(z)+radius+2||desertStationOffset(x,z)<-radius;
+}
+export const desertStationSolids=[
+  {offset:41,z:-6004,width:13,depth:31},
+  ...[-6027,-6016,-6005].map(z=>({offset:21,z,width:1.15,depth:1.3})),
+  ...[-6031,-6001].flatMap(z=>[14,28].map(offset=>({offset,z,width:.55,depth:.55}))),
+  {offset:39,z:-5960,width:1.2,depth:1.2},
+  {offset:9.5,z:-6068,width:.4,depth:.45},{offset:9.5,z:-5932,width:.4,depth:.45},
+  {offset:19,z:-5950,width:.2,depth:.2},
+  {offset:41,z:-6037,width:2.1,depth:.7},{offset:41,z:-5987,width:2.1,depth:.7}
+];
 export function crossesDunesFinish(previousZ:number,x:number,z:number,line:number){
  return previousZ>line&&z<=line&&Math.abs(x-duneX(z))<5.9*duneWidth(z);
 }
@@ -108,6 +141,35 @@ export function passWidth(z:number){
 }
 // Conservatively test a scenic object's full footprint against both verges.
 // The extra metre covers interpolation between one-metre samples.
+export const scenicBankOffsets=[6,7,9,12,17,24,34,48,70,95,130,190,260,360,520];
+export function scenicBankHeight(map:RoadMap,z:number,d:number){
+  const {abs,sin,cos,max}=Math;
+  if(map==="dunes"){
+    const r=max(0,abs(d)-7);
+    const apron=d>0&&z>=desertStation.start&&z<=desertStation.end?max(0,Math.min(1,(d-desertStationExtent(z)-14)/10)):1;
+    return duneY(z)-.08+apron*(r*(.105+.076*sin(d/19+z/55)+.055*cos(d/27-z/38))+
+      max(0,r-115)*(.25+.11*sin(d/25+z/43)+.08*cos(z/12)));
+  }
+  if(map==="snow")return snowY(z)-.08+max(0,abs(d)-7)*(.37+.19*sin(z/58+d/47)+.17*cos(z/31-d/99))+
+    max(0,abs(d)-56)*(.43+.14*cos(z/90+d/49));
+  return passY(z)-.08+max(0,abs(d)-7)*(.42+.24*sin(z/53+d/66)+.18*cos(z/16+d/92))+
+    max(0,abs(d)-43)*(.32+.26*sin(z/122+d/18));
+}
+export function scenicGroundSurface(map:RoadMap,x:number,z:number){
+  const center=map==="snow"?snowX:map==="dunes"?duneX:passX;
+  const width=map==="snow"?snowWidth:map==="dunes"?duneWidth:passWidth;
+  const road=map==="snow"?snowY:map==="dunes"?duneY:passY;
+  const a=Math.floor(z/2)*2,b=a+2,v=(z-a)/2;
+  const d=(x-(center(a)*(1-v)+center(b)*v))/(width(a)*(1-v)+width(b)*v);
+  if(Math.abs(d)<=6)return road(a)*(1-v)+road(b)*v;
+  const offsets=d<0?scenicBankOffsets.map(o=>-o).reverse():scenicBankOffsets;
+  const found=offsets.findIndex(o=>o>=d);
+  const k=found<0?offsets.length-2:Math.max(0,found-1);
+  const lo=offsets[k],hi=offsets[k+1],u=Math.max(0,Math.min(1,(d-lo)/(hi-lo)));
+  const y00=scenicBankHeight(map,a,lo),y01=scenicBankHeight(map,a,hi);
+  const y10=scenicBankHeight(map,b,lo),y11=scenicBankHeight(map,b,hi);
+  return v<=u?y00*(1-u)+y01*(u-v)+y11*v:y00*(1-v)+y10*(v-u)+y11*u;
+}
 export function passClear(x:number,z:number,r:number){
   for(let i=Math.floor(z-r);i<=Math.ceil(z+r);i++)
     if(Math.abs(x-passX(i))<6*passWidth(i)+r+1)return false;
@@ -396,7 +458,7 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
 
 export function roadSurface(map: RoadMap, x: number, z: number) {
   if(map==="snow")return Math.abs(snowOffset(x,z))<5.5*snowWidth(z)?"asphalt":"grass";
-  if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)?"asphalt":"grass";
+  if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)||desertStationPaved(x,z)?"asphalt":"grass";
   if(map==="alpine")return Math.abs(passOffset(x,z))<5.5*passWidth(z)?"asphalt":"grass";
   if (map === "valley") return valleySpur(x,z)||Math.abs(valleyOffset(x,z)) < 5.5 ? "asphalt" : "grass";
   if (map !== "city")
@@ -585,11 +647,16 @@ export class Drive {
   previousRoll = 0;
   trafficTime = 0;
   impact = 0;
+  scratches=[0,0,0,0];
+  collisionSerial=0;
+  collisionSound=0;
+  collisionScrape=false;
+  private lastCollision=-Infinity;
   crashed = false;
   closedCourse=false;
   windX=0;windZ=0;storm=0;
   remoteObstacle?:{x:number;z:number;yaw:number;car:Car};
-  friendContact?:{x:number;z:number;yaw:number;car:Car;side:1|-1};
+  friendContact?:{x:number;z:number;yaw:number;car:Car;side:1|-1;speed?:number;gear?:number};
   trafficSync?:{map:RoadMap;phases:number[]};
   private appliedTraffic?:{map:RoadMap;phases:number[]};
   private followTraffic(dt:number){
@@ -694,6 +761,11 @@ export class Drive {
   fuel = 1;
   private tanks:Record<Car,number>={"bmw-e30":1,porsche:1,amg:1};
   refuel(car:Car){ this.fuel=this.tanks[car]=1; }
+  stationFuel(car:Car){
+    if(this.map!=="dunes"||!desertStationPump(this.x,this.z))return "Find the Apex Oasis pumps at 6 km.";
+    if(this.crashed||this.speed>4||this.closedCourse)return "Park beside a fuel pump to refuel.";
+    this.refuel(car);return "Refueled · Tank full";
+  }
   private instruments(input:Input,car:Car,dt:number){
     const on=input.powered!==false && !this.crashed && this.tanks[car]>0;
     const load=Number(!this.braking && input.gas*(this.gear<0?-1:1)>0);
@@ -729,13 +801,21 @@ export class Drive {
   reset(map = this.map) {
     Object.assign(this, new Drive(map), { scenery: this.scenery, wetness: this.wetness, tanks:this.tanks,fuel:this.fuel });
   }
+  repairAtCrash(){
+    this.crashed=false;this.crashAge=0;this.impact=0;this.scratches.fill(0);
+    this.vx=this.vz=this.speed=this.yawRate=this.steer=this.previousSteer=0;
+    this.pitch=this.previousPitch=this.roll=this.previousRoll=this.tireSlip=0;
+    this.handbrake=0;this.braking=false;this.gear=1;this.rpm=0;
+    this.previousX=this.x;this.previousZ=this.z;this.previousYaw=this.yaw;
+    this.acc=0;
+  }
   crossRegion(entry:GatewayEntry){
-    const rpm=this.rpm,gear=this.gear,distance=this.wheelDistance;
+    const rpm=this.rpm,gear=this.gear,distance=this.wheelDistance,scratches=[...this.scratches];
     this.reset(entry.map);
     this.setVisualMotion(entry.x,entry.z,entry.yaw,entry.speed,0,distance,false);
     this.vx=-Math.sin(entry.yaw)*entry.speed/3.6;
     this.vz=-Math.cos(entry.yaw)*entry.speed/3.6;
-    this.rpm=rpm;this.gear=gear;
+    this.rpm=rpm;this.gear=gear;this.scratches=scratches;
   }
   step(input: Input, car: Car, delta: number) {
     this.acc += Math.min(delta, 0.05);
@@ -790,27 +870,39 @@ export class Drive {
   hitX=0;
   hitZ=-1;
 
+  private markContact(nx:number,nz:number,incoming:number,tangent:number,threshold=15){
+    const severity=Math.min(1,Math.max(0,incoming)/threshold);
+    const scrape=incoming<2.6&&Math.abs(tangent)>2;
+    if(incoming<.45&&!scrape)return;
+    const hitX=-nx*Math.cos(this.yaw)+nz*Math.sin(this.yaw);
+    const hitZ=-nx*Math.sin(this.yaw)-nz*Math.cos(this.yaw);
+    if(!this.crashed&&severity>this.impact){this.hitX=hitX;this.hitZ=hitZ}
+    this.impact=Math.max(this.impact,severity);
+    const elapsed=this.trafficTime-this.lastCollision;
+    if(elapsed<.28&&severity<this.collisionSound+.22)return;
+    this.lastCollision=this.trafficTime;
+    this.collisionSerial++;
+    this.collisionScrape=scrape;
+    this.collisionSound=Math.max(.12,severity,scrape?Math.min(.6,Math.abs(tangent)*.025):0);
+    const side=Math.abs(hitX)>Math.abs(hitZ)?(hitX<0?0:1):(hitZ<0?2:3);
+    this.scratches[side]=Math.min(1,this.scratches[side]+.13+.54*severity+(scrape?.12:0));
+  }
   private strike(nx:number,nz:number,restitution=.16){
     const incoming=-(this.vx*nx+this.vz*nz);
-    if(incoming<=0)return;
     const tangent=this.vx*nz-this.vz*nx;
+    this.markContact(nx,nz,incoming,tangent);
+    if(incoming<=0)return;
     const bounce=incoming>1?Math.min(5,incoming*restitution):0;
     const slide=tangent*Math.max(.48,1-Math.max(0,incoming-5)*.022);
     this.vx=nx*bounce+nz*slide;
     this.vz=nz*bounce-nx*slide;
     const severity=Math.min(1,incoming/15);
-    if(!this.crashed && severity>this.impact){
-      this.hitX=-nx*Math.cos(this.yaw)+nz*Math.sin(this.yaw);
-      this.hitZ=-nx*Math.sin(this.yaw)-nz*Math.cos(this.yaw);
-    }
-    this.impact=Math.max(this.impact,severity);
     if(incoming>5){
       this.yawRate+=Math.max(-1.6,Math.min(1.6,tangent*.085))*severity;
       this.roll+=this.hitX*.10*severity;
       this.pitch+=this.hitZ*.105*severity;
     }
   }
-
   // Wrecks retain tangential momentum but never accept throttle or steering.
   private slide(car:Car,dt:number){
     this.crashAge+=dt;
@@ -879,6 +971,12 @@ export class Drive {
           this.contactSolid(prop.x, prop.z, prop.halfX + extentX, prop.halfZ + extentZ);
       }
     }
+    if(this.map==="dunes"&&desertStationNearby(this.x,this.z)){
+      for(const solid of desertStationSolids){
+        const p=desertStationPoint(solid.offset,solid.z);
+        this.contactSolid(p.x,p.z,solid.width/2+extentX,solid.depth/2+extentZ);
+      }
+    }
     if(this.map==="valley"&&valleySpur(this.x,this.z,2)){
       const center=this.x>0?220:-220;
       if(Math.abs(this.z-center)>4.8){
@@ -890,12 +988,13 @@ export class Drive {
       const width=this.map==="snow"?snowWidth(this.z):this.map==="dunes"?duneWidth(this.z):this.map==="alpine"?passWidth(this.z):1;
       const lateral = valleyOffset(this.x,this.z);
       if (Math.abs(lateral)>3.3) {
-        const dx = valleyOffset(this.x+.1,this.z)-valleyOffset(this.x-.1,this.z);
-        const dz = valleyOffset(this.x,this.z+.1)-valleyOffset(this.x,this.z-.1);
+        const boundary=this.map==="dunes"&&lateral>0?(x:number,z:number)=>duneOffset(x,z)-(desertStationExtent(z)-5.94)*duneWidth(z):valleyOffset;
+        const dx = boundary(this.x+.1,this.z)-boundary(this.x-.1,this.z);
+        const dz = boundary(this.x,this.z+.1)-boundary(this.x,this.z-.1);
         const mag = Math.max(.001,Math.hypot(dx,dz));
         const nx=dx/mag*Math.sign(lateral), nz=dz/mag*Math.sign(lateral);
         const extent = spec.halfWidth*Math.abs(c*nx-s*nz) + spec.halfLength*Math.abs(s*nx+c*nz);
-        const overlap = (Math.abs(lateral)-5.94*width)*.2/mag + extent;
+        const overlap = (boundary(this.x,this.z)*Math.sign(lateral)-5.94*width)*.2/mag + extent;
         if (overlap > 0) {
           this.x -= nx*overlap; this.z -= nz*overlap;
           this.strike(-nx,-nz);
@@ -960,7 +1059,9 @@ export class Drive {
       if (depth > 0) {
         this.x += nx * (depth + 0.015);
         this.z += nz * (depth + 0.015);
-        // Only remove the player's inward velocity. Never inherit NPC momentum.
+        // Closing speed affects damage, while the NPC never transfers its velocity.
+        const relative=-(this.vx-t.vx)*nx-(this.vz-t.vz)*nz;
+        this.markContact(nx,nz,relative,this.vx*nz-this.vz*nx,20);
         this.strike(nx,nz,0);
       }
     }
@@ -990,9 +1091,11 @@ export class Drive {
     }
     this.x+=nx*(depth+.025);
     this.z+=nz*(depth+.025);
-    // Friendly contact only removes motion into the other car. No impact
-    // impulse, steering kick, damage or velocity transferred over the network.
+    // Use closing speed for damage without pushing or spinning the other player.
     const inward=this.vx*nx+this.vz*nz;
+    const friendSpeed=(friend.speed??0)/3.6*(friend.gear!==undefined&&friend.gear<0?-1:1);
+    const friendVx=-Math.sin(friend.yaw)*friendSpeed,friendVz=-Math.cos(friend.yaw)*friendSpeed;
+    this.markContact(nx,nz,-inward+friendVx*nx+friendVz*nz,this.vx*nz-this.vz*nx,20);
     if(inward<0){this.vx-=inward*nx;this.vz-=inward*nz}
   }
 

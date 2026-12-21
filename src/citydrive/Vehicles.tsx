@@ -17,7 +17,7 @@ import {
 import type { Controls } from "./DriveScene";
 import { OptionalAsset } from "./OptionalAsset";
 import { radiatorTexture } from "./Scenery";
-import { automotivePaint, exteriorGlass, rubberDetail } from "./VehicleFinish";
+import { automotivePaint, exteriorGlass, rubberDetail, scratchFinish } from "./VehicleFinish";
 import { createVehicleReflection } from "./VehicleReflection";
 import {
   partitionFaces,
@@ -373,6 +373,7 @@ export function Exterior({
     shade = useRef<T.Mesh>(null),
     shadow = useShadow();
   const car = useMemo(() => {
+    const scratches=scratchFinish();
     const body = file.scene.clone();
     body.name = "Porsche exterior";
     const grille = intake.scene.clone();
@@ -447,6 +448,7 @@ export function Exterior({
             : source.clone());
       owned.add(m);
       if (name === "body_main") {
+        scratches.apply(m);
         paints.add(m);
         m.roughness = 0.26;
         m.metalness = 0.44;
@@ -539,7 +541,7 @@ export function Exterior({
 
     return {
       body,
-      paints,
+      paints,scratches,
       reflection,
       owned,
       grilleMap,
@@ -570,6 +572,7 @@ export function Exterior({
     if (!active) return;
     const s = sim.current;
     car.body.updateWorldMatrix(true, false);
+    car.scratches.update(car.body,s.scratches);
     car.bodyUp.setFromMatrixColumn(car.body.matrixWorld, 1).normalize();
     for (const wheel of car.wheels) {
       const offset = wheel.pivot.z;
