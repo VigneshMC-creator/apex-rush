@@ -1,4 +1,4 @@
-import {sanitizeChat,type RoomMessage} from "./RoomMessages";
+import {sanitizeChat,sanitizeGif,gifLabel,type RoomMessage} from "./RoomMessages";
 import {normalizeNickname,savedNickname} from "./Nickname";
 import {signalPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
 import {trafficCount,type Drive,type RoadMap} from "./physics";
@@ -68,12 +68,16 @@ export class Friends {
     this.onChange?.();
   }
   markChatRead(){this.unread=0}
-  sendChat(value:string){
+  sendGif(value:string){
+    const gif=sanitizeGif(value);
+    return gif?this.sendChat("[GIF] "+gifLabel(gif),gif):false;
+  }
+  sendChat(value:string,gif?:string){
     const text=sanitizeChat(value);
     if(!this.connected||!text)return false;
     const id=crypto.randomUUID();
-    this.send({type:"chat",id,text,name:this.nickname});
-    this.addMessage({id,text,name:this.nickname,mine:true});
+    this.send({type:"chat",id,text,name:this.nickname,gif});
+    this.addMessage({id,text,name:this.nickname,mine:true,gif});
     return true;
   }
   async enableVoice(){
@@ -222,10 +226,11 @@ export class Friends {
     connection.on("data",message=>{
       if(this.connection!==connection||!message||typeof message!=="object")return;
       const data=message as {type?:string;position?:unknown;id?:string;winner?:string;map?:RoadMap;phases?:number[];
-        text?:unknown;name?:unknown;enabled?:boolean;muted?:boolean};
+        text?:unknown;gif?:unknown;name?:unknown;enabled?:boolean;muted?:boolean};
       if(data.type==="chat"&&typeof data.id==="string"&&data.id.length<80){
+        const gif=sanitizeGif(data.gif)||undefined;
         const text=sanitizeChat(data.text);
-        if(text)this.addMessage({id:data.id,text,name:this.remote?.nickname??normalizeNickname(data.name),mine:false});
+        if(text||gif)this.addMessage({id:data.id,text:text||"[GIF] "+gifLabel(gif!),name:this.remote?.nickname??normalizeNickname(data.name),mine:false,gif});
       }
       if(data.type==="voice"&&typeof data.enabled==="boolean"){
         this.friendVoice=data.enabled;this.friendMuted=!!data.muted;

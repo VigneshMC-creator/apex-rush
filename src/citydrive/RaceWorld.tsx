@@ -1,4 +1,4 @@
-import {RoomAudio,RoomChat} from "./RoomChat";
+import {RoomAudio,RoomChat,RoomNotification} from "./RoomChat";
 import {nicknameLimit,defaultNickname} from "./Nickname";
 import {Indicators} from "./Indicators";
 import {signalLit} from "./TurnSignal";
@@ -134,6 +134,8 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
   const c=controls.current,r=c.race,net=c.friends!;
   useEffect(()=>{if(r&&!r.result){setOpen(false);setChatOpen(false)}},[r]);
   useEffect(()=>{if(!net.connected)setChatOpen(false)},[net.connected]);
+  const latestUnread=net.unread>0&&!chatOpen?net.messages.slice().reverse().find(message=>!message.mine):undefined;
+  function openChat(){c.keys.clear();setOpen(false);setChatOpen(true);net.markChatRead()}
   function saveName(){net.setNickname(nickname);setNickname(net.nickname)}
   function dismiss(){setInvite(false);nextInvite.current=Date.now()+60000}
   return <section className="race-hud" aria-label="Racing and multiplayer">
@@ -147,12 +149,13 @@ export function RacePanel({controls,start}:{controls:{current:Controls};start:()
         }
       }} disabled={!!r&&!r.result}>Race</button>
       <button onClick={()=>{setChatOpen(false);setOpen(v=>!v)}}>{net.connected?"● "+(net.remote?.nickname??"Friend")+" online":"Multiplayer"}</button>
-      {net.connected&&<button className="chat-toggle" aria-label="Room chat" aria-expanded={chatOpen}
-        onClick={()=>{c.keys.clear();setOpen(false);setChatOpen(v=>!v);net.markChatRead()}}>
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 4h16v12H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h6"/></svg>{net.unread>0&&!chatOpen&&<sup>{Math.min(9,net.unread)}</sup>}
+      {net.connected&&<button className={"chat-toggle"+(net.unread>0&&!chatOpen?" has-unread":"")} aria-label="Room chat" aria-expanded={chatOpen}
+        onClick={()=>chatOpen?setChatOpen(false):openChat()}>
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 4h16v12H10l-5 4v-4H4z"/><path d="M8 9h8M8 12h6"/></svg>{net.unread>0&&!chatOpen&&<sup aria-label={net.unread+" unread messages"}>{net.unread>99?"99+":net.unread}</sup>}
       </button>}
       <span title="Apex trophies earned">🏆 {trophies}</span>
     </div>
+    {net.connected&&latestUnread&&<RoomNotification message={latestUnread} unread={net.unread} open={openChat}/>}
     <RoomAudio net={net}/>
     {chatOpen&&net.connected&&<RoomChat net={net} close={()=>setChatOpen(false)}/>}
     {invite&&!r&&!net.connected&&!open&&<div className="race-card">

@@ -759,10 +759,20 @@ test("high graphics use native phone pixels within the framebuffer and area limi
   assert.ok(resolutionStep("high",3,3,3,17,2,0)<3);
 });
 
-import {sanitizeChat,chatLimit} from "../src/citydrive/RoomMessages.ts";
+import {sanitizeChat,chatLimit,sanitizeGif,gifSource,gifLabel} from "../src/citydrive/RoomMessages.ts";
 test("private chat normalizes whitespace and rejects invalid or oversized text",()=>{
   assert.equal(sanitizeChat(null),"");
   assert.equal(sanitizeChat("    "),"");
   assert.equal(sanitizeChat("  Go\nnow\u0000 "), "Go now");
   assert.equal(Array.from(sanitizeChat("🚗".repeat(300))).length,chatLimit);
+});
+
+test("room chat preserves compound emoji and accepts only known reactions or direct HTTPS GIFs",()=>{
+  const emoji="👩‍🚀";
+  assert.equal(sanitizeChat(emoji),emoji);
+  assert.equal(sanitizeGif("race"),"race");
+  assert.equal(gifSource("race"),"./chat-gifs/race.gif");
+  assert.equal(gifLabel("race"),"Let's race");
+  assert.equal(sanitizeGif("https://example.com/reaction.GIF?x=1"),"https://example.com/reaction.GIF?x=1");
+  for(const url of ["javascript:alert(1)","http://example.com/reaction.gif","https://example.com/photo.png","https://user@example.com/reaction.gif","../race.gif"]) assert.equal(sanitizeGif(url),"");
 });

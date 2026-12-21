@@ -1014,9 +1014,9 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
  .game .mini-map,.game.exterior .speedometer{bottom:calc(123px + env(safe-area-inset-bottom))}
 }
 
-.race-actions .chat-toggle{position:relative;display:grid;place-items:center;width:36px;height:35px;padding:5px;flex-shrink:0}
-.chat-toggle sup{position:absolute;top:-5px;right:-5px;background:#ed425c;border-radius:9px;color:white;padding:2px 4px;font-size:10px}
-.room-chat{gap:9px}
+.race-actions .chat-toggle{position:relative;display:grid;place-items:center;width:52px;height:48px;padding:7px;flex-shrink:0;overflow:visible}
+.chat-toggle sup{position:absolute;z-index:2;top:-7px;right:-7px;display:grid;place-items:center;min-width:20px;height:20px;box-sizing:border-box;background:#ff3f59;border:2px solid #111b29;border-radius:12px;color:white;padding:0 4px;font:750 11px/1 system-ui;box-shadow:0 1px 7px #ff3f5966}
+.room-chat{gap:9px;max-height:calc(100dvh - 152px);overflow:auto;overscroll-behavior:contain}
 .room-chat .chat-title{justify-content:space-between}
 .room-chat .chat-title button{padding:3px 9px;font-size:18px}
 .room-chat .voice-controls{flex-wrap:wrap}
@@ -1030,5 +1030,34 @@ html,body,#root{width:100%;height:100%;margin:0;overflow:hidden}
 .chat-message small{font-size:10px;color:#b0d2dc}
 .chat-message span{font-size:12px;color:#edf5f9;white-space:pre-wrap}
 .voice-resume{justify-self:end}
-@media(max-width:550px){.race-actions button:first-child{padding-inline:7px}.race-actions button:nth-child(2){max-width:103px;padding-inline:7px}.race-actions .chat-toggle{width:30px;height:34px}.race-actions{gap:4px}.race-actions span{padding-inline:7px}}
-@media(max-height:500px){.room-chat .chat-log{max-height:100px;min-height:58px}.race-hud{max-height:calc(100dvh - 92px);overflow:visible}.room-chat{max-height:calc(100dvh - 120px);overflow:auto}}
+@media(max-width:550px){.race-actions button:first-child{padding-inline:7px}.race-actions button:nth-child(2){max-width:103px;padding-inline:7px}.race-actions .chat-toggle{width:44px;height:44px}.race-actions{gap:4px}.race-actions span{padding-inline:7px}}
+@media(max-height:500px){.room-chat .chat-log{max-height:100px;min-height:58px}.race-hud{max-height:calc(100dvh - 92px);overflow:visible}.room-chat{max-height:calc(100dvh - 152px);overflow:auto}}
+
+.race-actions .chat-toggle.has-unread{border-color:#ff6b7d;box-shadow:0 0 12px #ff3f5955}
+.race-hud .room-notification{display:flex;align-items:center;gap:11px;width:100%;min-height:58px;padding:9px 12px;text-align:left;background:#14263af5;border:1px solid #79caff;border-left:4px solid #ff4965;box-shadow:0 5px 18px #0008;white-space:normal;animation:chat-arrive .22s ease-out}
+.notification-symbol{display:grid;place-items:center;flex:none;width:35px;height:35px;border-radius:11px;background:#294a63;color:#a8e4ff;font-size:22px}
+.notification-copy{display:grid;gap:3px;min-width:0;flex:1}
+.notification-copy strong{font-size:13px;color:#f7fbff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notification-copy>span{font-size:12px;color:#d2e7f1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.notification-count{flex:none;font-size:12px;font-weight:750;color:#fff;border-radius:10px;background:#ff3f59;padding:3px 7px}
+@keyframes chat-arrive{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){.race-hud .room-notification{animation:none}}
+.room-chat .chat-gif{display:block;width:min(180px,100%);height:auto;aspect-ratio:7/4;object-fit:contain;border-radius:6px;background:#192c41}
+.room-chat .chat-tools{display:flex;gap:7px;justify-content:flex-start}
+.room-chat .chat-tools button{display:flex;align-items:center;gap:6px;min-height:36px;padding:5px 10px;font-size:16px}
+.room-chat .chat-tools button span{font:600 11px system-ui;color:#ccdbe5}
+.room-chat .chat-tools button strong{font:800 12px system-ui;color:#97d9ff}
+.room-chat .chat-tools button[aria-expanded=true],.emoji-categories button[aria-pressed=true]{background:#2c4b65;border-color:#81c9f7}
+.chat-picker{display:grid;gap:8px;padding:8px;border-radius:8px;border:1px solid #ffffff24;background:#0d1926;min-width:0}
+.emoji-categories{display:flex;gap:4px}
+.emoji-categories button{flex:1;padding:7px 3px}
+.emoji-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;max-height:155px;overflow:auto}
+.emoji-grid button{font-size:20px;line-height:1.2;padding:6px 2px;min-height:36px;border-color:transparent;background:#192a3b}
+.gif-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;max-height:182px;overflow:auto}
+.race-hud .gif-grid button{padding:0;border-radius:6px;overflow:hidden;display:grid;min-width:0}
+.gif-grid img{display:block;width:100%;aspect-ratio:7/4;object-fit:cover}
+.race-card .gif-link input{font-size:11px;padding:7px}
+.race-card .gif-link button{white-space:nowrap;font-size:11px;padding-inline:6px}
+.gif-error{color:#ff8f9c}
+@media(max-width:550px){.game .race-hud:has(.chat-toggle){top:calc(127px + env(safe-area-inset-top))}.race-actions .chat-toggle svg{width:25px;height:25px}.room-chat{max-height:calc(100dvh - 195px);overflow:auto}}
+@media(max-height:500px){.room-chat .chat-log{max-height:95px;min-height:52px}.room-chat .emoji-grid,.room-chat .gif-grid{max-height:100px}}
