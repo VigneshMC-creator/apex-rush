@@ -9,19 +9,33 @@ import type { Controls } from "./DriveScene";
 // Sample the actual frame at the periphery. Preserve the road, car and DOM HUD.
 function motionPass(){
   const strength={value:0},turn={value:0};
+  const glow={value:0},pixel={value:new T.Vector2()};
   const source={value:null as T.FramebufferTexture|null};
   const material=new T.ShaderMaterial({
-    uniforms:{source,strength,turn},depthWrite:false,depthTest:false,toneMapped:false,
+    uniforms:{source,strength,turn,glow,pixel},depthWrite:false,depthTest:false,toneMapped:false,
     vertexShader:`varying vec2 v;
       void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}`,
-    fragmentShader:`varying vec2 v;uniform sampler2D source;uniform float strength,turn;
+    fragmentShader:`varying vec2 v;uniform sampler2D source;uniform float strength,turn,glow;uniform vec2 pixel;
+      vec3 highlight(vec2 point){
+        vec3 c=texture2D(source,clamp(point,0.,1.)).rgb;
+        return c*smoothstep(.62,.94,max(c.r,max(c.g,c.b)));
+      }
       void main(){
         vec2 p=v-vec2(.5,.53);
         float edge=smoothstep(.235,.51,abs(p.x));
-        if(edge<.001)discard;
-        vec2 travel=(p+vec2(turn,0.))*strength*edge;
-        vec3 col=texture2D(source,v).rgb*.28;
-        for(int i=1;i<=6;i++)col+=texture2D(source,v-travel*float(i)/6.).rgb*.12;
+        if(edge*strength<.0001 && glow<.001)discard;
+        vec3 col=texture2D(source,v).rgb;
+        if(edge*strength>.0001){
+          vec2 travel=(p+vec2(turn,0.))*strength*edge;
+          col*=.28;
+          for(int i=1;i<=6;i++)col+=texture2D(source,v-travel*float(i)/6.).rgb*.12;
+        }
+        if(glow>.001){
+          vec2 radius=pixel*6.;
+          vec3 halo=highlight(v+vec2(radius.x,0.))+highlight(v-vec2(radius.x,0.))
+            +highlight(v+vec2(0.,radius.y))+highlight(v-vec2(0.,radius.y));
+          col+=halo*(.25*glow)*(1.-col);
+        }
         gl_FragColor=vec4(col,1.);
       }`
   });
@@ -29,14 +43,20 @@ function motionPass(){
   return {
     render(gl:T.WebGLRenderer,c:Controls){
       const s=c.here as Drive|undefined;
-      if(!s||s.speed<56||c.quality==="low"||!["chase","drone","fpv","wide","cockpit"].includes(c.mode)||(c.renderFps??60)<42)return;
+      if(!s||c.quality==="low")return;
+      const fps=c.renderFps??0;
+      const moving=s.speed>=56&&["chase","drone","fpv","wide","cockpit"].includes(c.mode)&&(c.renderFps??60)>=42;
+      const cinematic=c.quality==="high"&&fps>=46&&c.time!=="day";
+      if(!moving&&!cinematic)return;
       gl.getDrawingBufferSize(size);
       if(source.value?.image.width!==size.x||source.value.image.height!==size.y){
         source.value?.dispose();source.value=new T.FramebufferTexture(size.x,size.y);
         source.value.minFilter=source.value.magFilter=T.LinearFilter;
       }
-      strength.value=(c.mode==="cockpit"||c.mode==="wide"?.014:.042)*T.MathUtils.smoothstep(s.speed,55,170)*(s.nitroActive?1.75:1);
+      strength.value=moving?(c.mode==="cockpit"||c.mode==="wide"?.014:.042)*T.MathUtils.smoothstep(s.speed,55,170)*(s.nitroActive?1.75:1):0;
       turn.value=T.MathUtils.clamp(s.yawRate*.23,-.21,.21);
+      glow.value=cinematic?(c.time==="night"?.27:.12):0;
+      pixel.value.set(1/size.x,1/size.y);
       gl.copyFramebufferToTexture(source.value);
       const clear=gl.autoClear;gl.autoClear=false;
       try{quad.render(gl)}finally{gl.autoClear=clear}

@@ -81,6 +81,20 @@ export function concreteTexture() {
   return texture;
 }
 
+export function rockTexture() {
+  const size=512,ctx=surface(size),random=rng(32791),data=ctx.createImageData(size,size);
+  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+    const u=x/size*Math.PI*2,v=y/size*Math.PI*2;
+    const layer=Math.sin(u*9+v*4+1.5*Math.sin(v*3-u*2));
+    const fracture=Math.pow(Math.max(0,Math.cos(u*6-v*11+.75*Math.sin(u*5))),18);
+    const mineral=Math.sin(u*38+v*21)*Math.cos(v*45-u*13);
+    const value=209+layer*17+mineral*12-fracture*38+(random()-.5)*24;
+    const i=(y*size+x)*4;data.data[i]=value;data.data[i+1]=value*.985;data.data[i+2]=value*.95;data.data[i+3]=255;
+  }
+  ctx.putImageData(data,0,0);
+  return finish(ctx);
+}
+
 export function radiatorTexture() {
   const size = 128;
   const ctx = surface(size);
@@ -102,8 +116,9 @@ export function radiatorTexture() {
 }
 
 export function facade(emission = false) {
-  const x = surface(512),
+  const x = surface(1024),
     r = rng(73);
+  x.scale(2,2);
   x.fillStyle = emission ? "black" : "#abaaa5";
   x.fillRect(0, 0, 512, 512);
   if (!emission) {
@@ -138,8 +153,23 @@ export function facade(emission = false) {
       x.fillRect(a, b + 12, 82, 2);
       if (shade > 0.6) x.fillRect(a, b, 82, 24);
       if (!emission) {
+        // Layered glass, frames and slatted blinds are legible under grazing light.
+        x.fillStyle = "#19242b";
+        x.fillRect(a, b, 82, 2);x.fillRect(a, b, 2, 60);x.fillRect(a+80,b,2,60);
+        x.fillStyle = "#b6cbd42e";
+        x.fillRect(a+4,b+4,33,5);x.fillRect(a+44,b+7,32,4);
+        if((i*7+j*3)%4===0){
+          x.fillStyle="#cabfac8c";
+          for(let blind=0;blind<6;blind++)x.fillRect(a+43,b+17+blind*4,35,1.5);
+        }
         x.fillStyle = "#d4d2cb";
         x.fillRect(a - 4, b + 60, 90, 4);
+        x.fillStyle = "#4c4d4688";
+        x.fillRect(a-3,b+64,89,2);
+      } else {
+        x.fillStyle="#0007";
+        x.fillRect(a+7,b+33,13,27);
+        x.fillRect(a+52,b+47,26,13);
       }
     }
   return finish(x);

@@ -153,3 +153,48 @@ export function broadleafAtlas() {
   texture.anisotropy = 4;
   return texture;
 }
+
+// Crossed branch cards retain individual needle silhouettes at a distance.
+export function pineBranches(){
+ const p:number[]=[],uv:number[]=[],idx:number[]=[];
+ for(let i=0;i<3;i++){
+   const x=.5*Math.cos(i*Math.PI/3),z=.5*Math.sin(i*Math.PI/3),a=i*4;
+   p.push(-x,-.5,-z,x,-.5,z,x,.5,z,-x,.5,-z);
+   uv.push(0,0,1,0,1,1,0,1);idx.push(a,a+1,a+2,a,a+2,a+3);
+ }
+ const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));
+ g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));g.setIndex(idx);g.computeVertexNormals();return g;
+}
+export function pineTexture(snow=false){
+ const canvas=document.createElement("canvas");canvas.width=512;canvas.height=1024;
+ const ctx=canvas.getContext("2d")!,rnd=seededRandom(44);
+ ctx.lineCap="round";
+ function twig(x:number,y:number,dx:number,dy:number,width:number,shade:number){
+   ctx.strokeStyle="rgb("+shade+","+Math.floor(shade*1.08)+","+Math.floor(shade*.84)+")";
+   ctx.lineWidth=width;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+dx,y+dy);ctx.stroke();
+ }
+ twig(256,12,0,979,7,82);
+ for(let i=0;i<265;i++){
+   const t=rnd(),y=t*848+10,s=i%2?1:-1;
+   const w=(.25+.75*rnd())*(16+225*t**.72),h=w*(.22+rnd()*.46);
+   twig(256,y,s*w,h,4,77);
+   const shade=78+92*rnd()+34*(1-t);
+   for(let j=0;j<32;j++){
+     const u=j/32,x=256+s*w*u,v=y+h*u+Math.sin(u*3.14)*w*.063;
+     const l=(8+33*rnd())*(1-u*.65);
+     twig(x,v,s*l*.45,l,4,shade);
+     for(let k=0;k<6;k++)twig(x+s*l*.45*k/6,v+k*l/6,(rnd()-.36)*19*s,5+rnd()*14,2+rnd()*3,shade+40*rnd());
+   }
+ }
+ if(snow){
+   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+   for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++){
+     const i=(x+y*canvas.width)*4;
+     if(pixels.data[i+3]===0)continue;
+     const light=Math.max(0,Math.sin(y*.055+Math.abs(x-256)*.041))*.76;
+     for(let k=0;k<3;k++)pixels.data[i+k]=pixels.data[i+k]*(1-light)+(k===2?245:228)*light;
+   }
+   ctx.putImageData(pixels,0,0);
+ }
+ const tex=new T.CanvasTexture(canvas);tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;return tex;
+}

@@ -3,6 +3,7 @@ import { Landscape } from "./Landscape";
 import { useMemo, useLayoutEffect, useRef } from "react";
 import { TollywoodAssets } from "./TollywoodAssets";
 import { District } from "./District";
+import { HighwayScenery } from "./HighwayScenery";
 
 import * as T from "three";
 import {
@@ -121,6 +122,17 @@ export function City({
   controls: { current: Controls };
 }) {
   const lamps=useRef<T.PointLight[]>([]);
+  const pools=useRef<T.InstancedMesh>(null),poolMaterial=useRef<T.MeshBasicMaterial>(null);
+  const lampGlow=useMemo(()=>{
+    const canvas=document.createElement("canvas");canvas.width=canvas.height=128;
+    const ctx=canvas.getContext("2d")!,gradient=ctx.createRadialGradient(64,64,0,64,64,64);
+    gradient.addColorStop(0,"#fff0cbcb");gradient.addColorStop(.35,"#ffd29b84");
+    gradient.addColorStop(.78,"#e8aa4f21");gradient.addColorStop(1,"#d99c4200");
+    ctx.fillStyle=gradient;ctx.fillRect(0,0,128,128);
+    const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;
+    return texture;
+  },[]);
+  useLayoutEffect(()=>()=>lampGlow.dispose(),[lampGlow]);
   const lampPositions=useMemo(()=>{
     const result:{x:number;z:number;y:number;heading:number}[]=[];
     if(map==="city"){
@@ -179,6 +191,7 @@ export function City({
     if(clock.elapsedTime-lightUpdate.current>.18||lightUpdate.current<0){
       lightUpdate.current=clock.elapsedTime;
       const {x,z}=car,nightLevel=c.time==="night"?1:c.time==="evening"?.42:0;
+      if(poolMaterial.current)poolMaterial.current.opacity=nightLevel*.16;
       const nearby=lampPositions.map(p=>({p,d:(p.x-x)**2+(p.z-z)**2})).sort((a,b)=>a.d-b.d).slice(0,4);
       lamps.current.forEach((lamp,i)=>{
         const candidate=nearby[i];
@@ -214,10 +227,14 @@ export function City({
       o.position.set(p.x,p.y+3,p.z);o.rotation.set(0,p.heading,0);
       o.updateMatrix();poles.current?.setMatrixAt(i,o.matrix);
       o.position.y+=3;o.updateMatrix();bulbs.current?.setMatrixAt(i,o.matrix);
+      o.position.y=(map==="city"?elevation(p.z):0)+.042;
+      o.rotation.set(-Math.PI/2-(map==="city"?Math.atan(slope(p.z)):0),0,0);
+      o.scale.set(17,22,1);o.updateMatrix();pools.current?.setMatrixAt(i,o.matrix);o.scale.set(1,1,1);
     });
     if(poles.current)poles.current.count=lampPositions.length;
     if(bulbs.current)bulbs.current.count=lampPositions.length;
-    for (const r of [poles, bulbs])
+    if(pools.current)pools.current.count=lampPositions.length;
+    for (const r of [poles, bulbs, pools])
       if (r.current) r.current.instanceMatrix.needsUpdate = true;
   }, [lampPositions]);
   const marks = useRef<T.InstancedMesh>(null);
@@ -341,6 +358,7 @@ export function City({
       {map !== "city" && (
         <>
           <RoadsideGround />
+          {map === "highway" && <HighwayScenery wall={wall} lights={lights} night={night}/>}
           <mesh
             position={[0, 0.021, 0]}
             rotation={[-Math.PI / 2, 0, 0]}
@@ -389,6 +407,11 @@ export function City({
           emissive="#ffdfaa"
           emissiveIntensity={night ? 10 : 0}
         />
+      </instancedMesh>
+      <instancedMesh ref={pools} args={[undefined,undefined,550]} visible={night} renderOrder={2}>
+        <planeGeometry/>
+        <meshBasicMaterial ref={poolMaterial} map={lampGlow} transparent depthWrite={false} toneMapped={false}
+          blending={T.AdditiveBlending} opacity={0}/>
       </instancedMesh>
       {Array.from({length:4},(_,i)=><pointLight key={i} ref={v=>{if(v)lamps.current[i]=v}} distance={48} decay={2} color="#ffe5bb" intensity={0}/>)}
     </>

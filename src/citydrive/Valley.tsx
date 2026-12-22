@@ -5,6 +5,8 @@ import * as T from "three";
 import {tunnelClearance,valleySpur,circuit, valleyHeight, valleyOffset, valleyPoint, vehicleSpecs, type Drive} from "./physics";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {roadVehicle,createRoadReflection,roadFinish} from "./WetRoad";
+import {barkTexture,broadleafAtlas,pineBranches,pineTexture} from "./FoliageAtlas";
+import {rockTexture} from "./Scenery";
 import type {Controls} from "./DriveScene";
 
 const {sin,cos,abs,exp,max,min}=Math;
@@ -33,8 +35,13 @@ function populate() {
   const geometries=new Set<T.BufferGeometry>();
   const materials=new Set<T.Material>();
   const batches=new Map<string,{shape:T.BufferGeometry,mat:T.Material,items:Item[],shade:boolean}>();
-  const cube=new T.BoxGeometry(), pine=new T.ConeGeometry(1,1,7),
-    boulder=new T.DodecahedronGeometry(1,0);
+  const cube=new T.BoxGeometry(), pine=pineBranches(), shrubCards=pineBranches(), trunk=new T.CylinderGeometry(.65,1,1,8),
+    boulder=new T.DodecahedronGeometry(1,1);
+  const bark=barkTexture(),needles=pineTexture(),shrubMap=broadleafAtlas(),stoneMap=rockTexture();
+  const foliage=new T.MeshLambertMaterial({map:needles,alphaTest:.42,side:T.DoubleSide});
+  const shrubFoliage=new T.MeshLambertMaterial({map:shrubMap,alphaTest:.42,side:T.DoubleSide});
+  const timber=new T.MeshStandardMaterial({map:bark,bumpMap:bark,bumpScale:.035,roughness:.97});
+  const stone=new T.MeshStandardMaterial({map:stoneMap,bumpMap:stoneMap,bumpScale:.06,roughness:.95,flatShading:true});
   const rail=railSection(), steel=galvanizedSteel();
   const galvanized=new T.MeshStandardMaterial({map:steel,metalness:.48,roughness:.39,side:T.DoubleSide});
   const matte=new T.MeshLambertMaterial({flatShading:true});
@@ -44,7 +51,7 @@ function populate() {
     obj.updateMatrix();
     const tile=Math.floor(obj.position.x/240)+":"+Math.floor(obj.position.z/240);
     const key=(lit?"lit":shape.uuid)+tile;
-    if(!batches.has(key))batches.set(key,{shape,mat:shape===rail?galvanized:lit?bulb:matte,items:[],shade:!lit});
+    if(!batches.has(key))batches.set(key,{shape,mat:shape===rail?galvanized:shape===pine?foliage:shape===shrubCards?shrubFoliage:shape===trunk?timber:shape===boulder?stone:lit?bulb:matte,items:[],shade:!lit});
     batches.get(key)!.items.push({matrix:obj.matrix.clone(),color});
   }
   function block(x:number,y:number,z:number,w:number,h:number,d:number,color:number,lit=false,angle=0) {
@@ -59,19 +66,27 @@ function populate() {
     obj.quaternion.setFromUnitVectors(up,dir.normalize());
     instance(cube,color,lit);
   }
-  const ground=new T.MeshLambertMaterial({vertexColors:true, flatShading:true});
+  const ground=new T.MeshStandardMaterial({vertexColors:true,roughness:.96,envMapIntensity:.25});
+  ground.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace("#include <map_fragment>",`#ifdef USE_MAP
+      vec3 terrainTexture=texture2D(map,vMapUv).rgb;
+      float turfLuma=dot(terrainTexture,vec3(.27,.63,.10));
+      diffuseColor.rgb*=clamp(.12+turfLuma*3.4,.38,1.33);
+    #endif`);
+  };
   materials.add(ground);
   // Shared boundary samples keep neighbouring terrain tiles watertight.
   for(let i=-5;i<3;i++)for(let j=-6;j<6;j++){
     const g=new T.PlaneGeometry(240,240,30,30).rotateX(-Math.PI/2);
-    const p=g.attributes.position, colors=[], tint=new T.Color();
+    const p=g.attributes.position, colors=[], uv=g.attributes.uv, tint=new T.Color();
     for(let k=0;k<p.count;k++){
       const x=p.getX(k)+i*240+120,z=p.getZ(k)+j*240+120;
       const h=terrain(x,z), relief=h-valleyHeight(z);
       p.setY(k,h);
-      tint.set(relief>116+10*sin(x*.12)?0xffeee5:relief>37?0x635f68:
-        relief>13?0x55584b:h<-5?0x76624e:0x798149);
-      tint.multiplyScalar(.78+.37*rnd());
+      uv.setXY(k,x/3.2,z/3.2);
+      tint.set(relief>116+10*sin(x*.12)?0xdedede:relief>37?0x77746c:
+        relief>13?0x4b5740:h<-5?0x665342:0x485c32);
+      tint.multiplyScalar(.83+.24*rnd()+.08*sin(x*.04+z*.07));
       colors.push(tint.r,tint.g,tint.b);
     }
     g.setAttribute("color",new T.Float32BufferAttribute(colors,3));
@@ -90,14 +105,9 @@ function populate() {
         obj.rotation.set(rnd(),rnd(),rnd());instance(boulder,0x766c68);continue;
       }
       const h=6+rnd()*14;
-      block(x,y+h*.12-1,z,.022*h,.42*h+2,.022*h,0x50372a);
-      const leaf=[0x16423a,0x214b3a,0x27513e,0x485d34,0x254644,0x315438][n%6];
-      for(let tier=0;tier<3;tier++){
-        const w=h*(.22-tier*.04);
-        obj.position.set(x,y+h*(.36+tier*.19),z);
-        obj.rotation.y=rnd()*6;obj.scale.set(w,h*.51,w);
-        instance(pine,leaf);
-      }
+      obj.position.set(x,y+h*.41,z);obj.scale.set(h*.016,h*.85,h*.016);obj.rotation.set(0,rnd()*6,0);instance(trunk,0xa28a74);
+      const leaf=[0x7b966d,0x8c9b73,0x718966,0x9ca47c,0x718c75,0x80966e][n%6];
+      obj.position.set(x,y+h*.58,z);obj.rotation.set(0,rnd()*6,0);obj.scale.set(h*.53,h*.94,h*.53);instance(pine,leaf);
     }
   }
   // One continuous, metric road ribbon with a matching collision boundary.
@@ -149,19 +159,14 @@ function populate() {
             obj.position.set(shrub.x,landHeight(shrub.x,shrub.z)+h*.2,shrub.z);
             obj.scale.set(h*1.35,h*.82,h);
             obj.rotation.set(.1,j+.34,.2);
-            instance(boulder,[0x455329,0x536932,0x987331,0x63422b][(i/2+j)%4]);
+            instance(shrubCards,[0xa1b183,0xb8b994,0xc1bb8d,0x9eaa79][(i/2+j)%4]);
           }
         }
         if(i%9===0 && !bridge && abs(u.z)>145){
           const t=valleyPoint(a,side*(11+rnd()*4)),h=7+rnd()*9;
           const base=landHeight(t.x,t.z);
-          block(t.x,base+h*.2-1,t.z,.35,h*.48+2,.35,0x40291e);
-          for(let m=0;m<3;m++){
-            const w=h*(.205-.034*m);
-            obj.position.set(t.x,base+h*(.4+.17*m),t.z);
-            obj.rotation.y=rnd()*5;obj.scale.set(w,h*.53,w);
-            instance(pine,[0x133c35,0x215344,0x396043][m]);
-          }
+          obj.position.set(t.x,base+h*.41,t.z);obj.scale.set(h*.017,h*.85,h*.017);obj.rotation.set(0,rnd()*6,0);instance(trunk,0x9b806c);
+          obj.position.set(t.x,base+h*.58,t.z);obj.rotation.set(0,rnd()*6,0);obj.scale.set(h*.54,h*.94,h*.54);instance(pine,0x91a281);
         }
       }
     }
@@ -228,8 +233,8 @@ function populate() {
     mesh.computeBoundingSphere();geometries.add(shape);materials.add(mat);world.add(mesh);
   }
   for(const mesh of world.children){mesh.updateMatrix();mesh.matrixAutoUpdate=false;}
-  return {world,asphalt,dispose(){
-    steel.dispose();
+  return {world,asphalt,ground,dispose(){
+    steel.dispose();bark.dispose();needles.dispose();shrubMap.dispose();stoneMap.dispose();
     world.traverse(o=>{if(o instanceof T.InstancedMesh)o.dispose()});
     geometries.forEach(g=>g.dispose());materials.forEach(m=>m.dispose());
   }};
@@ -239,6 +244,7 @@ type Props={sim:{current:Drive};controls:{current:Controls}};
 export function Valley({sim,controls}:Props){
   const scene=useMemo(populate,[]);
   const maps=useSurfaceMaps("road",1,1);
+  const grass=useSurfaceMaps("grass",1,1);
   const uniforms=useMemo(()=>({t:{value:0},dusk:{value:1},night:{value:0}}),[]);
   const road=useMemo(()=>{
     const wet={value:0}, rear=roadVehicle(), mirror=createRoadReflection();
@@ -252,6 +258,11 @@ export function Valley({sim,controls}:Props){
     road.material.normalScale.set(.72,.72);
     road.material.color.setRGB(2.95,3.24,3.43);road.material.needsUpdate=true;
   },[road,maps]);
+  useEffect(()=>{
+    if(!grass)return;
+    scene.ground.map=grass.color;scene.ground.normalMap=grass.normal;
+    scene.ground.normalScale.setScalar(.38);scene.ground.needsUpdate=true;
+  },[scene,grass]);
   useEffect(()=>()=>{scene.dispose();road.material.dispose();road.mirror.dispose()},[scene,road]);
   const previous=useRef(0);
   useFrame(({clock,camera,gl,scene:root})=>{
