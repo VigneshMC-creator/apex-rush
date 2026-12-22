@@ -21,7 +21,7 @@ import { cityDetailLayer } from "./LookoutCorridor";
 import { DrivingSky } from "./Scenery";
 import { useEffect, useRef, memo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
-import { Environment, Lightformer } from "@react-three/drei";
+import { DrivingEnvironment } from "./DrivingEnvironment";
 import * as T from "three";
 import { engineAudio, clickAudio, impactAudio, railwayBell } from "./audio";
 import {
@@ -499,7 +499,7 @@ function DriveSceneImpl({
     }
     if(c.youtube && g)projectVideo(camera,g,car==="amg",c.mode==="cockpit"||c.mode==="wide");
     const tunnelMix=tunnelBlend(map,s.x,s.z);
-    const sunLevel=time==="night"?.16:weather!=="clear"?.72:time==="evening"?((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?3.25:1.85):4.15;
+    const sunLevel=time==="night"?.16:weather!=="clear"?.72:time==="evening"?((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?3.25:1.85):3.2;
     const ambientLevel=time==="night"?.32:time==="evening"?((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?1.5:.88):weather==="clear"?1.45:1.1;
     if(ambient.current)ambient.current.intensity=T.MathUtils.damp(ambient.current.intensity,ambientLevel*(1-.78*tunnelMix),5,dt);
     if(tunnelLight.current){
@@ -563,31 +563,11 @@ function DriveSceneImpl({
       <directionalLight
         ref={sun}
         position={[34, 31, -77]}
-        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?3.25:1.85) : 4.15}
-        color={time === "night"?"#b7d3ee":time === "evening" ? "#ffb475" : "#fff0d6"}
+        intensity={time === "night" ? 0.16 : weather !== "clear" ? 0.72 : time === "evening" ? ((map==="alpine"||map==="valley"||map==="dunes"||map==="snow")?3.25:1.85) : 3.2}
+        color={time === "night"?"#b7d3ee":time === "evening" ? "#ffb475" : "#fff5e7"}
       />
       <pointLight ref={tunnelLight} intensity={0} distance={23} decay={2} color="#ffebc5"/>
-      <Environment resolution={128}>
-        <Lightformer
-          intensity={time === "night" ? 0.3 : time === "day" ? 2.3 : 2}
-          position={[0, 5, -4]}
-          scale={[8, 4, 1]}
-        />
-        <Lightformer
-          intensity={time === "night" ? 0.15 : 0.9}
-          color="#dbeaff"
-          position={[-5, 1.9, 2]}
-          rotation-y={Math.PI / 2}
-          scale={[5, 1.6, 1]}
-        />
-        <Lightformer
-          intensity={time === "night" ? 0.12 : 0.6}
-          color="#fff0db"
-          position={[5, 2.4, -1]}
-          rotation-y={-Math.PI / 2}
-          scale={[6, 2.5, 1]}
-        />
-      </Environment>
+      <DrivingEnvironment map={map} time={time} weather={weather}/>
       <RaceWorld controls={controls}/>
       <WorldGateways map={map}/>
       <Tunnels map={map}/>

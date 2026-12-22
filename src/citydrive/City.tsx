@@ -262,8 +262,8 @@ export function City({
         j * 2,
       );
       const tint =
-        3.04 + 0.16 * Math.sin(z * 0.052) + 0.15 * Math.cos(z * 0.171);
-      wear.set([tint * 0.872, tint, tint * 1.168], j * 3);
+        3.24 + 0.10 * Math.sin(z * 0.052) + 0.08 * Math.cos(z * 0.171);
+      wear.set([tint * 0.91, tint, tint * 1.06], j * 3);
     }
     g.setAttribute("uv1", new T.BufferAttribute(occlusionUV, 2));
     g.setAttribute("color", new T.BufferAttribute(wear, 3));
@@ -286,7 +286,7 @@ export function City({
             aoMap={occlusion}
             aoMapIntensity={0.91}
             normalMap={roadMaps?.normal}
-            normalScale={[0.52, 0.52]}
+            normalScale={[0.72, 0.72]}
             bumpMap={roadMaps ? null : asphalt}
             bumpScale={0.005}
             vertexColors={!!roadMaps}
@@ -303,8 +303,8 @@ export function City({
           {links.map(link => (
             <group key={link.name}>
               <mesh geometry={link.asphalt} receiveShadow>
-                <meshStandardMaterial color={roadMaps ? new T.Color(2.8, 2.8, 2.8) : "#a9aaa4"} map={roadMaps?.color ?? asphalt}
-                  normalMap={roadMaps?.normal} normalScale={[0.52, 0.52]} roughness={0.79}
+                <meshStandardMaterial color={roadMaps ? new T.Color(2.95, 3.24, 3.43) : "#a9aaa4"} map={roadMaps?.color ?? asphalt}
+                  normalMap={roadMaps?.normal} normalScale={[0.72, 0.72]} roughness={0.79}
                   onBeforeCompile={finish}
                 />
               </mesh>
@@ -348,10 +348,11 @@ export function City({
           >
             <planeGeometry args={[map === "highway" ? 18 : 9, 400]} />
             <meshStandardMaterial
+              color={roadMaps ? new T.Color(2.95, 3.24, 3.43) : "#ffffff"}
               map={roadMaps?.color ?? asphalt}
               roughness={0.79}
               normalMap={roadMaps?.normal}
-              normalScale={[0.52, 0.52]}
+              normalScale={[0.72, 0.72]}
               bumpMap={roadMaps ? null : asphalt}
               bumpScale={0.005}
               onBeforeCompile={finish}

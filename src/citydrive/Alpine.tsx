@@ -307,7 +307,7 @@ export function Alpine({sim,controls}:Props){
  const road=useSurfaceMaps("road",1,1),grass=useSurfaceMaps("grass",1,1);
  useEffect(()=>()=>{for(const v of Object.values(m))if(typeof v==="object"&&"dispose" in v)v.dispose()},[m]);
  useEffect(()=>{
-   if(road){m.asphalt.map=road.color;m.asphalt.normalMap=road.normal;m.asphalt.normalScale.setScalar(.52);m.asphalt.color.setRGB(2.65,3.04,3.55);m.asphalt.needsUpdate=true}
+   if(road){m.asphalt.map=road.color;m.asphalt.normalMap=road.normal;m.asphalt.normalScale.setScalar(.72);m.asphalt.color.setRGB(2.95,3.24,3.43);m.asphalt.needsUpdate=true}
    if(grass&&!m.desert&&!m.snow){m.grass.map=grass.color;m.grass.normalMap=grass.normal;m.grass.color.setRGB(.24,.56,.205);m.grass.needsUpdate=true}
  },[road,grass,m]);
  useFrame(({clock})=>{

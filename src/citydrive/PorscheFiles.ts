@@ -2,6 +2,7 @@ import {startAsset,downloadedAsset,finishAsset,failAsset} from "./AssetProgress"
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { use } from "react";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { Mesh, Texture } from "three";
 
 // Share the parsed geometry across camera changes. Keep draw calls and React
 // state out of the download loop, especially on partial mobile connections.
@@ -50,7 +51,19 @@ function load(path: string) {
   let file = files.get(path);
   if (!file) {
     startAsset(path);
-    file = fetchModel(path).then(model=>{finishAsset(path);return model}).catch(error=>{
+    file = fetchModel(path).then(model=>{
+      model.scene.traverse(object=>{
+        if (!(object instanceof Mesh)) return;
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) for (const value of Object.values(material)) {
+          if (value instanceof Texture && value.anisotropy < 16) {
+            value.anisotropy = 16;
+            value.needsUpdate = true;
+          }
+        }
+      });
+      finishAsset(path);return model;
+    }).catch(error=>{
       failAsset(path);
       files.delete(path);
       throw error;

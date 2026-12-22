@@ -1,5 +1,5 @@
 import * as T from "three";
-import { vehicleSpecs, groundHeight, slope, type Drive } from "./physics";
+import { vehicleSpecs, groundHeight, slope, tunnelBlend, type Drive } from "./physics";
 import { skyDirection } from "./SkyDirection";
 
 export function createRoadReflection() {
@@ -82,7 +82,7 @@ export function roadVehicle(){
     const [sunX,sunY,sunZ]=skyDirection(c.time);
     const castLength=Math.min(spec.height / sunY, 4.5);
     light.set(-sunX*castLength,-sunZ*castLength,
-      c.time==="night"||c.weather!=="clear"?0:c.time==="evening"?.40:.53,spec.rear);
+      (c.time==="night"||c.weather!=="clear"?0:c.time==="evening"?.40:.53)*(1-tunnelBlend(s.map,x,z)),spec.rear);
   }};
 }
 
@@ -125,19 +125,22 @@ export function roadFinish(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
         vec2 roadXZ = roadPoint.xz;
-        float roadWear = sin(roadXZ.x * .16) * cos(roadXZ.y * .21);
-        // Broken aggregate and broad patches, anchored to world space.
-        float patchTone = roadNoise(roadXZ * .63) - .5;
+        // Separate metres-scale resurfacing from the exposed millimetre-scale aggregate.
+        float patchTone = roadNoise(roadXZ * .43) - .5;
         float grit = roadNoise(roadXZ * 13.) - .5;
-        float nearby = 1. - smoothstep(8., 32., length(vViewPosition));
-        diffuseColor.rgb *= .97 + roadWear * .05 + patchTone * .32 + nearby * grit * .46;
-        roughnessFactor = clamp(roughnessFactor + patchTone * .18, .55, .98);
+        float footprintSize = max(length(dFdx(roadXZ)), length(dFdy(roadXZ)));
+        float nearby = 1. - smoothstep(8., 45., length(vViewPosition));
+        float aggregate = roadNoise(roadXZ * 48.) - .5;
+        float aggregateFade = 1. - smoothstep(.006,.033,footprintSize);
+        float wear = roadNoise(roadXZ * vec2(.22,.078)) - .5;
+        diffuseColor.rgb *= .98 + wear*.13 + patchTone*.27 + nearby*grit*.23 + aggregate*aggregateFade*.30;
+        roughnessFactor = clamp(.90 + patchTone*.10 + grit*.06, .80, .99);
         // World-space seams with variable wear and antialiased edges.
         float gap = abs(fract((roadXZ.y + roadXZ.x*.31 + patchTone*.61 +
           (roadNoise(roadXZ*3.8)-.5)*.21 + grit*.047) / 11.)-.5)*11.;
         float aa = max(.006,fwidth(gap));
         float crack = (1.-smoothstep(.009,.017+aa,gap))*min(1.,.032/aa);
-        diffuseColor.rgb *= 1.-crack*.83*smoothstep(.21,.54,roadNoise(roadXZ*.27))*nearby;
+        diffuseColor.rgb *= 1.-crack*.66*smoothstep(.37,.68,roadNoise(roadXZ*.33))*nearby;
         float water = 0.;
         float stream = 0.;
         if (roadWetness > .01) {
@@ -151,6 +154,12 @@ export function roadFinish(
           roughnessFactor = mix(roughnessFactor, .45 - .22 * water + .017 * stream, roadWetness);
         }`,
       )
+      .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
+        // Dry mineral aggregate absorbs grazing highlights. Restore the full
+        // Fresnel lobe as rain fills its pores, keeping wet roads reflective.
+        float asphaltSpecular = mix(.18, 1., roadWetness);
+        material.specularColor *= asphaltSpecular;
+        material.specularF90 *= asphaltSpecular;`)
       .replace(
         "#include <normal_fragment_maps>",
         `#include <normal_fragment_maps>

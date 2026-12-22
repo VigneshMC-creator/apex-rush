@@ -249,8 +249,8 @@ export function Valley({sim,controls}:Props){
   useEffect(()=>{
     if(!maps)return;
     road.material.map=maps.color;road.material.normalMap=maps.normal;
-    road.material.normalScale.set(.52,.52);
-    road.material.color.setRGB(2.65,3.04,3.55);road.material.needsUpdate=true;
+    road.material.normalScale.set(.72,.72);
+    road.material.color.setRGB(2.95,3.24,3.43);road.material.needsUpdate=true;
   },[road,maps]);
   useEffect(()=>()=>{scene.dispose();road.material.dispose();road.mirror.dispose()},[scene,road]);
   const previous=useRef(0);

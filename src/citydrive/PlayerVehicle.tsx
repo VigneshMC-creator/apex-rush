@@ -151,12 +151,12 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
             }
           `);
         };
-        finish.roughness=.155;
-        finish.metalness=id==="amg"?.62:.55;
+        finish.roughness=.27;
+        finish.metalness=id==="amg"?.53:.46;
         if(finish instanceof T.MeshPhysicalMaterial && id==="amg"){
-          finish.clearcoatRoughness=.052;
-          finish.roughness=.18;
-          finish.envMapIntensity=1.38;
+          finish.clearcoatRoughness=.085;
+          finish.roughness=.24;
+          finish.envMapIntensity=1.16;
         }
         paintDetail(finish);
         scratches.apply(finish);

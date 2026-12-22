@@ -13,11 +13,11 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     metalnessMap: source.metalnessMap,
     vertexColors: source.vertexColors,
     side: source.side,
-    roughness: 0.18,
+    roughness: 0.27,
     metalness: source.vertexColors ? 0.28 : 0.44,
     clearcoat: 1,
-    clearcoatRoughness: 0.048,
-    envMapIntensity: 1.35,
+    clearcoatRoughness: 0.09,
+    envMapIntensity: 1.12,
   });
 }
 
@@ -48,18 +48,40 @@ export function paintDetail(material: T.MeshStandardMaterial, unitsPerMeter = 1)
 
 export function exteriorGlass(source: T.MeshStandardMaterial) {
   const glass = source.clone();
-  glass.color.set("#253849");
+  glass.color.set("#202a32");
   glass.map = source.transparent ? null : source.map;
   glass.transparent = false;
   glass.opacity = 1;
   glass.alphaTest = 0;
   glass.alphaMap = null;
   glass.depthWrite = true;
-  glass.roughness = 0.1;
-  glass.metalness = 0.08;
+  glass.roughness = 0.095;
+  glass.metalness = 0.04;
   glass.side = T.DoubleSide;
-  glass.envMapIntensity = 1.45;
+  glass.envMapIntensity = 1.15;
   return glass;
+}
+
+// Porsche's main glazing combines windscreen and rear glass in one mesh.
+// Embed the heater traces into the rear portion of that very surface.
+export function rearWindowHeater(glass: T.MeshStandardMaterial) {
+  glass.customProgramCacheKey = () => "porsche-rear-window-heater";
+  glass.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 windowPoint;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nwindowPoint = position;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 windowPoint;")
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+        float rearGlass = (1. - smoothstep(-304., -291., windowPoint.x))
+          * (1. - smoothstep(62., 70., abs(windowPoint.y)));
+        float heater = windowPoint.z / 2.1;
+        float trace = abs(fract(heater) - .5);
+        float width = max(fwidth(heater), .01);
+        float line = (1. - smoothstep(.045, .045 + width, trace)) * min(1., .09 / width) * rearGlass;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .55 + vec3(.035,.024,.016), line * .65);
+        roughnessFactor = mix(roughnessFactor, .38, line * .5);`);
+  };
 }
 
 export function rubberDetail(

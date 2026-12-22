@@ -17,7 +17,7 @@ import {
 import type { Controls } from "./DriveScene";
 import { OptionalAsset } from "./OptionalAsset";
 import { radiatorTexture } from "./Scenery";
-import { automotivePaint, exteriorGlass, paintDetail, rubberDetail, scratchFinish } from "./VehicleFinish";
+import { automotivePaint, exteriorGlass, paintDetail, rearWindowHeater, rubberDetail, scratchFinish } from "./VehicleFinish";
 import { createVehicleReflection } from "./VehicleReflection";
 import {
   partitionFaces,
@@ -451,20 +451,25 @@ export function Exterior({
         paintDetail(m, 100);
         scratches.apply(m);
         paints.add(m);
-        m.roughness = 0.18;
-        m.metalness = 0.44;
+        m.roughness = 0.32;
+        m.metalness = 0.54;
       }
       if (name === "windows") {
-        m.color.set("#213345");
-        m.roughness = 0.13;
-        m.metalness = 0.44;
+        m.roughness = 0.095;
+        m.metalness = 0.08;
+        if (o.name === "windows_main_windows_0") rearWindowHeater(m);
+      }
+      if (name === "rim_chrome") {
+        m.metalness = .92;
+        m.roughness = .30;
+        m.envMapIntensity = 1.05;
       }
       if (o.name === "headlights_flash_lights_0") lamps.push(m);
       if (name === "red_light_main") tail.push(m);
       if (name === "windows" || name === "body_main") {
         reflective.push(m);
         m.envMap = null;
-        m.envMapIntensity = name === "windows" ? 1.35 : 1.38;
+        m.envMapIntensity = name === "windows" ? 1.15 : 1.12;
       }
     });
     if (signalMesh) {
