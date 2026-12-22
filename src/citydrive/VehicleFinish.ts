@@ -78,9 +78,9 @@ export function rearWindowHeater(glass: T.MeshStandardMaterial) {
         float heater = windowPoint.z / 2.1;
         float trace = abs(fract(heater) - .5);
         float width = max(fwidth(heater), .01);
-        float line = (1. - smoothstep(.045, .045 + width, trace)) * min(1., .09 / width) * rearGlass;
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .55 + vec3(.035,.024,.016), line * .65);
-        roughnessFactor = mix(roughnessFactor, .38, line * .5);`);
+        float line = (1. - smoothstep(.026, .026 + width, trace)) * min(1., .065 / width) * rearGlass;
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * .6 + vec3(.025,.017,.012), line * .52);
+        roughnessFactor = mix(roughnessFactor, .20, line * .35);`);
   };
 }
 

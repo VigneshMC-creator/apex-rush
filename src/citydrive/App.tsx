@@ -113,7 +113,7 @@ export function App() {
   const controls = useRef<Controls>({
       ...initial,
       friends,
-      paint:{amg:"#134da4",porsche:"#e8e9e5","bmw-e30":"#080a10"},
+      paint:{amg:"#134da4",porsche:"#34383e","bmw-e30":"#080a10"},
       seat,
       apple,
       music: false,
@@ -724,6 +724,8 @@ export function App() {
               onChange={(e) => (controls.current.paint[car] = e.target.value)}
             >
               <option value="#134da4">Metallic blue</option>
+              <option value="#34383e">Graphite metallic</option>
+              <option value="#080a10">Gloss black</option>
               <option value="#e8e9e5">Pearl white</option>
               <option value="#1263ea">Cobalt blue</option>
               <option value="#b4bec9">Silver</option>
