@@ -1,6 +1,7 @@
 import * as T from "three";
 import { vehicleSpecs, groundHeight, slope, tunnelBlend, type Drive } from "./physics";
 import { skyDirection } from "./SkyDirection";
+import { shadersWarming } from "./ShaderWarmup";
 
 export function createRoadReflection() {
   const target = new T.WebGLRenderTarget(512, 288);
@@ -9,13 +10,15 @@ export function createRoadReflection() {
   const enabled = { value: 0 };
   const ground = { value: new T.Vector4() };
   const camera = new T.PerspectiveCamera();
+  // Wet roads mirror the car as well as the world.
+  camera.layers.enable(3);
   const point = new T.Vector3(), normal = new T.Vector3(),
     direction = new T.Vector3(), up = new T.Vector3();
   const clip = new T.Plane();
   const clipVector = new T.Vector4(), corner = new T.Vector4();
   let next = 0;
   function update(gl: T.WebGLRenderer, scene: T.Scene, view: T.Camera, drive: Drive, now: number) {
-    if (drive.wetness < 0.08 || !(view instanceof T.PerspectiveCamera)) {
+    if (shadersWarming() || drive.wetness < 0.08 || !(view instanceof T.PerspectiveCamera)) {
       enabled.value = 0;
       return;
     }
@@ -77,7 +80,7 @@ export function roadVehicle(){
     const spec=vehicleSpecs[c.car],yaw=T.MathUtils.lerp(s.previousYaw,s.yaw,s.alpha);
     const x=T.MathUtils.lerp(s.previousX,s.x,s.alpha),z=T.MathUtils.lerp(s.previousZ,s.z,s.alpha);
     value.set(x+spec.halfLength*Math.sin(yaw),z+spec.halfLength*Math.cos(yaw),yaw,
-      s.braking?(c.time==="day"?.78:1.35):c.lights?.095:0);
+      s.braking?(c.time==="day"?.07:.30):c.lights?.055:0);
     size.set(spec.halfWidth,spec.halfLength,spec.track,spec.front);
     const [sunX,sunY,sunZ]=skyDirection(c.time);
     const castLength=Math.min(spec.height / sunY, 4.5);
@@ -121,6 +124,14 @@ export function roadFinish(
           return mix(mix(roadRandom(cell), roadRandom(cell + vec2(1., 0.)), f.x),
             mix(roadRandom(cell + vec2(0., 1.)), roadRandom(cell + vec2(1.)), f.x), f.y);
         }`)
+      // The scan's own light and dark areas repeat every few metres and read as
+      // a grid. Dividing by a blurred copy keeps the stones and drops the grid.
+      .replace("#include <map_fragment>", `#ifdef USE_MAP
+        vec2 roadX = dFdx(vMapUv), roadY = dFdy(vMapUv), roadTexels = vec2(textureSize(map, 0));
+        float roadBlur = max(1., 26. / max(.001, min(length(roadX * roadTexels), length(roadY * roadTexels))));
+        diffuseColor.rgb *= texture2D(map, vMapUv).rgb * textureLod(map, vMapUv, 11.).rgb
+          / max(textureGrad(map, vMapUv, roadX * roadBlur, roadY * roadBlur).rgb, vec3(.002));
+      #endif`)
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
@@ -162,7 +173,13 @@ export function roadFinish(
         material.specularF90 *= asphaltSpecular;`)
       .replace(
         "#include <normal_fragment_maps>",
-        `#include <normal_fragment_maps>
+        `#if defined(USE_NORMALMAP_TANGENTSPACE) && defined(USE_MAP)
+          vec3 stones = texture2D(normalMap, vNormalMapUv).xyz
+            - textureGrad(normalMap, vNormalMapUv, roadX * roadBlur, roadY * roadBlur).xyz;
+          normal = normalize(tbn * vec3(stones.xy * 2. * normalScale, 1.));
+        #else
+          #include <normal_fragment_maps>
+        #endif
         if (water > .01) {
           vec2 ripples = vec2(sin(roadXZ.x * 31. + roadTime * 8.3), cos(roadXZ.y * 26. - roadTime * 7.4));
           normal = normalize(normal + vec3(ripples * water * .028, 0.));
@@ -211,7 +228,7 @@ export function roadFinish(
                            (along - .34) / reach);
           float falloff = exp(-dot(spot,spot)) * smoothstep(-.48,.1,along);
           float grain = clamp(.9 + patchTone * .32 + grit * .48, .45, 1.35);
-          outgoingLight += vec3(1.,.014,.004) * rearLights.w * falloff * grain * (1. + moisture);
+          outgoingLight += vec3(1.,.045,.018) * rearLights.w * falloff * grain * (1. + moisture);
         }
         #include <opaque_fragment>`,
       );

@@ -72,3 +72,20 @@ Mercedes C63 Coupe (1) by tdh082, CC BY 4.0
 https://sketchfab.com/3d-models/mercedes-c63-coupe-1-0f8fa48d3d4b4387a81c86240d271b16
 https://creativecommons.org/licenses/by/4.0/
 Sourced via Objaverse. Adapted with closed panels, optimized geometry, wheel rig, metallic blue paint, lights and reflections.
+
+Open world trees, grass, ground, roofs and rock, from Poly Haven scans (CC0). Cropped, combined and compressed to WebP in public/scans.
+https://polyhaven.com/a/fir_tree_01
+https://polyhaven.com/a/pine_tree_01
+https://polyhaven.com/a/tree_small_02
+https://polyhaven.com/a/shrub_03
+https://polyhaven.com/a/grass_medium_01
+https://polyhaven.com/a/japanese_cedar_bark
+https://polyhaven.com/a/grey_roof_tiles_02
+https://polyhaven.com/a/forrest_ground_01
+https://polyhaven.com/a/rock_face_03
+
+Open world building fronts, from ambientCG (CC0). Resized and compressed to WebP in public/scans.
+https://ambientcg.com/a/Facade018A
+https://ambientcg.com/a/Facade019A
+https://ambientcg.com/a/Facade021A
+https://ambientcg.com/a/Facade006

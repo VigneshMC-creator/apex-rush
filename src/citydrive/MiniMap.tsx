@@ -3,6 +3,9 @@ import type { Controls } from "./DriveScene";
 import type { Drive } from "./physics";
 import { desertStationPoint,trafficCount,snowX,duneX,passX,valleyLoop, valleyRoute, cityBounds, parkLinks, linkCenter } from "./physics";
 import { routeForMap } from "./Navigation";
+import { openRoads } from "./OpenWorldMap";
+let paths:{path:Path2D;width:number}[]|undefined;
+const roadPaths=()=>paths??=openRoads.map(road=>{const path=new Path2D();for(let i=0;i<road.x.length;i+=2)path.lineTo(road.x[i],road.z[i]);path.lineTo(road.x[road.x.length-1],road.z[road.z.length-1]);return {path,width:road.half*2}});
 
 export function MiniMap({ controls }: {controls:{current:Controls}}) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -21,7 +24,10 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
       ctx.translate(-x,-z);
       ctx.lineCap="round";
       ctx.beginPath();
-      if(map==="alpine"||map==="dunes"||map==="snow"){for(let i=z-140;i<z+140;i+=2)ctx.lineTo((map==="snow"?snowX:map==="dunes"?duneX:passX)(i),i)} else if (map === "valley") {
+      if(map==="kaido"){
+        ctx.strokeStyle="#0b141bcc";for(const r of roadPaths()){ctx.lineWidth=r.width+5;ctx.stroke(r.path)}
+        ctx.strokeStyle="#d5dde0";for(const r of roadPaths()){ctx.lineWidth=r.width;ctx.stroke(r.path)}
+      } else if(map==="alpine"||map==="dunes"||map==="snow"){for(let i=z-140;i<z+140;i+=2)ctx.lineTo((map==="snow"?snowX:map==="dunes"?duneX:passX)(i),i)} else if (map === "valley") {
         ctx.fillStyle="#296679";ctx.fillRect(-1300,-100,2400,200);
         for(const p of valleyLoop) ctx.lineTo(p.x,p.z);
         ctx.closePath();
@@ -40,7 +46,7 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
         const path=routeForMap(map,here,destination,200);
         ctx.beginPath();ctx.moveTo(x,z);
         for(const p of path)ctx.lineTo(p.x,p.z);
-        ctx.strokeStyle="#ffc44e";ctx.lineWidth=3.8;ctx.stroke();
+        ctx.strokeStyle="#ff3f6c";ctx.lineWidth=5;ctx.stroke();
         ctx.fillStyle="#ffc44e";ctx.beginPath();ctx.arc(destination.x,destination.z,5,0,7);ctx.fill();
       }
       ctx.fillStyle="#ff8d68";

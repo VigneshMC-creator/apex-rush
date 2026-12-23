@@ -13,6 +13,7 @@ import {
 import { outside, useShadow } from "./Vehicles";
 import { automotivePaint, exteriorGlass, paintDetail, rubberDetail, scratchFinish } from "./VehicleFinish";
 import { createVehicleReflection } from "./VehicleReflection";
+import { bodyFiller } from "./BodyFiller";
 import type { Controls } from "./DriveScene";
 import {mercedesCabin} from "./MercedesCabin";
 
@@ -110,6 +111,8 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
             bool tail=lensPoint.z>1.8 && side>.49 && lensPoint.y>.738 && lensPoint.y<.785;
             bool front=lensPoint.z< -1.7 && side>.52 && lensPoint.y>.659 && lensPoint.y<.705;
             bool mirror=side>.858 && lensPoint.y>.96 && lensPoint.y<1.05 && lensPoint.z<-.485 && lensPoint.z>-.68;
+            // The door windows share the headlight lenses' glass, but must not glow.
+            if(abs(lensPoint.z)<1.2)outgoingLight-=totalEmissiveRadiance;
             if(front||tail||mirror){
               outgoingLight=vec3(4.,.62,.008);
               diffuseColor.a=1.;
@@ -182,6 +185,10 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
     const panel=finishes.values().next().value;
     if(panel)for(const {tinted} of glazing)tinted.onBeforeCompile=panel.onBeforeCompile;
   }
+  if(id==="bmw-e30"){
+    const filler=bodyFiller(root,wheels.map(w=>({position:w.axle.position.clone(),radius:w.radius})),"x",mesh=>wheelMeshes.has(mesh));
+    if(filler){root.add(filler.mesh);owned.add(filler.geometry);owned.add(filler.material)}
+  }
   const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
   const cabin=id==="amg"?mercedesCabin(root):null;
   return { root,cabin, wheels,finishes,scratches,indicator,bmwLight,bmwPaint, lamps, glazing, owned, reflective };
@@ -234,7 +241,7 @@ export function PlayerVehicle({
     for (const { axle, spin, radius, height, front } of car.wheels) {
       const offset = axle.position.x;
       axle.rotation.y = front ? frontWheelAngle(drive.renderSteer, vehicleSpecs[id].wheelbase, offset) : 0;
-      spin.rotation.x = (-drive.wheelTravel(offset) / radius) % (2 * Math.PI);
+      spin.rotation.x = (-drive.wheelTravel(offset, !front) / radius) % (2 * Math.PI);
       contact.copy(axle.position);
       contact.y = height;
       contact.applyMatrix4(car.root.matrixWorld);

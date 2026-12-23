@@ -79,6 +79,9 @@ function GateArch({gate,texture}:{gate:WorldGate;texture:T.Texture}){
   </group>;
 }
 export function WorldGateways({map}:{map:RoadMap}){
+  return worldGates.some(g=>g.map===map)?<Gateways map={map}/>:null;
+}
+function Gateways({map}:{map:RoadMap}){
   const texture=useMemo(concreteTexture,[]);
   useEffect(()=>()=>texture.dispose(),[texture]);
   return <>{worldGates.filter(g=>g.map===map).map(g=><GateArch key={g.id} gate={g} texture={texture}/>)}</>;

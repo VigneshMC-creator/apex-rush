@@ -1,7 +1,7 @@
 import { useFrame } from "@react-three/fiber";
 import { Landscape } from "./Landscape";
 import { useMemo, useLayoutEffect, useRef } from "react";
-import { TollywoodAssets } from "./TollywoodAssets";
+import { TollywoodAssets, modelBuildingBlocks } from "./TollywoodAssets";
 import { District } from "./District";
 import { HighwayScenery } from "./HighwayScenery";
 
@@ -11,6 +11,9 @@ import {
   slope,
   buildings,
   benchParts,
+  countryHalf,
+  isPark,
+  parking,
   cityBounds,
   cityGrid,
   parkLinks,
@@ -19,7 +22,11 @@ import {
   vehicleSpecs,
   type Drive,
 } from "./physics";
-import { asphaltTexture, facade, SignLabel } from "./Scenery";
+import { asphaltTexture, SignLabel } from "./Scenery";
+import { naturalGround } from "./NaturalGround";
+import { natureScans, useScans } from "./Scans";
+import { Town } from "./Town";
+import type { TownBuilding } from "./Townscape";
 import { useSurfaceMaps } from "./SurfaceMaps";
 import { useRoadOcclusion } from "./useRoadOcclusion";
 import { roadOcclusionArea } from "./LookoutCorridor";
@@ -27,6 +34,16 @@ import { RouteDetails } from "./RouteDetails";
 import { tollywoodLookout } from "./Navigation";
 import { roadVehicle, createRoadReflection, roadFinish } from "./WetRoad";
 import type { Controls } from "./DriveScene";
+const plots: TownBuilding[] = buildings.flatMap((b, i) => {
+  if (isPark(b) || b === parking || modelBuildingBlocks.has(b)) return [];
+  const y = elevation(b.z) + 0.16;
+  return [{
+    x: b.x, z: b.z, y, street: y, halfX: b.w / 2, halfZ: b.w / 2, height: b.h,
+    // Low houses are brick. Taller blocks mix stone, brick and glass.
+    style: b.h < 9 ? (i % 2 ? 1 : 3) : [0, 2, 1, 0, 3][i % 5],
+    tint: (i * 0.618) % 1, plain: i % 8 === 0,
+  }];
+});
 const roadCenterZ = (cityBounds.north + cityBounds.south) / 2;
 const roadLength = cityBounds.south - cityBounds.north + 24;
 const roadWidth = cityBounds.east - cityBounds.west + 24;
@@ -115,7 +132,9 @@ export function City({
   night = false,
   sim,
   controls,
+  onScenery,
 }: {
+  onScenery: () => void;
   map?: "city" | "highway" | "country";
   night?: boolean;
   sim: { current: Drive };
@@ -148,7 +167,7 @@ export function City({
         if(tunnelClearance(map,x,z,1.2))result.push({x,z,y:groundHeight(map,x,z),heading:Math.PI/2});
       }
     }else for(let z=-168;z<=168;z+=24)for(const side of [-1,1]){
-      const x=side*(map==="highway"?10.4:6);
+      const x=side*(map==="highway"?10.4:countryHalf+1.5);
       if(tunnelClearance(map,x,z,1.4))result.push({x,z,y:0,heading:0});
     }
     return result;
@@ -205,19 +224,15 @@ export function City({
   const occlusion = useRoadOcclusion(false);
   const roadMaps = useSurfaceMaps(
     "road",
-    map === "city" ? 250 : map === "highway" ? 7.5 : 3.75,
+    map === "city" ? 250 : map === "highway" ? 7.5 : 5.25,
     map === "city" ? roadLength / 2.4 : 166.7,
   );
-  const asphalt = useMemo(() => asphaltTexture(), []),
-    wall = useMemo(() => facade(), []),
-    lights = useMemo(() => facade(true), []);
+  const asphalt = useMemo(() => asphaltTexture(), []);
   useLayoutEffect(
     () => () => {
       asphalt.dispose();
-      wall.dispose();
-      lights.dispose();
     },
-    [asphalt, wall, lights],
+    [asphalt],
   );
   const poles = useRef<T.InstancedMesh>(null),
     bulbs = useRef<T.InstancedMesh>(null);
@@ -313,10 +328,11 @@ export function City({
       )}
       {map === "city" && (
         <>
-          <District wall={wall} lights={lights} night={night} />
+          <District />
+          <Town list={plots} controls={controls} />
           <Lookout />
           <RouteDetails dusk={night} />
-          <TollywoodAssets wall={wall} lights={lights} night={night} />
+          <TollywoodAssets />
           {links.map(link => (
             <group key={link.name}>
               <mesh geometry={link.asphalt} receiveShadow>
@@ -342,7 +358,7 @@ export function City({
                 position={[
                   b.x,
                   elevation(b.z) + b.h * 0.7,
-                  b.z + b.w / 2 + 0.08,
+                  b.z + b.w / 2 + 0.16,
                 ]}
                 height={0.65}
                 color={
@@ -358,13 +374,13 @@ export function City({
       {map !== "city" && (
         <>
           <RoadsideGround />
-          {map === "highway" && <HighwayScenery wall={wall} lights={lights} night={night}/>}
+          {map === "highway" && <HighwayScenery night={night} controls={controls}/>}
           <mesh
             position={[0, 0.021, 0]}
             rotation={[-Math.PI / 2, 0, 0]}
             receiveShadow
           >
-            <planeGeometry args={[map === "highway" ? 18 : 9, 400]} />
+            <planeGeometry args={[map === "highway" ? 18 : countryHalf * 2, 400]} />
             <meshStandardMaterial
               color={roadMaps ? new T.Color(2.95, 3.24, 3.43) : "#ffffff"}
               map={roadMaps?.color ?? asphalt}
@@ -379,7 +395,7 @@ export function City({
           {[-1, 1].map((side) => (
             <mesh
               key={side}
-              position={[side * (map === "highway" ? 9 : 4.5), 0.035, 0]}
+              position={[side * (map === "highway" ? 9 : countryHalf), 0.035, 0]}
             >
               <boxGeometry args={[0.15, 0.02, 400]} />
               <meshStandardMaterial color="#eee7ce" />
@@ -395,7 +411,7 @@ export function City({
         <boxGeometry args={[0.12, 0.012, 3]} />
         <meshStandardMaterial color="#e5e1c7" />
       </instancedMesh>
-      <Landscape map={map} sim={sim} />
+      <Landscape map={map} sim={sim} controls={controls} onScenery={onScenery} />
       <instancedMesh ref={poles} args={[undefined, undefined, 550]}>
         <cylinderGeometry args={[0.065, 0.11, 6, 8]} />
         <meshStandardMaterial color="#606970" />
@@ -419,17 +435,12 @@ export function City({
 }
 
 function RoadsideGround() {
-  const grass = useSurfaceMaps("grass", 200, 200);
+  const scans = useScans(natureScans);
+  const ground = useMemo(() => naturalGround("dry", scans), [scans]);
+  useLayoutEffect(() => () => ground.dispose(), [ground]);
   return (
-    <mesh position={[0, 0.015, 0]} rotation-x={-Math.PI / 2} receiveShadow>
-      <planeGeometry args={[400, 400]} />
-      <meshStandardMaterial
-        color={grass ? "#d0d8bf" : "#52643d"}
-        map={grass?.color}
-        normalMap={grass?.normal}
-        normalScale={[0.62, 0.62]}
-        roughness={0.96}
-      />
+    <mesh position={[0, 0.015, 0]} rotation-x={-Math.PI / 2} material={ground} receiveShadow>
+      <planeGeometry args={[1100, 1100]} />
     </mesh>
   );
 }

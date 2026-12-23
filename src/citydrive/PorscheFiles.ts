@@ -62,6 +62,9 @@ function load(path: string) {
           }
         }
       });
+      // React reads these two fields. Without them even a loaded file suspends
+      // for a moment, which takes the whole scene down and rebuilds it.
+      Object.assign(file!,{status:"fulfilled",value:model});
       finishAsset(path);return model;
     }).catch(error=>{
       failAsset(path);

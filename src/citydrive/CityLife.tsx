@@ -1,4 +1,4 @@
-import { Traffic } from "./Vehicles";
+import { Traffic } from "./Traffic";
 import { StreetSigns } from "./Navigation";
 import { Ridge, SignLabel } from "./Scenery";
 import { useRef, useMemo } from "react";

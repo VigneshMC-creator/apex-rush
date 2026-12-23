@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
 import { OptionalAsset } from "./OptionalAsset";
 import { buildings, elevation, groundHeight, isPark } from "./physics";
-import { lookoutParkTrees, modelBuildingsOnRoute } from "./LookoutCorridor";
+import { modelBuildingsOnRoute } from "./LookoutCorridor";
 
 export const modelBuildingBlocks = new Set(
   buildings.filter((block) =>
@@ -45,8 +45,17 @@ function ModelInstances({
     );
     const parts: { mesh: T.Mesh; local: T.Matrix4 }[] = [];
     scene.traverse((mesh) => {
-      if (mesh instanceof T.Mesh)
-        parts.push({ mesh, local: base.clone().multiply(mesh.matrixWorld) });
+      if (!(mesh instanceof T.Mesh)) return;
+      parts.push({ mesh, local: base.clone().multiply(mesh.matrixWorld) });
+      // One truly see-through pane makes the renderer draw the whole city
+      // twice. From the street, dark mirrored glass looks the same.
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material])
+        if (m instanceof T.MeshPhysicalMaterial && m.transmission > 0) {
+          m.transmission = 0;
+          m.color.multiplyScalar(0.22);
+          m.roughness = 0.08;
+          m.metalness = 0.45;
+        }
     });
     return { parts, size };
   }, [scene]);
@@ -134,12 +143,6 @@ const parkFlowers = buildings
     atGround(block.x + 6, block.z + 5, 0.4, Math.PI + index * 0.6),
   ]);
 const decor = [
-  ...(["park-tree", "park-tree-2"] as const).map((id) => ({
-    id,
-    placements: lookoutParkTrees.flatMap((at) =>
-      at.kind === id ? [atGround(at.x, at.z, at.height, at.yaw)] : [],
-    ),
-  })),
   {
     id: "flowers",
     placements: [
@@ -173,71 +176,36 @@ const structures = modelBuildingsOnRoute.map(({ id, height, x, z }) => {
   return { id, x, y, z, width: block.w, height };
 });
 
-type BuildingLook = { wall: T.Texture; lights: T.Texture; night: boolean };
-
-function BuildingAsset({
-  structure,
-  look,
-}: {
-  structure: (typeof structures)[number];
-  look: BuildingLook;
-}) {
+function BuildingAsset({ structure }: { structure: (typeof structures)[number] }) {
   const { id, x, y, z, width, height } = structure;
-  const lod = useRef<T.LOD>(null);
-  const near = useRef<T.Group>(null);
-  const far = useRef<T.Group>(null);
   const placement = useMemo(
-    () => [{ x: 0, y: 0, z: 0, width, height }],
-    [width, height],
+    () => [{ x, y, z, width, height }],
+    [x, y, z, width, height],
   );
-  useLayoutEffect(() => {
-    const building = lod.current!;
-    const full = near.current!;
-    const proxy = far.current!;
-    building.addLevel(full, 0);
-    building.addLevel(proxy, id === "night-apartment" ? 48 : 58, 0.18);
-    return () => {
-      building.removeLevel(0);
-      building.removeLevel(id === "night-apartment" ? 48 : 58);
-    };
-  }, [id]);
   const shell = (
-    <mesh position={[0, height / 2, 0]} receiveShadow>
+    <mesh position={[x, y + height / 2, z]} receiveShadow>
       <boxGeometry args={[width, height, width]} />
-      <meshStandardMaterial
-        color="#a9a39a"
-        map={look.wall}
-        emissive="#fff3db"
-        emissiveMap={look.lights}
-        emissiveIntensity={look.night ? 0.58 : 0}
-        roughness={0.85}
-      />
+      <meshStandardMaterial color="#8f8a82" roughness={0.85} />
     </mesh>
   );
   return (
-    <lOD ref={lod} position={[x, y, z]}>
-      <group ref={near}>
-        <OptionalAsset fallback={shell}>
-          <ModelInstances id={id} placements={placement} castShadow />
-        </OptionalAsset>
-      </group>
-      <group ref={far}>{shell}</group>
-    </lOD>
+    <OptionalAsset fallback={shell}>
+      <ModelInstances id={id} placements={placement} castShadow />
+    </OptionalAsset>
   );
 }
 
-export function TollywoodAssets(look: BuildingLook) {
+export function TollywoodAssets() {
   return (
     <>
       {structures.map((structure) => (
-        <BuildingAsset key={structure.id} structure={structure} look={look} />
+        <BuildingAsset key={structure.id} structure={structure} />
       ))}
       {decor.map(({ id, placements }) => (
         <OptionalAsset key={id}>
           <ModelInstances
             id={id}
             placements={placements}
-            sway={id === "park-tree" || id === "park-tree-2"}
           />
         </OptionalAsset>
       ))}

@@ -1,0 +1,27 @@
+import type {RoadMap} from "./physics";
+import type {Settings} from "./settings";
+
+const openAirMaps:readonly RoadMap[]=["kaido","valley","alpine","dunes","snow"];
+/** Maps with long views, scenic lighting and an exterior start camera. */
+export const openAir=(map:RoadMap)=>openAirMaps.includes(map);
+
+/** One place decides light, haze and view distance for every map. */
+export function atmosphere(map:RoadMap,time:Settings["time"],weather:Settings["weather"]){
+  const open=openAir(map),clear=weather==="clear",storm=map==="dunes"&&weather==="sandstorm",kaido=map==="kaido";
+  const day=time==="day",evening=time==="evening",night=time==="night";
+  const fog=storm?(night?"#251b13":"#b79a70"):!clear&&!night?"#a0b1bf":night?(open?"#131c2c":"#000000"):evening?(open?"#f8b48c":"#c79b79"):"#a9c8e6";
+  let near=map==="snow"?35:map==="alpine"?14:clear?map==="valley"?90:38:32;
+  let far=map==="snow"?(clear?425:230):map==="alpine"?(clear?275:165):clear?map==="dunes"?575:map==="valley"?675:315:235;
+  // Crisp midday air carries much further than the old grey haze.
+  if(day&&clear&&!kaido){near*=1.6;far*=1.35}
+  if(storm){near=6;far=67}
+  if(kaido){near=night?20:clear?150:40;far=night?1500:clear?(evening?3800:5200):900}
+  return {
+    fog,near,far,view:kaido?14000:open?900:540,
+    sun:night?"#b7d3ee":evening?"#ffb475":"#fff0d8",
+    sky:evening?"#c7d6ff":day&&clear?"#cfdff2":"#e6f2ff",
+    ground:evening?"#886177":day&&clear?"#74705a":"#898278",
+    sunLevel:night?(open?.95:.16):!clear?.72:evening?(open?3.25:1.85):4.7,
+    ambient:night?(open?.85:.32):evening?(open?1.5:.88):clear?1.2:1.1,
+  };
+}

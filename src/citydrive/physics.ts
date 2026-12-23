@@ -1,10 +1,16 @@
+import {fleetOf} from "./Fleet.ts";
+import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre} from "./Handling.ts";
 import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
+import {driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius} from "./OpenWorldMap.ts";
 export const cars = [
   "porsche",
   "bmw-e30",
   "amg",
 ] as const;
 export const MAX_SPEED_KMH = 250;
+/** Road speed at which each gear reaches the shift point. */
+export const shiftSpeeds = [0, 56, 96, 142, 190, 236, 285] as const;
+export const shiftRpm = 7000;
 const maxMetersPerSecond = MAX_SPEED_KMH / 3.6;
 export type Car = (typeof cars)[number];
 export type ExteriorCar = "bmw-e30";
@@ -52,7 +58,9 @@ export const vehicleSpecs = {
     height: 1.43,
   },
 } as const;
-export type RoadMap = "city" | "highway" | "country" | "valley" | "alpine" | "dunes" | "snow";
+/** Half the width of the country road, edge line to centre. */
+export const countryHalf = 6.3;
+export type RoadMap = "kaido" | "city" | "highway" | "country" | "valley" | "alpine" | "dunes" | "snow";
 export const duneX=(z:number)=>115*(1-Math.cos(z/340))+19*(1-Math.cos(z/95));
 const duneGrade=(z:number)=>34*(Math.cos(z/245)-1)+6*(1-Math.cos(z/98))+6*Math.sin(-z/450);
 export const duneY=(z:number)=>crossingGrade("dunes",z,duneGrade);
@@ -215,7 +223,7 @@ const loopOffset=valleyOffset;
 export type RoadTunnel={map:RoadMap;name:string;start:number;end:number;halfWidth:number};
 export const roadTunnels:ReadonlyArray<RoadTunnel>=[
   {map:"city",name:"V City Underpass",start:106,end:133,halfWidth:9.1},
-  {map:"country",name:"Pine Cut",start:-112,end:-54,halfWidth:5.3},
+  {map:"country",name:"Pine Cut",start:-112,end:-54,halfWidth:7.1},
   {map:"highway",name:"East Link Tunnel",start:-105,end:-18,halfWidth:9.7},
   {map:"valley",name:"Ember Gorge",start:-475,end:-285,halfWidth:6.7},
   {map:"alpine",name:"Granite Pass",start:-425,end:-155,halfWidth:6.7},
@@ -247,6 +255,7 @@ export function tunnelClearance(map:RoadMap,x:number,z:number,radius:number){
   });
 }
 export function tunnelBlend(map:RoadMap,x:number,z:number){
+  if(map==="kaido")return openTunnelBlend(x,z);
   const tunnel=tunnelAt(map,x,z);
   if(!tunnel)return 0;
   const fade=Math.min(1,(z-tunnel.start)/12,(tunnel.end-z)/12);
@@ -367,8 +376,8 @@ export const worldGates:WorldGate[]=[
   gate("snow-n","snow","alpine-n",scenicCenter("snow",-snowLength),-snowLength,"z",-1),
   gate("highway-n","highway","city-e",0,-183,"z",-1,18),
   gate("highway-s","highway","valley-e",0,183,"z",1,18),
-  gate("country-n","country","city-w",0,-183,"z",-1,9),
-  gate("country-s","country","valley-w",0,183,"z",1,9),
+  gate("country-n","country","city-w",0,-183,"z",-1,12.6),
+  gate("country-s","country","valley-w",0,183,"z",1,12.6),
   gate("valley-e","valley","highway-s",40,220,"x",1),
   gate("valley-w","valley","country-s",-480,-220,"x",-1),
 ];
@@ -463,12 +472,13 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
 }
 
 export function roadSurface(map: RoadMap, x: number, z: number) {
+  if(map==="kaido")return openSurface(x,z);
   if(map==="snow")return Math.abs(snowOffset(x,z))<5.5*snowWidth(z)?"asphalt":"grass";
   if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)||desertStationPaved(x,z)?"asphalt":"grass";
   if(map==="alpine")return Math.abs(passOffset(x,z))<5.5*passWidth(z)?"asphalt":"grass";
   if (map === "valley") return valleySpur(x,z)||Math.abs(valleyOffset(x,z)) < 5.5 ? "asphalt" : "grass";
   if (map !== "city")
-    return Math.abs(x) <= (map === "highway" ? 9 : 4.5) ? "asphalt" : "grass";
+    return Math.abs(x) <= (map === "highway" ? 9 : countryHalf) ? "asphalt" : "grass";
   const block = cityBlock(x, z);
   if (parkLinkAt(x, z)) return "asphalt";
   if (!block || (block.x === parking.x && block.z === parking.z))
@@ -477,6 +487,7 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
 }
 
 export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
+  if(map==="kaido")return openGround(x,z);
   if(map==="snow")return snowY(z);
   if(map==="dunes")return duneY(z);
   if(map==="alpine")return passY(z);
@@ -621,8 +632,8 @@ export const parked = [
   [-15, 14],
 ];
 const parkedEnd=16+parked.length;
-export const vehicles=96;
-export const trafficCount=(map:RoadMap)=>map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
+export const vehicles=openTraffic;
+export const trafficCount=(map:RoadMap)=>map==="kaido"?openTraffic:map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
 const parkedTraffic=(map:RoadMap,i:number)=>map==="city"&&i>=16&&i<parkedEnd;
 const steeringRatio = 5;
 const sceneryCell = 12;
@@ -645,7 +656,21 @@ export function frontWheelAngle(steer: number, wheelbase: number, offset: number
   return Math.atan2(wheelbase * tangent, wheelbase + offset * tangent);
 }
 
+/** One pushed-in area, in car space. nx,nz points from the car to the obstacle. */
+export type Dent={x:number;z:number;nx:number;nz:number;depth:number};
 export class Drive {
+  dents:Dent[]=[];
+  dentSerial=0;
+  /** Seconds of lost grip and control after a hard knock. */
+  stun=0;
+  private pitchRate=0;private rollRate=0;private shiftTime=0;private dentCar:Car="porsche";
+  private addDent(hitX:number,hitZ:number,severity:number){
+    const spec=vehicleSpecs[this.dentCar],limit=(v:number)=>Math.max(-1,Math.min(1,v)),x=spec.halfWidth*limit(hitX*2.4),z=spec.halfLength*limit(hitZ*2.4);
+    const depth=.05+severity*.36,near=this.dents.find(d=>Math.hypot(d.x-x,d.z-z)<.55);
+    if(near)near.depth=Math.min(.46,near.depth+depth*.6);
+    else{this.dents.push({x,z,nx:hitX,nz:hitZ,depth:Math.min(.46,depth)});if(this.dents.length>7)this.dents.shift()}
+    this.dentSerial++;
+  }
   previousX = 0;
   previousZ = 0;
   previousYaw = 0;
@@ -684,12 +709,19 @@ export class Drive {
     }
     return true;
   }
+  private trafficBeat = 0;
   private advanceTraffic(dt: number, spec: (typeof vehicleSpecs)[Car]) {
     if(this.followTraffic(dt))return;
     const count = trafficCount(this.map);
+    this.trafficBeat++;
     const rail=railwayState(this.map,this.railwayTime);
     for (let i = 0; i < count; i++) {
       const t = this.traffic[i];
+      // Far from the player a vehicle keeps its pace and looks around it a few
+      // times a second. Nobody can tell, and it saves most of the work.
+      if (this.map === "kaido" && this.trafficTime > .5 && (this.trafficBeat + i) % 12 && Math.abs(t.x - this.x) + Math.abs(t.z - this.z) > 260) {
+        t.previous = t.time; t.time += dt * t.rate; continue;
+      }
       trafficPose(this.map, i, t.time, t);
       if (parkedTraffic(this.map,i)) continue;
       const forwardX = Math.sin(t.yaw), forwardZ = Math.cos(t.yaw);
@@ -701,7 +733,10 @@ export class Drive {
       const width = spec.halfWidth * cos + spec.halfLength * sin;
       const length = spec.halfLength * cos + spec.halfWidth * sin;
       const updateGap=Math.floor(this.trafficTime*15)!==Math.floor((this.trafficTime-dt)*15)||this.trafficTime<dt*2;
-      let gap = ahead >= 0 && across < width + 1.15 ? ahead - length - 3.4 : Infinity;
+      const own = fleetOf(this.map, i);
+      let gap = ahead >= 0 && across < width + own.halfWidth + .25 ? ahead - length - own.halfLength - (this.map==="kaido"?10:1.35) : Infinity;
+      // Start with clear space behind the car, where the chase camera sits.
+      if(this.map==="kaido"&&this.trafficTime<.02&&gap<2)t.time-=(4-gap)/Math.max(4,Math.hypot(t.vx,t.vz));
 
       if(rail?.closed&&Math.abs(rail.z-t.z)>=9){const ahead=(rail.z-t.z)*forwardZ;if(ahead>0)gap=Math.min(gap,Math.max(0,ahead-12))}
       const remote=this.remoteObstacle;
@@ -711,7 +746,7 @@ export class Drive {
         const ca=Math.abs(Math.cos(t.yaw-remote.yaw)),sa=Math.abs(Math.sin(t.yaw-remote.yaw));
         const w=otherSpec.halfWidth*ca+otherSpec.halfLength*sa;
         const l=otherSpec.halfLength*ca+otherSpec.halfWidth*sa;
-        if(a>=0&&b<w+1.15)gap=Math.min(gap,a-l-3.4);
+        if(a>=0&&b<w+own.halfWidth+.25)gap=Math.min(gap,a-l-own.halfLength-1.35);
       }
       // A following driver must also yield to a queue behind the player.
       if(updateGap)for (let j = 0; j < count; j++) {
@@ -720,7 +755,7 @@ export class Drive {
         const x = other.x - t.x, z = other.z - t.z;
         const distance = x * forwardX + z * forwardZ;
         if (distance > 0 && Math.abs(x * forwardZ - z * forwardX) < 1.9)
-          gap = Math.min(gap, distance - 5.4);
+          gap = Math.min(gap, distance - own.halfLength - fleetOf(this.map, j).halfLength - 1.6);
       }
       if(updateGap)t.queueScale=Math.min(1, Math.max(0, gap / Math.max(8,Math.hypot(t.vx,t.vz)*.9)));
       const scale=Math.min(t.queueScale,Math.min(1,Math.max(0,gap/Math.max(8,Math.hypot(t.vx,t.vz)*.9))));
@@ -760,6 +795,27 @@ export class Drive {
   yaw = 0;
   yawRate = 0;
   private handbrake = 0;
+  /** 0 with full grip, 1 in a held slide. */
+  drift = 0;
+  private wheel = 0;
+  /** How far the pedals are down, from 0 to 1. Feet are not switches. */
+  throttle = 0;
+  brake = 0;
+  /** Height of the body, and the load on each axle as the springs carry it. */
+  rideHeight = 0;
+  previousRideHeight = 0;
+  private rideSpeed = 0;
+  private settled = false;
+  private springs = [0, 0, 0, 0];
+  private loadFront = gravity / 2;
+  private loadRear = gravity / 2;
+  /** Accelerations the driver feels: forward and to the left, in m/s². */
+  surge = 0;
+  sway = 0;
+  /** Speed of the driven wheels beyond the road, in m/s. */
+  wheelspin = 0;
+  private rearDistance = 0;
+  private previousRearDistance = 0;
   vx = 0;
   vz = 0;
   steer = 0;
@@ -783,8 +839,10 @@ export class Drive {
   private instruments(input:Input,car:Car,dt:number){
     const on=input.powered!==false && !this.crashed && this.tanks[car]>0;
     const load=Number(!this.braking && input.gas*(this.gear<0?-1:1)>0);
-    const ratio=[0,175,94,66,50,40,32][Math.abs(this.gear)]??175;
-    const target=on?Math.min(7400,Math.max(850,this.speed*ratio)+load*390):0;
+    const ratio=shiftRpm/(this.gear<0?48:shiftSpeeds[Math.max(1,this.gear)]);
+    // Pulling away the clutch slips, and spinning tyres let the engine run free.
+    const clutch=load&&Math.abs(this.gear)===1?2900:0,spin=load*this.drift*700;
+    const target=on?Math.min(7400,Math.max(850,clutch,this.speed*ratio+load*120+spin)):0;
     this.rpm=on?this.rpm+(target-this.rpm)*(1-Math.exp(-dt*12)):0;
     // Approximate a 55 L tank from idle flow, engine speed and load.
     const flow=on?.85+this.rpm*.0005+load*this.rpm*.005*(this.nitroActive?1.6:1):0;
@@ -802,6 +860,7 @@ export class Drive {
   map: RoadMap = "city";
   constructor(map: RoadMap = "city") {
     this.map = map;
+    if(map==="kaido")this.place(openSpawn);
     if(map==="alpine"||map==="dunes"||map==="snow"){this.previousX=this.x=2.4;this.previousZ=this.z=0;}
     if (map === "valley") {
       this.previousX = this.x = 2.4;
@@ -812,26 +871,39 @@ export class Drive {
       this.previousZ = this.z = parking.z + 5;
     }
   }
+  private place(p:{x:number;z:number;yaw:number}){
+    this.previousX=this.x=p.x;this.previousZ=this.z=p.z;this.previousYaw=this.yaw=p.yaw;
+  }
   reset(map = this.map) {
-    Object.assign(this, new Drive(map), { scenery: this.scenery, wetness: this.wetness, tanks:this.tanks,fuel:this.fuel });
+    // Free roam puts the car back on the closest road instead of the start.
+    const fresh=new Drive(map);
+    if(map==="kaido"&&this.map===map&&(this.x||this.z)){
+      const p=snapToRoad(this.x,this.z);
+      const back=Math.cos(this.yaw-p.yaw)<0,yaw=back?p.yaw+Math.PI:p.yaw,lane=laneOffset(p.road,true);
+      fresh.place({x:p.x-Math.cos(yaw)*lane,z:p.z+Math.sin(yaw)*lane,yaw});
+    }
+    fresh.dentSerial=this.dentSerial+1;
+    Object.assign(this, fresh, { scenery: this.scenery, wetness: this.wetness, tanks:this.tanks,fuel:this.fuel });
   }
   repairAtCrash(){
     this.crashed=false;this.crashAge=0;this.impact=0;this.scratches.fill(0);this.nitroActive=false;
+    this.dents=[];this.dentSerial++;this.stun=this.pitchRate=this.rollRate=0;
     this.vx=this.vz=this.speed=this.yawRate=this.steer=this.previousSteer=0;
     this.pitch=this.previousPitch=this.roll=this.previousRoll=this.tireSlip=0;
-    this.handbrake=0;this.braking=false;this.gear=1;this.rpm=0;
+    this.handbrake=this.drift=this.wheel=0;this.braking=false;this.gear=1;this.rpm=0;
     this.previousX=this.x;this.previousZ=this.z;this.previousYaw=this.yaw;
     this.acc=0;
   }
   crossRegion(entry:GatewayEntry){
-    const rpm=this.rpm,gear=this.gear,distance=this.wheelDistance,scratches=[...this.scratches],nitro=this.nitro;
+    const rpm=this.rpm,gear=this.gear,distance=this.wheelDistance,scratches=[...this.scratches],nitro=this.nitro,dents=this.dents;
     this.reset(entry.map);
     this.setVisualMotion(entry.x,entry.z,entry.yaw,entry.speed,0,distance,false);
     this.vx=-Math.sin(entry.yaw)*entry.speed/3.6;
     this.vz=-Math.cos(entry.yaw)*entry.speed/3.6;
-    this.rpm=rpm;this.gear=gear;this.scratches=scratches;this.nitro=nitro;
+    this.rpm=rpm;this.gear=gear;this.scratches=scratches;this.nitro=nitro;this.dents=dents;this.dentSerial++;
   }
   step(input: Input, car: Car, delta: number) {
+    this.dentCar=car;
     this.acc += Math.min(delta, 0.05);
     while (this.acc >= 1 / 120) {
       this.previousX = this.x;
@@ -840,6 +912,8 @@ export class Drive {
       this.previousPitch = this.pitch;
       this.previousRoll = this.roll;
       this.previousWheelDistance = this.wheelDistance;
+      this.previousRearDistance = this.rearDistance;
+      this.previousRideHeight = this.rideHeight;
       this.previousSteer = this.steer;
       this.trafficTime += 1 / 120;
       if(!this.closedCourse)this.advanceTraffic(1 / 120, vehicleSpecs[car]);
@@ -873,9 +947,9 @@ export class Drive {
   get renderSteer() {
     return this.previousSteer + (this.steer - this.previousSteer) * this.alpha;
   }
-  wheelTravel(offset: number) {
-    const distance =
-      this.previousWheelDistance + (this.wheelDistance - this.previousWheelDistance) * this.alpha;
+  wheelTravel(offset: number, rear = false) {
+    const from = rear ? this.previousRearDistance : this.previousWheelDistance, to = rear ? this.rearDistance : this.wheelDistance;
+    const distance = from + (to - from) * this.alpha;
     const yaw = this.previousYaw + (this.yaw - this.previousYaw) * this.alpha;
     return distance + yaw * offset;
   }
@@ -910,6 +984,8 @@ export class Drive {
     this.collisionSound=Math.max(.12,severity,scrape?Math.min(.6,Math.abs(tangent)*.025):0);
     const side=Math.abs(hitX)>Math.abs(hitZ)?(hitX<0?0:1):(hitZ<0?2:3);
     this.scratches[side]=Math.min(1,this.scratches[side]+.13+.54*severity+(scrape?.12:0));
+    if(severity>.14)this.addDent(hitX,hitZ,severity);
+    if(severity>.2)this.stun=Math.max(this.stun,Math.min(1,severity*1.3));
   }
   private strike(nx:number,nz:number,restitution=.16){
     const incoming=-(this.vx*nx+this.vz*nz);
@@ -923,8 +999,8 @@ export class Drive {
     const severity=Math.min(1,incoming/15);
     if(incoming>5){
       this.yawRate+=Math.max(-1.6,Math.min(1.6,tangent*.085))*severity;
-      this.roll+=this.hitX*.10*severity;
-      this.pitch+=this.hitZ*.105*severity;
+      this.rollRate+=this.hitX*1.5*severity;
+      this.pitchRate+=this.hitZ*1.7*severity;
     }
   }
   // Wrecks retain tangential momentum but never accept throttle or steering.
@@ -936,13 +1012,95 @@ export class Drive {
     this.yaw+=this.yawRate*dt;
     this.yawRate*=Math.exp(-3.3*dt);
     this.steer*=Math.exp(-4*dt);
-    this.pitch*=Math.exp(-6*dt);this.roll*=Math.exp(-6*dt);
+    const heading=-(this.vx*Math.sin(this.yaw)+this.vz*Math.cos(this.yaw));
+    this.throttle=this.brake=this.wheelspin=this.surge=this.sway=0;
+    this.ride(car,-Math.sign(heading)*Math.min(8.4,speed*4),0,dt);
     this.resolveContacts(car,dt);
     this.speed=3.6*Math.hypot(this.vx,this.vz);
-    this.wheelDistance-=(this.vx*Math.sin(this.yaw)+this.vz*Math.cos(this.yaw))*dt*.48;
+    this.wheelDistance+=heading*dt*.48;this.rearDistance+=heading*dt*.48;
     this.tireSlip=Math.min(.85,this.speed/48);
   }
 
+  /** Height of the road as each tyre feels it, and of the four together. */
+  private treads = [0, 0, 0, 0];
+  private level = 0;
+  private rise = 0;
+  /** Four sprung wheels follow the real road under each tyre. The body on top
+   * squats, dives and leans from the forces at the ground, and the load each
+   * axle carries decides how hard its tyres can work. */
+  private ride(car: Car, push: number, lean: number, dt: number) {
+    const spec = vehicleSpecs[car], h = handling[car], s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    const ahead = car === "porsche" ? porscheAxles[0].x - porscheBodyOffset.length : spec.front;
+    const behind = car === "porsche" ? porscheBodyOffset.length - porscheAxles[1].x : -spec.rear;
+    const side = spec.track, base = ahead + behind, surface = roadSurface(this.map, this.x, this.z);
+    const ground = (along: number, across: number) => {
+      const x = this.x - along * s + across * c, z = this.z - along * c - across * s;
+      return groundHeight(this.map, x, z) + roadTexture(x, z, surface);
+    };
+    const under = [ground(ahead, -side), ground(ahead, side), ground(-behind, -side), ground(-behind, side)];
+    // A round tyre rolls up a kerb, it is not lifted in an instant. Slopes a road
+    // can have pass unchanged; only steps are spread over a few centimetres.
+    const steep = Math.abs(under[0] + under[1] - under[2] - under[3]) / 2 / base + Math.abs(under[1] + under[3] - under[0] - under[2]) / 4 / side;
+    const climb = (.7 + this.speed / 3.6 * (.12 + 1.4 * steep)) * dt;
+    const placed = this.settled && Math.abs(under[0] - this.treads[0]) < .7 && Math.abs(under[3] - this.treads[3]) < .7;
+    for (let i = 0; i < 4; i++) {
+      if (placed) under[i] = this.treads[i] + Math.max(-climb, Math.min(climb, under[i] - this.treads[i]));
+      this.treads[i] = under[i];
+    }
+    const nose = Math.atan((under[0] + under[1] - under[2] - under[3]) / 2 / base);
+    const tilt = Math.atan((under[1] + under[3] - under[0] - under[2]) / 4 / side);
+    const level = (under[0] + under[1]) / 2 - nose * ahead;
+    if (!placed) {
+      this.pitch = nose; this.roll = tilt; this.rideHeight = level;
+      this.settled = true;
+      this.rideSpeed = this.pitchRate = this.rollRate = 0;
+      this.springs = [0, 0, 0, 0];
+      // Already climbing or falling with the slope it is put down on.
+      this.level = level;
+      this.rideSpeed = this.rise = (this.vx * c - this.vz * s) * Math.tan(tilt) - (this.vx * s + this.vz * c) * Math.tan(nose);
+      this.previousRideHeight = this.rideHeight; this.previousPitch = this.pitch; this.previousRoll = this.roll;
+    }
+    const rate = h.spring / 4, damper = 2 * h.damping * Math.sqrt(h.spring) / 4, onFront = behind / base;
+    let lift = -gravity, turn = 0, tip = 0, front = 0, rear = 0;
+    for (let i = 0; i < 4; i++) {
+      const along = i < 2 ? ahead : -behind, across = i % 2 ? side : -side;
+      const squeeze = under[i] - (this.rideHeight + this.pitch * along + this.roll * across);
+      const speed = Math.max(-1.6, Math.min(1.3, (squeeze - this.springs[i]) / dt));
+      this.springs[i] = squeeze;
+      // Rubber stops catch the last of the travel. Over a crest the wheels hold the
+      // body down, so the car stays on the road instead of taking off.
+      const stop = Math.max(0, squeeze - .08) * rate * 2;
+      const force = Math.max(-gravity * .5, Math.min(gravity * .9, gravity * (i < 2 ? onFront : 1 - onFront) / 2 + squeeze * rate + stop + speed * damper));
+      lift += force; tip += force * along; turn += force * across;
+      if (i < 2) front += force; else rear += force;
+    }
+    const bars = h.bars * (this.roll - tilt);
+    this.rideSpeed += lift * dt;
+    this.pitchRate += (tip + push * h.cg * 1.2) / 1.5 * dt;
+    this.rollRate += (turn - lean * h.cg * 1.12 - bars) / .42 * dt;
+    this.rideHeight += this.rideSpeed * dt;
+    this.pitch += this.pitchRate * dt;
+    this.roll += this.rollRate * dt;
+    // The springs have only so much travel. At either end the body goes with the road.
+    // It is eased there, at the pace the road has been rising or falling lately.
+    this.rise += ((level - this.level) / dt - this.rise) * (1 - Math.exp(-9 * dt));
+    this.level = level;
+    const off = this.rideHeight - level, over = off > .06 ? off - .06 : off < -.09 ? off + .09 : 0;
+    if (over) {
+      const ease = 1 - Math.exp(-(20 + Math.abs(over) * 500) * dt);
+      this.rideHeight -= over * ease;
+      if ((this.rideSpeed - this.rise) * over > 0) this.rideSpeed += (this.rise - this.rideSpeed) * ease;
+    }
+    const dive = this.pitch - nose, lay = this.roll - tilt;
+    if (Math.abs(dive) > .075) { this.pitch = nose + Math.sign(dive) * .075; if (this.pitchRate * dive > 0) this.pitchRate = 0; }
+    if (Math.abs(lay) > .13) { this.roll = tilt + Math.sign(lay) * .13; if (this.rollRate * lay > 0) this.rollRate = 0; }
+    // Engines sit at different ends, so the weight does too.
+    const shift = (h.frontWeight - onFront) * gravity;
+    // A tyre cannot use a sudden spike of load, so the grip follows it smoothly.
+    const settle = 1 - Math.exp(-22 * dt);
+    this.loadFront += (Math.max(gravity * .12, Math.min(gravity * 1.05, front + shift)) - this.loadFront) * settle;
+    this.loadRear += (Math.max(gravity * .12, Math.min(gravity * 1.05, rear - shift)) - this.loadRear) * settle;
+  }
   private resolveContacts(car:Car,dt:number){
     this.impact *= Math.exp(-5 * dt);
     const spec=vehicleSpecs[car],s=Math.sin(this.yaw),c=Math.cos(this.yaw);
@@ -983,6 +1141,7 @@ export class Drive {
         }
       }
     }
+    if(this.map==="kaido")this.openContacts(spec,s,c);
     const cx = Math.floor(this.x / sceneryCell);
     const cz = Math.floor(this.z / sceneryCell);
     const extentX = Math.abs(c) * spec.halfWidth + Math.abs(s) * spec.halfLength;
@@ -1039,7 +1198,7 @@ export class Drive {
           this.strike(-nx,-nz);
         }
       }
-    } else {
+    } else if(this.map!=="kaido") {
       const edge =
         this.map === "city"
           ? cityBounds.east + 5
@@ -1063,11 +1222,11 @@ export class Drive {
     }
     if(this.friendContact)this.resolveFriendContact(car);
     for (let i = 0; !this.closedCourse && i < trafficCount(this.map); i++) {
-      const t = this.traffic[i];
+      const t = this.traffic[i], other = fleetOf(this.map, i), near = other.halfLength + 3;
 
       const dx = this.x - t.x,
         dz = this.z - t.z;
-      if (Math.abs(dx) > 5 || Math.abs(dz) > 5) continue;
+      if (Math.abs(dx) > near || Math.abs(dz) > near) continue;
       const a = Math.cos(this.yaw),
         b = Math.sin(this.yaw),
         c = Math.cos(t.yaw),
@@ -1082,8 +1241,8 @@ export class Drive {
         const overlap =
           spec.halfWidth * Math.abs(x * a - z * b) +
           spec.halfLength * Math.abs(x * b + z * a) +
-          0.92 * Math.abs(x * c - z * d) +
-          2.05 * Math.abs(x * d + z * c) -
+          other.halfWidth * Math.abs(x * c - z * d) +
+          other.halfLength * Math.abs(x * d + z * c) -
           Math.abs(dist);
         if (overlap <= 0) {
           depth = 0;
@@ -1104,6 +1263,51 @@ export class Drive {
         this.strike(nx,nz,0);
       }
     }
+  }
+
+  private openContacts(spec:(typeof vehicleSpecs)[Car],s:number,c:number){
+    const {abs,floor,sign,hypot}=Math;
+    const hit=nearestRoad(this.x,this.z);
+    if(hit&&hit.road.rail[hit.index]&&hit.distance>.01){
+      const nx=(this.x-hit.x)/hit.distance,nz=(this.z-hit.z)/hit.distance;
+      const extent=spec.halfWidth*abs(c*nx-s*nz)+spec.halfLength*abs(s*nx+c*nz);
+      const line=hit.road.half+railOffset;
+      const before=(this.previousX-hit.x)*nx+(this.previousZ-hit.z)*nz;
+      const inside=before<line;
+      const overlap=inside?hit.distance+extent-line:line+.25-(hit.distance-extent);
+      if(overlap>0&&(inside||hit.distance<line+extent+.3)){
+        const push=inside?-1:1;
+        this.x+=nx*push*overlap;this.z+=nz*push*overlap;
+        this.strike(nx*push,nz*push);
+      }
+    }
+    const ex=abs(c)*spec.halfWidth+abs(s)*spec.halfLength,ez=abs(s)*spec.halfWidth+abs(c)*spec.halfLength;
+    if(!hit||hit.edge>-2.5)for(const solid of solidsNear(this.x,this.z))this.contactSolid(solid.x,solid.z,solid.halfX+ex,solid.halfZ+ez);
+    // Trunks are round: test the car's rectangle against each one.
+    if(!hit||hit.edge>0&&!hit.road.tunnel[hit.index]){
+      const a0=floor((this.x-3)/treeTile),a1=floor((this.x+3)/treeTile),b0=floor((this.z-3)/treeTile),b1=floor((this.z+3)/treeTile);
+      for(let a=a0;a<=a1;a++)for(let b=b0;b<=b1;b++)for(const tree of treesIn(a,b)){
+        const r=trunkRadius(tree);if(!r)continue;
+        const dx=this.x-tree.x,dz=this.z-tree.z;if(abs(dx)>4||abs(dz)>4)continue;
+        const across=dx*c-dz*s,along=dx*s+dz*c;
+        const qx=Math.max(-spec.halfWidth,Math.min(spec.halfWidth,-across)),qz=Math.max(-spec.halfLength,Math.min(spec.halfLength,-along));
+        const px=-across-qx,pz=-along-qz,d=hypot(px,pz);
+        if(d>=r)continue;
+        let lx=-px/(d||1),lz=-pz/(d||1),depth=r-d;
+        if(d<.001){lx=sign(across)||1;lz=0;depth=r+spec.halfWidth-abs(across)}
+        const nx=lx*c+lz*s,nz=-lx*s+lz*c;
+        this.x+=nx*depth;this.z+=nz*depth;this.strike(nx,nz);
+      }
+    }
+    // The bay and the edge of the region turn the car around gently.
+    if(!hit&&terrainAt(this.x,this.z)<.35){
+      let nx=terrainAt(this.x+2,this.z)-terrainAt(this.x-2,this.z),nz=terrainAt(this.x,this.z+2)-terrainAt(this.x,this.z-2);
+      const length=hypot(nx,nz)||1;nx/=length;nz/=length;
+      const into=this.vx*nx+this.vz*nz;if(into<0){this.vx-=into*nx;this.vz-=into*nz;this.vx*=.98;this.vz*=.98}
+      this.x+=nx*.02;this.z+=nz*.02;
+    }
+    if(abs(this.x)>driveLimit){this.x=sign(this.x)*driveLimit;this.vx=0}
+    if(abs(this.z)>driveLimit){this.z=sign(this.z)*driveLimit;this.vz=0}
   }
 
   private resolveFriendContact(car:Car){
@@ -1155,13 +1359,14 @@ export class Drive {
     }
   }
 
+  /** The clutch opens for a moment on every upshift. */
+  private shiftCut(dt:number){if(this.shiftTime<=0)return 1;this.shiftTime-=dt;return .4}
   tick(k: Input, car: Car, dt: number) {
     const spec = vehicleSpecs[car],
       sin = Math.sin(this.yaw),
       cos = Math.cos(this.yaw);
     let f = -sin * this.vx - cos * this.vz,
       l = cos * this.vx - sin * this.vz;
-    const old = f;
     const surface = roadSurface(this.map, this.x, this.z);
     const baseGrip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.42 : 1;
     const grip = baseGrip * (this.map==="snow"?.73:1) * (1-.22*this.storm) * (1 - this.wetness * (surface === "concrete" ? 0.32 : 0.24));
@@ -1171,93 +1376,150 @@ export class Drive {
     // Keep a small margin for full-lock cornering and intentional sliding.
     // Crosswind acts on the chassis in world space, then projects onto the
     // car's forward and lateral axes. Stationary cars stay parked.
-    if(Math.abs(f)>.5){
-      l+=(this.windX*cos-this.windZ*sin)*dt;
-      f-= (this.windX*sin+this.windZ*cos)*dt;
-      f*=Math.exp(-.035*this.storm*dt);
-    }
+    const h = handling[car], moving = Math.abs(f) > .5;
+    const windAcross = moving ? this.windX * cos - this.windZ * sin : 0, windAlong = moving ? -(this.windX * sin + this.windZ * cos) - .035 * this.storm * f : 0;
     const speed = Math.abs(f);
     const lockTangent = Math.tan(spec.steer);
     const sensitivity=Math.max(.2,Math.min(1,k.steeringSensitivity??.5));
-    // Progressive arcade cornering retains maneuverability at road speed.
-    const cornerAssist=1.38+sensitivity*.52;
-    const reserve = (1.24 + (sensitivity-.5)*.85)*cornerAssist + this.handbrake * .9;
-    const demand = speed * speed * lockTangent / (spec.wheelbase * spec.traction * reserve);
-    const lock = Math.atan(lockTangent / Math.hypot(1, demand));
-    const correction = k.drift ? Math.max(-.22, Math.min(.22, l * .035)) : 0;
-    const input = Math.max(-1, Math.min(1, k.turn - correction));
+    // Full steering asks for the angle at which the front tyres grip best, so a
+    // key gives a real cornering limit at any speed and never just scrubs.
+    const best = spec.wheelbase * h.mu * grip * gravity / Math.max(1, speed * speed);
+    const lock = Math.min(spec.steer, Math.atan(Math.min(lockTangent, best)) + (.075 + sensitivity * .06) * smooth(speed, 3, 14) + spec.steer * (1 - smooth(speed, 2, 9)));
+    if (this.drift < .001) this.wheel = this.steer;
+    const input = Math.max(-1, Math.min(1, k.turn));
     const target = input * lock;
     const pace = Math.min(1, speed / 24);
-    const reversing = target * this.steer < 0;
-    const centering = Math.abs(target) < Math.abs(this.steer);
+    const reversing = target * this.wheel < 0;
+    const centering = Math.abs(target) < Math.abs(this.wheel);
     const response = (reversing ? 15 + pace * 3 : centering ? 11 + pace * 5 : 10 - pace * 2)*(0.65+sensitivity*.7)*1.42;
     // Limit the first few ticks of a key press for small lane corrections.
-    const step = (target - this.steer) * (1 - Math.exp(-response * dt));
-    const maxStep = lock * (reversing ? 10 : 5.6 - pace * 1.9) * (0.65+sensitivity*.7)*1.5*dt;
-    this.steer += centering && !reversing ? step : Math.max(-maxStep, Math.min(maxStep, step));
-    const braking = k.gas * f < -0.5;
+    const step = (target - this.wheel) * (1 - Math.exp(-response * dt));
+    const maxStep = lock * (reversing ? 10 : 4.8 - pace * 2.7) * (0.65+sensitivity*.7)*1.5*dt;
+    this.wheel += centering && !reversing ? step : Math.max(-maxStep, Math.min(maxStep, step));
+    // Slip angle: how far the car points away from where it is going. In a
+    // slide the driver holds opposite lock, so the front wheels follow the road.
+    const beta = f > 1 ? Math.atan2(l, Math.max(1.5, f)) : 0;
+    const opposite = Math.max(-spec.steer, Math.min(spec.steer, -beta * .9 + k.turn * .1));
+    this.steer = this.drift < .001 ? this.wheel : this.wheel + (opposite - this.wheel) * Math.min(1, this.drift * 1.2);
+    const ask = Math.max(-1, Math.min(1, k.gas));
+    const braking = ask * f < -0.5;
+    // Pedals travel. A key press squeezes them and a trigger sets them exactly.
+    const ease = (now: number, goal: number, down: number, up: number) => goal > now ? Math.min(goal, now + down * dt) : Math.max(goal, now - up * dt);
+    this.throttle = ease(this.throttle, braking ? 0 : Math.abs(ask), 5.5, 11);
+    this.brake = ease(this.brake, braking ? Math.abs(ask) : 0, 4.2, 12);
     this.handbrake +=
       (Number(k.drift) - this.handbrake) *
       (1 - Math.exp(-(k.drift ? 12 : 5) * dt));
     this.braking = braking || this.handbrake > 0.15;
     // Project grade onto the heading, including reversing and cross-slope turns.
     const height=this.map==="snow"?snowY:this.map==="alpine"?passY:this.map==="dunes"?duneY:undefined;
-    const grade=height?(height(this.z-1)-height(this.z+1))*.5*cos:0;
+    const grade=height?(height(this.z-1)-height(this.z+1))*.5*cos:
+      this.map==="kaido"?Math.max(-.6,Math.min(.6,(openGround(this.x-sin*1.5,this.z-cos*1.5)-openGround(this.x+sin*1.5,this.z+cos*1.5))/3)):0;
     const normal=1/Math.hypot(1,grade);
-    const traction = spec.traction * grip * normal;
-    const engine =
-      spec.acceleration *
-      (this.nitroActive?1.85:1) *
-      Math.max(0.12, 1 - Math.abs(f) / 125) *
-      grip;
-    const driveForce = Math.min(traction, braking ? 13 * grip : engine) * k.gas;
-    const rolling = (rollingResistance * f) / (1 + Math.abs(f) / 27);
-    f += (driveForce - 0.00064 * f * Math.abs(f) - rolling) * dt;
-    if (this.map === "city" && Math.abs(f) > 0.2)
-      f += 9.81 * slope(this.z) * cos * dt;
-    if(grade && (Math.abs(f)>.2 || k.gas!==0)){
-      const before=f;
-      f-=9.81*grade*normal*dt;
-      if(!k.gas && before*f<0)f=0;
+    const mu = h.mu * grip * normal * (1 - .6 * Math.min(1, this.stun * 2)) * (1 + speed * speed * .000028);
+    const capFront = mu * this.loadFront, capRear = mu * this.loadRear;
+
+    // ---- Along the car: engine, brakes, air and slope ----
+    const way = ask < 0 || f < -.3 ? -1 : 1;
+    // Full lock and full power together would only push the nose wide.
+    const eased = 1 - .38 * Math.abs(input) * smooth(speed, 8, 20) * (1 - this.drift);
+    const drive = this.throttle * this.shiftCut(dt) * (this.nitroActive ? 1.45 : 1) *
+      (way < 0 ? 4.8 * Math.max(0, 1 + f / 12) : Math.min(h.pull, h.power * .88 * powerCurve(this.rpm / shiftRpm) / Math.max(4, speed))) * eased;
+    // Traction control holds the tyres at their limit until a slide is wanted.
+    const allowed = this.drift > .15 ? 1.7 : speed < 7 ? 1.04 : .94;
+    const toFront = Math.min(drive * h.frontDrive, capFront * .9);
+    const toRear = Math.min(drive - Math.min(drive * h.frontDrive, toFront), capRear * allowed);
+    const spin = Math.max(0, toRear / Math.max(capRear, .1) - 1);
+    // Antilock brakes: each axle takes what its load can hold and no more.
+    const squeeze = this.brake * h.mu * gravity * 1.02;
+    const stopFront = Math.min(squeeze * (this.loadFront / gravity), capFront * .95), stopRear = Math.min(squeeze * (this.loadRear / gravity), capRear * .9);
+    const locked = this.handbrake * (1 - Math.min(1, this.throttle * .55));
+    const facing = Math.abs(f) < .02 ? 0 : Math.sign(f);
+    const alongFront = way * toFront - facing * stopFront;
+    const alongRear = way * Math.min(toRear, capRear * .93) * (1 - locked) - facing * (stopRear * (1 - locked) + capRear * .62 * locked);
+    // Lifting off lets the engine hold the car back, harder in a low gear.
+    const engineBrake = (1 - Math.min(1, this.throttle * 4)) * (.25 + .75 * Math.min(1, this.rpm / shiftRpm)) * smooth(speed, 1, 6);
+    const drag = .00046 * f * Math.abs(f) + facing * (.13 + engineBrake) + (surface === "asphalt" ? 0 : rollingResistance * f / (1 + speed / 27));
+
+    // ---- Across the car: each axle slides at its own angle ----
+    const ahead = (1 - h.frontWeight) * spec.wheelbase, behind = h.frontWeight * spec.wheelbase;
+    const steer = this.steer, sd = Math.sin(steer), cd = Math.cos(steer);
+    const noseAcross = l - this.yawRate * ahead, tailAcross = l + this.yawRate * behind;
+    const slipFront = Math.atan2(noseAcross * cd + f * sd, Math.max(2.5, Math.abs(f * cd - noseAcross * sd)));
+    const slipRear = Math.atan2(tailAcross, Math.max(2.5, speed));
+    const sideFront = -capFront * cornering(alongFront, capFront) * tyre(slipFront, 12.5);
+    const sideRear = -capRear * cornering(alongRear, capRear) * (1 - .3 * Math.min(1, spin)) * (1 - .5 * locked) * tyre(slipRear, 15.5);
+    const acrossFront = sideFront * cd - alongFront * sd;
+    let forward = alongFront * cd + sideFront * sd + alongRear, right = acrossFront + sideRear;
+    let twist = (-acrossFront * ahead + sideRear * behind) / 1.42;
+
+    // The handbrake, or too much power in a rear-driven car, breaks the tail
+    // loose. Throttle holds the slide and lifting off lets the tyres bite.
+    const rolls = smooth(f, 3, 8);
+    const begins = this.handbrake > .4 && (Math.abs(k.turn) > .12 || Math.abs(beta) > .08)
+      || h.frontDrive === 0 && this.throttle > .9 && Math.abs(k.turn) > .6 && Math.abs(slipRear) > .13 && this.gear < 4 && f > 7;
+    const holds = this.drift > .2 && ask > 0 && Math.abs(beta) > .1;
+    const loose = rolls * Number(begins || holds);
+    this.drift += (loose - this.drift) * (1 - Math.exp(-(loose > this.drift ? 9 : 4.5) * dt));
+    if (this.drift < .002 && !loose) this.drift = 0;
+    const drift = this.drift, travel = Math.max(6, Math.hypot(f, l));
+    const tail = Math.abs(beta) > .06 ? Math.sign(beta) : Math.sign(k.turn);
+    // Steering in a slide sets its angle. This stands in for the hundred small
+    // corrections a driver makes, while the tyres still decide the path.
+    const angle = Math.max(-.86, Math.min(.86, tail * (.14 + .32 * this.throttle + .10 * this.handbrake) + k.turn * .25));
+    const held = Math.max(-2.3, Math.min(2.3, -right / travel + (angle - beta) * 3.2));
+    twist += drift * ((held - this.yawRate) * 11 - twist * .85);
+    // The car is aimed, not balanced: a light hand keeps the nose on the arc the
+    // steering asks for, within what the tyres can hold.
+    const arc = mu * gravity / Math.max(1, speed);
+    const wanted = Math.max(-arc, Math.min(arc, f * Math.tan(steer) / spec.wheelbase / (1 + speed * speed / 1500)));
+    twist += (wanted - this.yawRate) * 10 * (1 - drift) * smooth(speed, 3, 9) * (1 - .8 * Math.min(1, this.stun * 2));
+    // Stability control catches a tail that steps out by itself.
+    const over = Math.abs(beta) - .13;
+    if (over > 0 && speed > 6) twist -= Math.sign(beta) * over * 34 * (1 - drift);
+
+    // ---- Move the car ----
+    this.surge = forward - drag; this.sway = -right;
+    const before = f;
+    f += (forward - drag + windAlong) * dt;
+    if (this.throttle < .02 && before * f < 0 || braking && before * f < 0) f = 0;
+    if (this.map === "city" && Math.abs(f) > 0.2) f += 9.81 * slope(this.z) * cos * dt;
+    if (grade && (Math.abs(f) > .2 || ask !== 0)) {
+      const was = f;
+      f -= gravity * grade * normal * dt;
+      if (!ask && was * f < 0) f = 0;
     }
     if (this.map === "valley" && Math.abs(f) > 0.2)
       f += 4.905 * (valleyHeight(this.z+1)-valleyHeight(this.z-1)) * cos * dt;
-    const brakeTravel = 4.7 * grip * this.handbrake * dt;
-    f -= Math.sign(f) * Math.min(Math.abs(f), brakeTravel);
     if (this.handbrake > 0.9 && Math.abs(f) < 1.4) f = 0;
     f = Math.max(-12, Math.min(maxMetersPerSecond, f));
+    l += (right + windAcross) * dt;
+    this.stun = Math.max(0, this.stun - dt);
+    this.yawRate = Math.max(-3.2, Math.min(3.2, this.yawRate + twist * dt));
+    // At parking speed tyres simply roll where they point.
+    const motion = Math.hypot(f, l), rolling = 1 - smooth(motion, 1.6, 6);
+    if (rolling > 0 && !this.stun) {
+      const turning = f * Math.tan(steer) / spec.wheelbase;
+      this.yawRate += (turning - this.yawRate) * rolling;
+      l += (-turning * behind - l) * rolling;
+    }
+    if (Math.abs(f) < .12 && Math.abs(l) < .6 && !this.stun) { this.yawRate = 0; l = 0; }
+    this.yaw += this.yawRate * dt;
+    // Turning the car does not turn the way it is moving. Only the tyres do.
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    this.vx = -sin * f + cos * l;
+    this.vz = -cos * f - sin * l;
+    this.ride(car, forward + (f === 0 ? -forward : 0), -right, dt);
 
-    // Braking and cornering draw on the same available tire force. The
-    // geometric steering angle still governs parking and other low speeds.
-    const requestedYaw = (f * Math.tan(this.steer)) / spec.wheelbase;
-    // Retain lateral authority under acceleration for every steering input.
-    const forceShare = driveForce / traction * .68;
-    const lateralLimit =
-      traction * cornerAssist * Math.sqrt(Math.max(0.16, 1 - forceShare ** 2));
-    const yawLimit = lateralLimit / Math.max(Math.abs(f), 1);
-    const desiredYaw = Math.max(-yawLimit, Math.min(yawLimit, requestedYaw));
-    const drift =
-      this.handbrake * Math.min(1, Math.max(0, (Math.abs(f) - 3) / 5));
-    const targetYaw = desiredYaw * (1 + 0.22 * drift);
-    const settling = targetYaw * this.yawRate < 0 || Math.abs(targetYaw) < Math.abs(this.yawRate);
-    const yawResponse = (settling ? 15 + pace * 3 : 11)*1.28;
-    this.yawRate += (targetYaw - this.yawRate) * (1 - Math.exp(-yawResponse * dt));
-    const rate = Math.abs(f) < 0.12 ? 0 : this.yawRate;
-    this.yaw += rate * dt;
-    l += rate * f * dt;
-    l *= Math.exp(-spec.lateral * (1 - 0.8 * drift) * grip * 1.16 * dt);
-    const overload = Math.max(0, Math.abs(requestedYaw * f) - lateralLimit);
-    this.tireSlip = Math.max(
-      drift * Math.min(1, Math.abs(f) / 30 + Math.abs(l) / 4),
-      Math.min(0.65, overload / (traction * 1.7)),
-      braking && Math.abs(f) > 17 ? Math.min(0.38, Math.abs(f) / 120) : 0,
+    const sliding = Math.max(Math.abs(slipRear), Math.abs(slipFront) * .85) - .155;
+    this.wheelspin = way * Math.min(13, spin * 16 + (speed < 7 && drive > capRear * 1.02 ? 2.5 : 0));
+    this.tireSlip = speed < 1.5 && !spin ? 0 : Math.max(
+      drift * Math.min(1, .22 + Math.abs(beta) * 1.5 + this.handbrake * .2),
+      Math.min(.8, Math.max(0, sliding) * 3.4) * smooth(speed, 3, 10),
+      this.brake > .8 && speed > 15 ? Math.min(.34, speed / 130) : 0,
+      Math.min(.6, spin * .8),
     );
-    f *= Math.exp(-0.56 * drift * dt);
     if (Math.abs(f) > 8) this.score += drift * Math.abs(l) * dt * 10;
-    const s = Math.sin(this.yaw),
-      c = Math.cos(this.yaw);
-    this.vx = -s * f + c * l;
-    this.vz = -c * f - s * l;
     this.limitSpeed();
     this.resolveContacts(car,dt);
     this.limitSpeed();
@@ -1269,17 +1531,20 @@ export class Drive {
       this.braking = true;
       return;
     }
-    this.wheelDistance -= (s * this.vx + c * this.vz) * dt;
+    const covered = -(s * this.vx + c * this.vz) * dt;
+    this.wheelDistance += covered;
+    this.rearDistance += covered * (1 - Math.min(1, locked * 1.3)) + this.wheelspin * dt;
     this.speed = Math.min(MAX_SPEED_KMH, Math.hypot(this.vx, this.vz) * 3.6);
-    this.gear = f < -0.3 ? -1 : Math.min(6, 1 + Math.floor(this.speed / 35));
-    this.pitch +=
-      (-Math.max(-0.06, Math.min(0.06, ((f - old) / dt) * 0.006)) -
-        this.pitch) *
-      dt *
-      7;
-    this.roll +=
-      (Math.max(-0.09, Math.min(0.09, rate * f * 0.009)) - this.roll) * dt * 7;
-    this.pitch -= this.impact * 0.0004;
+    // Shift up at the top of a gear and down only after a clear drop, so the
+    // box never hunts between two gears.
+    if(f<-.3)this.gear=-1;
+    else{
+      let gear=Math.max(1,this.gear);
+      while(gear<6&&this.speed>=shiftSpeeds[gear]){gear++;this.shiftTime=.16}
+      // Under power the box holds a lower gear for longer than when coasting.
+      while(gear>1&&this.speed<shiftSpeeds[gear-1]*(ask>0?.86:.74))gear--;
+      this.gear=gear;
+    }
   }
 }
 
@@ -1289,6 +1554,7 @@ export function trafficPose(
   time: number,
   out: { x: number; z: number; yaw: number; vx: number; vz: number },
 ) {
+  if(map==="kaido"){openTrafficPose(i,time,out);return}
   if(map==="alpine"||map==="dunes"||map==="snow"){
     const [roadX,width,length]=map==="snow"?[snowX,snowWidth,snowLength] as const:map==="dunes"?[duneX,duneWidth,12000] as const:[passX,passWidth,passLength] as const;
     const dir=i%2?1:-1;
@@ -1322,7 +1588,7 @@ export function trafficPose(
   const sign = i % 4 < 2 ? 1 : -1;
   let speed = 7 + (i % 3),
     v = ((time * speed + i * 57) % 376) - 188;
-  let lane = sign * (map === "country" ? 2.2 : 2.65);
+  let lane = sign * (map === "country" ? 3 : 2.65);
   if (map === "city") {
     // One block per cycle. Each car stops 12 m before the next intersection.
     const local = time + (horizontal ? 0 : 8),

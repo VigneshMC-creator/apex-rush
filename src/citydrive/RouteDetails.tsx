@@ -1,209 +1,17 @@
 import { galvanizedSteel } from "./Rail";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import * as T from "three";
-import { buildings, elevation, groundHeight, isPark, parking } from "./physics";
+import { elevation, groundHeight } from "./physics";
 import {
   cityDetailLayer,
   corridorBridgeZ as bridgeZ,
-  onLookoutCorridor,
   seededRandom,
 } from "./LookoutCorridor";
 
-import { modelBuildingBlocks } from "./TollywoodAssets";
-
-type Instance = { matrix: T.Matrix4; color: T.Color };
 const lamps = Array.from({ length: 12 }, (_, i) => ({
   side: i % 2 ? 1 : -1,
   z: -179 + Math.floor(i / 2) * 32 + (i % 2) * 9,
 }));
-
-function detailLayout() {
-  const stone: Instance[] = [],
-    metal: Instance[] = [],
-    glass: Instance[] = [];
-  const dummy = new T.Object3D();
-  function box(
-    list: Instance[],
-    x: number,
-    y: number,
-    z: number,
-    width: number,
-    height: number,
-    depth: number,
-    color: string,
-  ) {
-    dummy.position.set(x, y, z);
-    dummy.scale.set(width, height, depth);
-    dummy.updateMatrix();
-    list.push({ matrix: dummy.matrix.clone(), color: new T.Color(color) });
-  }
-  const random = seededRandom(114);
-  for (const [i, block] of buildings.entries()) {
-    const { x, z, w, h } = block;
-    if (
-      !onLookoutCorridor(x, z) ||
-      isPark(block) ||
-      block === parking ||
-      modelBuildingBlocks.has(block)
-    )
-      continue;
-    const base = elevation(z) + 0.16;
-    const side = -Math.sign(x);
-    const face = x + side * (w / 2 + 0.14);
-    const villa = i % 3 === 0;
-    const wall = villa ? "#c7bba1" : "#adb1ac";
-    box(stone, face, base + 0.34, z, 0.19, 0.68, w, "#68665e");
-    for (const edge of [-1, 1])
-      box(
-        stone,
-        face,
-        base + h * 0.5,
-        z + edge * (w / 2 - 0.15),
-        0.28,
-        h,
-        0.34,
-        wall,
-      );
-
-    if (villa) {
-      // A stone plinth and recessed, separately framed windows break up the villa façades.
-      const glassWidth = w * 0.27;
-      for (const sideWindow of [-1, 1]) {
-        const windowZ = z + w * 0.29 * sideWindow;
-        const y = base + 2.18;
-        for (const edge of [-1, 1]) {
-          box(
-            stone,
-            face + side * 0.06,
-            y,
-            windowZ + edge * (glassWidth / 2 + 0.08),
-            0.17,
-            2.71,
-            0.15,
-            wall,
-          );
-          box(
-            stone,
-            face + side * 0.09,
-            y + edge * 1.36,
-            windowZ,
-            0.23,
-            0.13,
-            glassWidth + 0.33,
-            wall,
-          );
-        }
-        box(
-          metal,
-          face + side * 0.105,
-          y,
-          windowZ,
-          0.1,
-          2.53,
-          0.055,
-          "#39464a",
-        );
-        box(
-          metal,
-          face + side * 0.105,
-          y + 0.55,
-          windowZ,
-          0.1,
-          0.055,
-          glassWidth,
-          "#39464a",
-        );
-      }
-      box(stone, face + side * 0.12, base + 0.1, z, 0.39, 0.18, 2.7, "#a19b8b");
-      box(stone, face, base + h - 0.04, z, 0.25, 0.16, w + 0.04, wall);
-    } else {
-      const bay = w / 5,
-        storey = h / 6;
-      for (let col = 1; col < 5; col++) {
-        box(
-          stone,
-          face,
-          base + h / 2,
-          z - w / 2 + col * bay,
-          0.25,
-          h - 0.1,
-          bay * 0.105,
-          wall,
-        );
-      }
-      for (let floor = 1; floor < 7; floor++) {
-        box(
-          stone,
-          face + side * 0.1,
-          base + storey * floor - 0.03,
-          z,
-          0.4,
-          0.15,
-          w,
-          wall,
-        );
-      }
-      for (let i = -3; i <= 3; i++) {
-        const pane = (w * 0.74) / 7;
-        box(
-          glass,
-          face + side * 0.035,
-          base + 1.55,
-          z + i * pane,
-          0.075,
-          2.5,
-          pane - 0.06,
-          random() > 0.5 ? "#495c61" : "#34484f",
-        );
-        box(
-          metal,
-          face + side * 0.08,
-          base + 1.55,
-          z + (i - 0.5) * pane,
-          0.12,
-          2.56,
-          0.06,
-          "#303a3c",
-        );
-      }
-    }
-  }
-  return [stone, metal, glass];
-}
-
-function FacadeDepth() {
-  const batches = useMemo(detailLayout, []);
-  const meshes = useRef<T.InstancedMesh[]>([]);
-  useLayoutEffect(() => {
-    batches.forEach((batch, i) => {
-      const mesh = meshes.current[i];
-      mesh.layers.set(cityDetailLayer);
-      batch.forEach(({ matrix, color }, n) => {
-        mesh.setMatrixAt(n, matrix);
-        mesh.setColorAt(n, color);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.computeBoundingSphere();
-    });
-  }, [batches]);
-  return batches.map((batch, i) => (
-    <instancedMesh
-      key={i}
-      ref={(mesh) => {
-        if (mesh) meshes.current[i] = mesh;
-      }}
-      args={[undefined, undefined, batch.length]}
-      receiveShadow
-    >
-      <boxGeometry />
-      <meshStandardMaterial
-        roughness={i === 2 ? 0.2 : i === 1 ? 0.43 : 0.92}
-        metalness={i === 1 ? 0.58 : i === 2 ? 0.22 : 0}
-      />
-    </instancedMesh>
-  ));
-}
 
 function stripGeometry(
   strips: ReadonlyArray<{
@@ -464,7 +272,6 @@ function CorridorFootbridge() {
 export function RouteDetails({ dusk }: { dusk: boolean }) {
   return (
     <>
-      <FacadeDepth />
       <CorridorFootbridge />
       <RouteSurfaces night={dusk} />
       <CorridorLamps dusk={dusk} />

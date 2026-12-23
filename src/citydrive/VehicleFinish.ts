@@ -155,7 +155,7 @@ export function scratchFinish(){
           .replace("#include <common>","#include <common>\nuniform mat4 scratchCarSpace; varying vec3 scratchPoint;")
           .replace("#include <project_vertex>","scratchPoint=(scratchCarSpace*modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>");
         shader.fragmentShader=shader.fragmentShader
-          .replace("#include <common>","#include <common>\nuniform vec4 scratchDamage; varying vec3 scratchPoint;")
+          .replace("#include <common>","#include <common>\nuniform vec4 scratchDamage; varying vec3 scratchPoint;\nfloat scratchHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nfloat scratchNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(scratchHash(i),scratchHash(i+vec2(1.,0.)),f.x),mix(scratchHash(i+vec2(0.,1.)),scratchHash(i+vec2(1.)),f.x),f.y);}")
           .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
             { vec3 p=scratchPoint;
             float sideDamage=p.x<0.?scratchDamage.x:scratchDamage.y;
@@ -165,14 +165,15 @@ export function scratchFinish(){
             float panelHeight=smoothstep(-.64,-.42,p.y)*(1.-smoothstep(.08,.37,p.y));
             float across=mix(p.z,p.x,endMask);
             float wear=max(sideDamage*sideMask,endDamage*endMask);
-            float band=1.-smoothstep(.10,.36,abs(p.y+.19-.055*sin(across*6.)));
-            float strain=sin(p.y*182.+across*1.8+.42*sin(across*13.));
-            float streak=smoothstep(.54,.93,strain)*smoothstep(-.19,.38,sin(across*5.3+p.y*45.));
-            float scuffMask=smoothstep(.06,.7,wear)*panelHeight*band*(.24+.76*streak);
-            float exposed=scuffMask*smoothstep(.43,.97,strain);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.20,.19),scuffMask*.62);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.68,.66,.60),exposed*.88);
-            roughnessFactor=mix(roughnessFactor,.83,scuffMask); }
+            // Long gouges of different depth, broken up by a patchy contact area.
+            float level=smoothstep(.05,.8,wear),patchy=scratchNoise(vec2(across*2.3,p.y*3.1)+7.);
+            float area=panelHeight*smoothstep(1.02-level*.95,1.25-level*.9,patchy+.35*(1.-abs(p.y+.2)*2.2));
+            float slant=p.y+across*.05+.012*sin(across*9.);
+            float thin=smoothstep(.62,.9,scratchNoise(vec2(across*1.9,slant*210.))),wide=smoothstep(.72,.92,scratchNoise(vec2(across*1.1+30.,slant*58.)));
+            float scuffMask=area*(.28+.45*thin+.5*wide),exposed=area*max(wide*.9,thin*.55)*step(.12,wear);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.17,.165),min(1.,scuffMask)*.7);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.54,.51),min(1.,exposed)*.85);
+            roughnessFactor=mix(roughnessFactor,.83,min(1.,scuffMask)); }
           `);
       };
     },

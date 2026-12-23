@@ -16,10 +16,10 @@ export function DrivingEnvironment({ time, weather, map }: Pick<Settings, "time"
     const overcast = weather !== "clear";
     const ground = map === "snow" ? new T.Color(.43, .49, .56)
       : map === "dunes" ? new T.Color(.26, .17, .095) : new T.Color(.085, .083, .075);
-    const horizon = night ? new T.Color(.026, .036, .055)
-      : evening ? new T.Color(.95, .44, .19) : new T.Color(.85, .98, 1.15);
-    const zenith = night ? new T.Color(.007, .012, .024)
-      : evening ? new T.Color(.11, .15, .32) : new T.Color(.27, .54, .93);
+    const horizon = night ? new T.Color(.048, .064, .098)
+      : evening ? new T.Color(.95, .44, .19) : new T.Color(.90, .96, 1.03);
+    const zenith = night ? new T.Color(.016, .024, .046)
+      : evening ? new T.Color(.11, .15, .32) : new T.Color(.36, .53, .78);
     const solar = night ? new T.Color(.32, .38, .5)
       : evening ? new T.Color(1, .48, .18) : new T.Color(1, .92, .77);
     const direction = new T.Vector3(), color = new T.Color();

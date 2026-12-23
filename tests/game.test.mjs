@@ -406,7 +406,9 @@ test("traffic brakes behind a parked player and proceeds after the lane clears",
   const idle = {...input,gas:0};
   for(let i=0;i<960;i++) d.step(idle,"porsche",1/120);
   const npc = d.traffic[0];
-  assert.ok(npc.z < -168 && npc.z > -170 && npc.vz < .1);
+  // Vehicles differ in length, so measure the space left between the bumpers.
+  const room = -163 - 2.25 - fleetOf("highway",0).halfLength - npc.z;
+  assert.ok(room > .8 && room < 2.6 && npc.vz < .1);
   assert.equal(d.z,-163);
   assert.equal(d.yaw,0);
   assert.equal(d.speed,0);
@@ -602,6 +604,7 @@ test("instruments follow ignition, load, braking and individual fuel tanks",()=>
   d.refuel("amg");assert.equal(d.fuel,1);
 });
 
+import {fleetOf} from "../src/citydrive/Fleet.ts";
 import {youtubeLink} from "../src/citydrive/youtube.ts";
 test("YouTube links only embed validated videos and playlists",()=>{
   for(const url of ["https://youtu.be/M7lc1UVf-VE","https://music.youtube.com/watch?v=M7lc1UVf-VE","https://www.youtube.com/shorts/M7lc1UVf-VE"])

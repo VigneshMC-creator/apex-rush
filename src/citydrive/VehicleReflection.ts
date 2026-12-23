@@ -1,5 +1,6 @@
 import * as T from "three";
 import type { Controls } from "./DriveScene";
+import {shadersWarming,startShaders} from "./ShaderWarmup";
 
 export function createVehicleReflection() {
   const makeTargets = (size: number, type: T.TextureDataType) => Array.from({ length: 2 }, () =>
@@ -19,6 +20,7 @@ export function createVehicleReflection() {
   let buffer = 0;
   let resolution = 128;
   let configured = false;
+  let warm: ReturnType<typeof startShaders> | null = null;
   return {
     dispose: () => targets.forEach(target => target.dispose()),
     update(
@@ -45,6 +47,7 @@ export function createVehicleReflection() {
           }
         }
         face = 6;
+        warm = null;
       }
       // Reserve extra render passes for wet asphalt and lower-end devices.
       if (controls.weather !== "clear" || controls.quality === "low") return;
@@ -58,10 +61,18 @@ export function createVehicleReflection() {
         resolution = desiredResolution;
         configured = true;
       }
+      if (shadersWarming()) { sceneKey = ""; return; }
+      if (!warm) {
+        const before = gl.getRenderTarget();
+        gl.setRenderTarget(targets[buffer], 0);
+        try { warm = startShaders(gl, scene, probe.children[0] as T.Camera); } finally { gl.setRenderTarget(before); }
+        probe.position.set(1e9, 0, 1e9);
+      }
+      if (!warm.ready()) return;
       const fps = controls.renderFps ?? 60;
       body.parent.getWorldPosition(position);
       const moved = (position.x - probe.position.x) ** 2 + (position.z - probe.position.z) ** 2;
-      if (changed || (face === 6 && fps >= (controls.quality==="high"?30:40) &&
+      if (moved > 1e12 || (face === 6 && fps >= (controls.quality==="high"?30:40) &&
         now >= nextCapture && moved > 6 ** 2)) {
         nextCapture = now + (controls.quality === "high" ? .65 : 1.12);
         probe.position.copy(position);
@@ -75,6 +86,11 @@ export function createVehicleReflection() {
         nextFace = now;
       }
       if (face === 6 || now < nextFace) return;
+      // Grass, leaves and lamps are far too small to see in a curved panel.
+      const tiny: T.Object3D[] = [];
+      for (const root of scene.children) for (const o of root.name === "Kaido open world" || root.name === "Flora" ? root.children : [root])
+        if (o.visible && (o.name === "Roadside" || o.name === "Traffic" || (o as T.Mesh).geometry?.attributes.spot)) tiny.push(o);
+      for (const o of tiny) o.visible = false;
       const target = targets[buffer];
       const previousTarget = gl.getRenderTarget();
       const previousFace = gl.getActiveCubeFace();
@@ -106,6 +122,7 @@ export function createVehicleReflection() {
         gl.xr.enabled = xr;
         body.visible = bodyVisible;
         shadow.visible = shadowVisible;
+        for (const o of tiny) o.visible = true;
       }
     },
   };

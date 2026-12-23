@@ -4,11 +4,11 @@ V11 features the supplied Porsche 911 interior plus the BMW E30 and Mercedes-AMG
 
 ## Run and check
 
-Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Start `npm run preview`. Run `node tests/browser.mjs` from a second terminal with Chrome installed. The test uses port 4173 by default. Set GAME_URL for another build or QA_DIR for a different screenshot folder.
+Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Start `npm run preview`. Run `node tests/browser.mjs` from a second terminal with Chrome installed. The test uses port 4173 by default. Name one or more parts to run only those: drive, menu, regions, mobile. Run drive on its own, because it times the game. Set GAME_URL for another build or QA_DIR for a different screenshot folder.
 
 ## Drive
 
-- Press the red ENGINE START button or B. Allow the starter to catch, then pull straight out of the marked V City parking bay. R returns to the bay. The engine sound is synthesized. Use WASD or the arrow keys, Space to drift and Shift for boost. In cockpit view, J toggles the wipers. Use Weather in Drive Settings to choose rain.
+- The game opens on Sugi Avenue in the Kaido open world. Press the red ENGINE START button or B, allow the starter to catch, then pull away. R puts the car back on the road. The engine sound is synthesized and follows the revs and the load. Use WASD or the arrow keys, Space to drift and Shift for boost. Tap Space while steering to start a slide, hold it with the throttle, and lift off to end it. An Xbox-style controller works too: the left stick steers, the triggers are throttle and brake, A is the handbrake, X the nitro, Y the camera and Start the engine. In cockpit view, J toggles the wipers. Use Weather in Drive Settings to choose rain.
 - Drag to look and double-click to center. C cycles through chase, front three-quarter, side, orbit, first person, wide cabin and driver views on the Porsche, R resets, L switches headlights, Q/E signal and I toggles the cabin light.
 - With the engine off and car stationary, O opens or closes the driver's door. Starting the engine closes it.
 - Use Settings to select a destination and Show in cockpit to follow the route. Tap the map to choose a nearby intersection. The orange line is a grid guide. Tap above or below the temperature for the simulated climate setting.

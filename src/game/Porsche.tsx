@@ -1,6 +1,8 @@
 import { drawCockpitDisplay, operateCockpitDisplay, resizeCockpitDisplay } from "../citydrive/CockpitDisplay";
 import { setCabinNeon } from "../citydrive/CabinNeon";
 import { cockpit, usePorscheFile } from "../citydrive/PorscheFiles";
+import { shadersWarming } from "../citydrive/ShaderWarmup";
+import { createHands } from "../citydrive/CabinHands";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as T from "three";
@@ -8,6 +10,7 @@ import * as T from "three";
 import type { Controls } from "../citydrive/DriveScene";
 import type { Drive } from "../citydrive/physics";
 import { badgeTexture } from "./Badge";
+import { visorSpace, withoutPieces } from "./pieces";
 import ranges from "./wheel.json";
 import {
   WindshieldEffects,
@@ -170,6 +173,8 @@ function prepare(file: { scene: T.Group },bmw:boolean) {
   }
   body.add(wheel, fill, accent, dashStrip);
   wheel.position.copy(hub);
+  const hands = createHands(hub, axis, new T.Vector3(0, 0, 1));
+  body.add(hands.group);
   wheel.name = "Porsche cockpit steering wheel";
   let displayMesh: T.Mesh | undefined;
   const rearTarget = new T.WebGLRenderTarget(768, 320);
@@ -313,6 +318,11 @@ function prepare(file: { scene: T.Group },bmw:boolean) {
       m.position.sub(hub);
       return;
     }
+    if (mat.name === "upholstery" || mat.name === "pl_leather_int") {
+      // Fold the sun visors and their clips away: they hung in the driver's view.
+      part(withoutPieces(geo, o.matrixWorld, visorSpace));
+      return;
+    }
     if (mat.name === "Mirror" || o.name.startsWith("monitors_seconds")) {
       const g = geo.clone().applyMatrix4(o.matrixWorld);
       owned.add(g);
@@ -409,6 +419,7 @@ function prepare(file: { scene: T.Group },bmw:boolean) {
     fill,
     body,
     wheel,
+    hands,
     windshield,
     rearCamera,
     rearTarget,
@@ -416,7 +427,7 @@ function prepare(file: { scene: T.Group },bmw:boolean) {
     screen,
     next: 0,
     signal: false,
-    dispose: () => owned.forEach((x) => x.dispose()),
+    dispose: () => { owned.forEach((x) => x.dispose()); hands.dispose(); },
   };
 }
 export function Porsche({
@@ -449,8 +460,8 @@ export function Porsche({
       : c.time === "night"
         ? 0.29
         : c.time === "evening"
-          ? 1.05
-          : 1.18;
+          ? .62
+          : .50;
     car.fill.color.setHex(c.time === "evening" ? 0xffce9e : 0xfff4e7);
     car.accent.intensity = c.dashNeon ? (c.interior ? 0.72 : 0.24) : 0;
     car.dashStrip.visible = c.dashNeon;
@@ -458,6 +469,7 @@ export function Porsche({
     setCabinNeon(car.stripMaterial.color, c.neonColor, clock.elapsedTime);
     car.accent.color.copy(car.stripMaterial.color);
     car.wheel.quaternion.setFromAxisAngle(axis, s.renderSteeringWheel);
+    car.hands.update(s.renderSteeringWheel, dt);
     const signal = !!c.signalOn;
     if (clock.elapsedTime >= car.next || signal !== car.signal) {
       car.signal = signal;
@@ -477,7 +489,8 @@ export function Porsche({
       cam.updateProjectionMatrix();
     }
     const chassis = carRoot.current?.parent;
-    if (!chassis) return;
+    // Drawing before the shaders are ready would freeze the loading screen.
+    if (!chassis || shadersWarming()) return;
     cam.position.set(0, 0.35, 0.24);
     chassis.localToWorld(cam.position);
     chassis.getWorldQuaternion(cam.quaternion);

@@ -2,6 +2,7 @@ import {Component, type ReactNode} from "react";
 import {createRoot} from "react-dom/client";
 import {App} from "./citydrive/App";
 import "./style.css";
+import "./drive-ui.css";
 
 class GameBoundary extends Component<{children: ReactNode}> {
   state = { failed: false };

@@ -6,6 +6,25 @@ export function renderDpr(quality:GraphicsQuality,width:number,height:number,nat
   const cap=rain4k?Math.max(nativeDpr,2):quality==="high"?nativeDpr:quality==="medium"?Math.min(nativeDpr,1.75):Math.min(nativeDpr,1);
   return Math.max(.35,Math.min(cap,Math.sqrt(budget/pixels),maxBuffer/Math.max(1,width),maxBuffer/Math.max(1,height)));
 }
+/** How large the world is drawn compared with the screen, lowest and highest. */
+export const scaleRange=(quality:GraphicsQuality):[number,number]=>quality==="high"?[.60,1]:quality==="medium"?[.56,.90]:[.45,.80];
+/** Milliseconds of graphics work per frame that leave room for a steady drive. */
+export const gpuBudget={low:13,medium:15.5,high:17.5} as const;
+/** A first guess from the number of pixels on screen. The timer corrects it. */
+export function startScale(quality:GraphicsQuality,pixels:number){
+  const [low,high]=scaleRange(quality),aim=quality==="high"?1150000:quality==="medium"?950000:560000;
+  return Math.min(high,Math.max(low,Math.sqrt(aim/Math.max(1,pixels))));
+}
+/** Moves the drawing size towards the budget in calm steps. Part of every frame
+ * costs the same at any size, so it aims a little short instead of overshooting. */
+export function scaleForBudget(quality:GraphicsQuality,scale:number,gpu:number,fps:number,[low,high]:[number,number]){
+  const budget=gpuBudget[quality];
+  // Without a timer, only the frame rate can tell.
+  const load=gpu>0?gpu/budget:fps<38?1.25:fps>56?.85:1;
+  if(load>.90&&load<1.08)return scale;
+  const next=scale*Math.pow(1/load,load>1?.55:.32);
+  return Math.min(high,Math.max(low,scale+Math.max(-.10,Math.min(.05,next-scale))));
+}
 export function minimumDpr(quality:GraphicsQuality,target:number,nativeDpr:number){
   const floor=quality==="high"?(nativeDpr>1.5?Math.max(1.25,target*.60):.85):
     quality==="medium"?Math.max(.75,target*.59):.55;

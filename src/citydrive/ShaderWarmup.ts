@@ -1,0 +1,98 @@
+import * as T from "three";
+/** Matches the layer in Display.ts, which imports this file's neighbours. */
+const heroLayer=3;
+
+type Program={isReady():boolean};
+/** Views prepared for the present light and weather: true is inside the cabin. */
+const prepared=new Set<boolean>();
+export const viewPrepared=(inside:boolean)=>prepared.has(inside);
+export const forgetViews=()=>prepared.clear();
+/** Starts every shader in the scene at once. Drivers then compile them side by
+ * side, instead of freezing the game for each one on its first appearance. */
+export function startShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,other=false){
+  // Reflections use their own version of each shader, so start those as well.
+  // The world is always drawn into an image, never straight to the screen, so
+  // one version of every shader serves the view, the mirrors and reflections.
+  const before=gl.getRenderTarget(),small=new T.WebGLRenderTarget(16,16,{type:T.HalfFloatType});
+  // The number of lights is part of every shader. The world never sees the
+  // cabin's own lights, so only the car itself needs a second look with them.
+  const cabin=scene.getObjectByName("Cabin"),rig=scene.getObjectByName("Rig"),shown=!!cabin?.visible,want=other?!shown:shown,mask=camera.layers.mask;
+  gl.setRenderTarget(small);
+  try{
+    if(cabin)cabin.visible=want;
+    camera.layers.disable(heroLayer);gl.compile(scene,camera);
+    if(rig&&want){camera.layers.set(heroLayer);gl.compile(rig,camera,scene)}
+  }finally{camera.layers.mask=mask}
+  gl.setRenderTarget(before);
+  if(cabin)cabin.visible=shown;
+  prepared.add(want);
+  small.dispose();
+  // One material can need several shaders, so ask the renderer for all of them.
+  const programs=new Set((gl.info.programs??[]) as unknown as Program[]),size=programs.size;
+  return {size,ready(){for(const p of programs){if(!p.isReady())return false;programs.delete(p)}return true}};
+}
+let warming=false,readyFor="";
+/** The map whose scenery has been fully prepared. */
+export const preparedMap=()=>readyFor;
+export const setPreparedMap=(map:string)=>{readyFor=map};
+export const shadersWarming=()=>warming;
+export const setShadersWarming=(value:boolean)=>{warming=value};
+
+type Wait={name:string;done:()=>void;since:number;warm?:ReturnType<typeof startShaders>;textures?:T.Texture[]};
+const waits:Wait[]=[];
+/** Resolves once the named part of the scene can be shown without a stall. */
+export const partReady=(name:string)=>new Promise<void>(done=>{waits.push({name,done,since:performance.now()})});
+/** Called once a frame. Prepares newly loaded parts while the drive goes on:
+ * shaders compile side by side and pictures go to the graphics card one at a time. */
+export function prepareParts(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
+  const w=waits[0];if(!w)return;
+  const part=scene.getObjectByName(w.name);let mounted=false;
+  part?.traverse(o=>{if((o as T.Mesh).isMesh)mounted=true});
+  const late=performance.now()-w.since>25000;
+  if(!mounted&&!late)return;
+  if(!w.warm&&!late){
+    w.warm=startShaders(gl,scene,camera,true);
+    const found=new Set<T.Texture>();
+    part!.traverse(o=>{
+      const material=(o as T.Mesh).material;
+      for(const m of Array.isArray(material)?material:material?[material]:[])
+        for(const v of Object.values(m)){
+          const t=v as T.Texture|null;
+          if(t?.isTexture&&t.image&&!(t as T.CubeTexture).isCubeTexture&&!(t as unknown as {isRenderTargetTexture?:boolean}).isRenderTargetTexture)found.add(t);
+        }
+    });
+    w.textures=[...found];return;
+  }
+  const next=w.textures?.pop();
+  if(next&&!late){gl.initTexture(next);return}
+  if(late||w.warm!.ready()){waits.shift();w.done()}
+}
+
+/** Draws every hidden effect once behind the loading screen. A graphics driver
+ * finishes its setup at an object's first draw, so without this the first tyre
+ * smoke, flame or spark would hold up a frame in the middle of a drive. */
+export function drawHiddenOnce(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,view:()=>void){
+  const undo:(()=>void)[]=[],shown=(o:T.Object3D|null):boolean=>!o||o.visible&&shown(o.parent);
+  // Lights keep their state: one more or one fewer would change every shader.
+  const dark:T.Object3D[]=[];scene.traverse(o=>{if((o as T.Light).isLight&&!shown(o))dark.push(o)});
+  for(const o of dark){const was=o.visible;undo.push(()=>{o.visible=was});o.visible=false}
+  const cabin=scene.getObjectByName("Cabin"),inside=!!cabin?.visible;
+  scene.traverse(o=>{
+    if((o as T.Light).isLight||o===cabin)return;
+    if(!o.visible){undo.push(()=>{o.visible=false});o.visible=true}
+    const mesh=o as T.InstancedMesh,g=mesh.geometry as T.BufferGeometry|undefined;if(!g)return;
+    if(o.frustumCulled){undo.push(()=>{o.frustumCulled=true});o.frustumCulled=false}
+    if(mesh.isInstancedMesh&&!mesh.count){undo.push(()=>{mesh.count=0});mesh.count=1}
+    const many=g as T.InstancedBufferGeometry;
+    if(many.isInstancedBufferGeometry&&!many.instanceCount){undo.push(()=>{many.instanceCount=0});many.instanceCount=1}
+    if(!g.drawRange.count){const {start}=g.drawRange;undo.push(()=>g.setDrawRange(start,0));g.setDrawRange(0,3)}
+  });
+  // Once on screen and once as a reflection.
+  const before=gl.getRenderTarget(),small=new T.WebGLRenderTarget(16,16,{type:T.HalfFloatType});
+  try{
+    if(cabin)cabin.visible=false;
+    gl.setRenderTarget(small);gl.render(scene,camera);
+    if(cabin)cabin.visible=inside;
+    view();
+  }finally{if(cabin)cabin.visible=inside;gl.setRenderTarget(before);small.dispose();undo.reverse().forEach(restore=>restore())}
+}

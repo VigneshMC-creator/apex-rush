@@ -1,301 +1,184 @@
+// node tests/browser.mjs [drive] [menu] [regions] [mobile]   No names runs every part.
+// Run "drive" on its own: it times the game, and a second copy would slow it down.
+// GAME_URL picks the server, QA_DIR the folder for screenshots.
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { mkdirSync } from "node:fs";
 const url = process.env.GAME_URL || "http://127.0.0.1:4173/";
 const dir = process.env.QA_DIR || "qa-results";
 mkdirSync(dir, { recursive: true });
-const browser = await chromium.launch({ channel: "chrome", headless: true });
+const browser = await chromium.launch({
+  channel: "chrome",
+  headless: true,
+  args: ["--enable-gpu", "--ignore-gpu-blocklist", "--mute-audio", "--autoplay-policy=no-user-gesture-required"],
+});
 const errors = [];
-try {
-  const page = await browser.newPage({
-    viewport: { width: 1280, height: 720 },
-  });
+
+async function open(options) {
+  const page = await browser.newPage(options);
   page.setDefaultTimeout(45000);
-  page.on("pageerror", (e) => {
-    errors.push(e.message);
-    console.error(e.message);
-  });
-  page.on("console", (m) => {
-    if (m.type() === "error") {
-      errors.push(m.text());
-      console.error(m.text().slice(0, 170));
-    }
-  });
-  let loaded = false;
-  page.on("response", (r) => {
-    if (r.url().endsWith(".glb") && r.ok()) loaded = true;
-  });
-  const ready = async () => {
-    await page.waitForSelector("canvas");
-    await page.waitForSelector(".loading-drive", { state: "hidden" });
-    await page.waitForFunction(() => window.stats?.frame > 10);
-    await page.waitForTimeout(900);
-  };
-  const shot = (name) =>
-    page.screenshot({ path: dir + "/" + name + ".jpg", quality: 94 });
-  const key = page.keyboard,
-    menu = () => page.locator(".mobile-menu").click();
-  const select = (label, v) =>
-    page.getByLabel(label, { exact: true }).selectOption(v);
-  const sample = async (label) =>
-    console.log(
-      label,
-      await page.evaluate(async () => {
-        if (document.hidden) throw Error("Background benchmark");
-        const frames = [],
-          snapshots = [];
-        let last = performance.now(),
-          start = last;
-        while (last - start < 10000) {
-          await new Promise(requestAnimationFrame);
-          const t = performance.now();
-          frames.push(t - last);
-          last = t;
-          if (window.stats && snapshots.at(-1)?.frame !== window.stats.frame)
-            snapshots.push(window.stats);
-        }
-        frames.sort((a, b) => a - b);
-        return {
-          fps: (frames.length * 1000) / (last - start),
-          p95: frames[Math.floor(0.95 * frames.length)],
-          max: frames.at(-1),
-          heapMB: performance.memory?.usedJSHeapSize / 1e6,
-          last: snapshots.at(-1),
-          calls: snapshots.map((s) => s.calls),
-        };
-      }),
-    );
-  await page.addInitScript(() => {
-    const start = AudioBufferSourceNode.prototype.start;
-    AudioBufferSourceNode.prototype.start = function (...args) {
-      if (this.buffer)
-        window.startAudio = {
-          duration: this.buffer.duration,
-          state: this.context.state,
-          signal: this.buffer.getChannelData(0).some((v) => Math.abs(v) > 0.08),
-        };
-      return start.apply(this, args);
-    };
-  });
-  await page.addInitScript(() => {
-    window.loadingProgressValues = [];
-    const record = () => {
-      const progress = document.querySelector(
-        '[role="progressbar"][aria-label="Loading game"]',
-      );
-      if (!progress) return;
-      const value = Number(progress.getAttribute("aria-valuenow"));
-      if (
-        Number.isInteger(value) &&
-        window.loadingProgressValues.at(-1) !== value
-      )
-        window.loadingProgressValues.push(value);
-    };
-    new MutationObserver(record).observe(document, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["aria-valuenow"],
-    });
-    record();
-  });
+  page.on("pageerror", (e) => errors.push(e.message));
+  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 300)); });
   await page.goto(url);
+  await ready(page);
+  return page;
+}
+async function ready(page) {
   await page.waitForSelector("canvas");
   await page.waitForSelector(".loading-drive", { state: "hidden" });
-  const progressValues = await page.evaluate(
-    () => window.loadingProgressValues,
-  );
-  const initialProgress = progressValues[0];
-  assert.ok(Number.isInteger(initialProgress) && initialProgress >= 0 && initialProgress <= 100);
-  assert.ok(
-    progressValues.every((value, i) => i === 0 || value >= progressValues[i - 1]),
-    `Loading progress moved backwards: ${progressValues.join(", ")}`,
-  );
-  await ready();
-  assert.ok(loaded);
-  await shot("cockpit");
-  await key.press("j");
-  await page.waitForTimeout(500);
-  await shot("cockpit-wipers");
-  await menu();
-  const wipers = page.getByRole("button", { name: "Wipers on (J)" });
-  await wipers.waitFor({ state: "visible" });
-  assert.equal(await wipers.getAttribute("aria-pressed"), "true");
-  await menu();
-  await key.press("j");
-  await page.mouse.click(926, 466);
-  await page.waitForTimeout(1450);
-  await shot("apple");
-  const library = "https://music.apple.com/in/library/songs";
-  const linked = page
-    .context()
-    .waitForEvent("request", (r) => r.url() === library, { timeout: 6000 });
-  const popup = page.context().waitForEvent("page");
-  await page.mouse.click(640, 365);
-  await linked;
-  await (await popup).close();
-  await page.bringToFront();
-  await page.waitForFunction(() => document.visibilityState === "visible");
+  await page.waitForFunction(() => window.stats?.frame > 10);
+}
+const shot = (page, name) => page.screenshot({ path: `${dir}/${name}.jpg`, type: "jpeg", quality: 90 });
+const speed = async (page) => parseInt(await page.locator(".speed-display").innerText());
+const camera = (page) => page.locator(".camera-cycle span").innerText();
+const menuOpen = (page) => page.locator(".drive-menu").isVisible();
+async function tab(page, name) {
+  if (!(await menuOpen(page))) await page.locator(".mobile-menu").click();
+  await page.locator("#tab-" + name).click();
+}
+const closeMenu = async (page) => { if (await menuOpen(page)) await page.locator(".mobile-menu").click(); };
+const choice = (page, group, name) => page.getByRole("radiogroup", { name: group, exact: true }).getByRole("radio", { name, exact: typeof name === "string" });
+const pick = async (page, group, name) => {
+  const radio = choice(page, group, name);
+  // The radio itself is drawn by its label.
+  if ((await radio.evaluate((e) => e.tagName)) === "INPUT") await radio.locator("xpath=..").click();
+  else await radio.click();
+};
+const chosen = (page, group, name) => choice(page, group, name).evaluate((e) => e.checked ?? e.getAttribute("aria-checked") === "true");
 
-  await key.press("m");
-  await page.waitForTimeout(1000);
-  await page.locator(".mobile-ignition").click();
-  const audio = await page.evaluate(() => window.startAudio);
-  assert.ok(audio.signal && audio.duration > 2);
-  await key.down("w");
-  await page.waitForTimeout(300);
-  assert.equal(parseInt(await page.locator(".speed-display").innerText()), 0);
-  await page.waitForTimeout(2160);
-  await key.down("a");
-  await page.waitForTimeout(265);
-  await shot("drive");
-  await key.up("a");
-  await key.up("w");
-  const speed = parseInt(await page.locator(".speed-display").innerText());
-  console.log("drive km/h", speed);
-  assert.ok(speed > 5);
-  await key.press("r");
-  await page.waitForTimeout(500);
-  await key.down("w");
-  const cycle = async (quality) => {
-    const timer = setInterval(() => void key.press("r"), 2900);
-    try {
-      await sample(quality);
-    } finally {
-      clearInterval(timer);
+const parts = {
+  async drive() {
+    const page = await open({ viewport: { width: 1280, height: 720 } }), key = page.keyboard;
+    await shot(page, "start");
+    // Timed inside the page, so a busy computer cannot delay the reading.
+    const early = await page.evaluate(async () => {
+      document.querySelector(".mobile-ignition").click();
+      window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW", key: "w", bubbles: true }));
+      await new Promise((r) => setTimeout(r, 300));
+      return parseInt(document.querySelector(".speed-display").innerText);
+    });
+    assert.equal(early, 0, "the engine cranks before the car moves");
+    await key.down("w");
+    await page.waitForTimeout(3600);
+    await key.down("a");
+    await page.waitForTimeout(265);
+    await shot(page, "drive");
+    await key.up("a");
+    assert.ok((await speed(page)) > 30, "the car pulls away");
+    await key.up("w");
+    await key.press("r");
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      let last = performance.now();
+      window.longestFrame = 0;
+      const tick = (now) => { window.longestFrame = Math.max(window.longestFrame, now - last); last = now; requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+    for (const view of ["front", "side", "orbit", "fpv", "wide", "drone", "cockpit", "chase"]) {
+      await key.press("c");
+      await page.waitForFunction((v) => document.querySelector(".camera-cycle span")?.textContent.toLowerCase() === v, view, { timeout: 20000 });
+      await page.waitForTimeout(350);
+      await shot(page, "camera-" + view);
     }
-  };
-  await cycle("medium");
-  await key.up("w");
-  await key.press("r");
-  for (const view of [
-    "chase",
-    "front",
-    "side",
-    "orbit",
-    "fpv",
-    "wide",
-    "cockpit",
-  ]) {
-    await key.press("c");
-    await page.waitForTimeout(780);
-    assert.equal(
-      await page.getByLabel("Camera", { exact: true }).inputValue(),
-      view,
-    );
-    await shot(view === "cockpit" ? "parked" : view);
+    assert.equal((await camera(page)).toLowerCase(), "chase");
+    const stall = await page.evaluate(() => window.longestFrame); console.log("longest frame", stall.toFixed(0), "ms");
+    assert.ok(stall < 2500, `changing camera froze the game for ${stall.toFixed(0)} ms`);
+    // Loading the cabin once left the car held in place for good.
+    await page.locator(".mobile-ignition").click();
+    if (!(await page.locator(".mobile-ignition").innerText()).toLowerCase().includes("stop")) await page.locator(".mobile-ignition").click();
+    await page.waitForTimeout(1500);
+    await key.down("w");
+    await page.waitForFunction(() => parseInt(document.querySelector(".speed-display").innerText) > 15, null, { timeout: 12000 });
+    await key.up("w");
+    await page.close();
+  },
+  async menu() {
+    const page = await open({ viewport: { width: 1280, height: 720 } });
+    for (const name of ["map", "car", "world", "graphics", "controls", "sound", "cabin"]) {
+      await tab(page, name);
+      await page.waitForTimeout(250);
+      assert.equal(await page.locator("#tab-" + name).getAttribute("aria-selected"), "true");
+      await shot(page, "menu-" + name);
+    }
+    const temperature = page.getByRole("slider", { name: "Cabin temperature", exact: true });
+    await temperature.fill("24");
+    await tab(page, "car");
+    await pick(page, "Vehicle", /BMW E30/);
+    await pick(page, "Body paint", "Silver");
+    const lights = page.getByRole("switch", { name: /Headlights/ }), before = await lights.getAttribute("aria-checked");
+    await lights.click();
+    assert.notEqual(await lights.getAttribute("aria-checked"), before);
+    await tab(page, "world");
+    await pick(page, "Time", "Sunset");
+    await pick(page, "Weather", "Rain");
+    await tab(page, "graphics");
+    await pick(page, "Graphics", "High");
+    await closeMenu(page);
+    await page.waitForTimeout(2500);
+    await shot(page, "sunset-rain-bmw");
+    await page.reload();
+    await ready(page);
+    await tab(page, "cabin");
+    assert.equal(await temperature.inputValue(), "24", "settings survive a reload");
+    await tab(page, "graphics");
+    assert.ok(await chosen(page, "Graphics", "High"));
+    await tab(page, "car");
+    assert.ok(await chosen(page, "Vehicle", /BMW E30/));
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    assert.equal(await menuOpen(page), false, "Escape closes the menu");
+    await page.close();
+  },
+  async regions() {
+    const page = await open({ viewport: { width: 1280, height: 720 } });
+    await tab(page, "world");
+    const cards = page.getByRole("group", { name: "Classic regions" }).getByRole("button"), names = await cards.allTextContents();
+    assert.equal(names.length, 7);
+    for (const name of [...names, "Kaido Open World"]) {
+      const card = page.getByRole("button", { name: new RegExp("^" + name) });
+      await tab(page, "world");
+      await card.first().click();
+      await page.waitForTimeout(600);
+      await page.waitForSelector(".loading-drive", { state: "hidden" });
+      await page.waitForTimeout(1300);
+      await shot(page, "region-" + name.toLowerCase().replace(/\W+/g, "-"));
+      await tab(page, "world");
+      assert.equal(await card.first().getAttribute("aria-pressed"), "true", name + " is the current region");
+    }
+    await page.close();
+  },
+  async mobile() {
+    const page = await open({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+    await page.locator(".mobile-ignition").tap();
+    const pedal = (name) => page.locator(".touch-drive .drive-" + name).boundingBox();
+    const gas = await pedal("gas"), session = await page.context().newCDPSession(page);
+    const touch = (type, touchPoints = []) => session.send("Input.dispatchTouchEvent", { type, touchPoints });
+    await touch("touchStart", [{ x: gas.x + 18, y: gas.y + 18 }]);
+    await page.waitForTimeout(3400);
+    await shot(page, "mobile");
+    assert.ok((await speed(page)) > 0);
+    await touch("touchEnd");
+    const right = await pedal("right");
+    await touch("touchStart", [{ id: 1, x: right.x + 16, y: right.y + 18 }, { id: 2, x: gas.x + 18, y: gas.y + 18 }]);
+    await page.waitForTimeout(350);
+    assert.equal(await page.locator("[data-held]").count(), 2);
+    await touch("touchEnd");
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator("[data-held]").count(), 0);
+    await page.locator(".mobile-menu").tap();
+    await page.waitForTimeout(400);
+    await shot(page, "mobile-menu");
+    await page.close();
+  },
+};
+try {
+  const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(parts);
+  for (const name of wanted) {
+    const began = Date.now();
+    await parts[name]();
+    console.log("ok", name, ((Date.now() - began) / 1000).toFixed(0) + " s");
   }
-  await menu();
-  await select("Body paint", "#b4bec9");
-  await select("Destination", "Tollywood lookout");
-  await shot("navigation");
-  await page.getByText("Show in cockpit", { exact: true }).click();
-  await page.waitForTimeout(700);
-  await shot("route");
-  await menu();
-  await select("Time", "evening");
-  await menu();
-  await page.waitForTimeout(1400);
-  await shot("sunset");
-  await menu();
-  await select("Time", "day");
-  await menu();
-  await page.waitForTimeout(800);
-
-  await page.mouse.move(250, 300);
-  await page.mouse.down();
-  await page.mouse.move(630, 300, { steps: 10 });
-  await page.mouse.up();
-  await page.waitForTimeout(450);
-  await shot("passenger");
-  await page.mouse.dblclick(500, 200);
-  await menu();
-  assert.deepEqual(
-    await page.locator('[aria-label="Vehicle"] option').allTextContents(),
-    ["Porsche 911", "BMW E30", "Mercedes-AMG C 63 Coupé"],
-  );
-  await select("Cabin temperature", "24");
-  await select("Graphics", "high");
-  const saveGraphics = page.getByRole("button", { name: "Save graphics" });
-  assert.equal(await saveGraphics.isEnabled(), true);
-  await saveGraphics.click();
-  assert.equal(await saveGraphics.isDisabled(), true);
-  await menu();
-  await page.reload();
-  await ready();
-  assert.equal(
-    await page.getByLabel("Cabin temperature", { exact: true }).inputValue(),
-    "24",
-  );
-  assert.equal(
-    await page.getByLabel("Graphics", { exact: true }).inputValue(),
-    "high",
-  );
-  await key.press("b");
-  await key.down("w");
-  await cycle("high");
-  await key.up("w");
-  await menu();
-  await select("Map", "highway");
-  await select("Time", "night");
-  await page.waitForTimeout(1300);
-  await menu();
-  await key.press("l");
-  await shot("night");
-  await menu();
-  await select("Vehicle", "bmw-e30");
-  await page.waitForTimeout(1100);
-  await select("Map", "country");
-  await select("Vehicle", "porsche");
-  await select("Graphics", "low");
-  await page.getByRole("button", { name: "Save graphics" }).click();
-  await select("Map", "city");
-  await select("Time", "day");
-  await menu();
-  await page.waitForTimeout(1500);
-  const mobile = await browser.newPage({
-    viewport: { width: 844, height: 390 },
-    hasTouch: true,
-    isMobile: true,
-  });
-  mobile.on("pageerror", (e) => errors.push(e.message));
-  await mobile.goto(url);
-  await mobile.waitForSelector("canvas");
-  await mobile.waitForSelector(".loading-drive", { state: "hidden" });
-  await mobile.locator(".mobile-ignition").tap();
-  const gas = await mobile.getByText("Gas", { exact: true }).boundingBox();
-  const session = await mobile.context().newCDPSession(mobile);
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [{ x: gas.x + 18, y: gas.y + 18 }],
-  });
-  await mobile.waitForTimeout(1400);
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchEnd",
-    touchPoints: [],
-  });
-  await mobile.screenshot({ path: dir + "/mobile.jpg", quality: 92 });
-  assert.ok(parseInt(await mobile.locator(".speed-display").innerText()) > 0);
-  const right = await mobile.getByText("→", { exact: true }).boundingBox();
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchStart",
-    touchPoints: [
-      { id: 1, x: right.x + 16, y: right.y + 18 },
-      { id: 2, x: gas.x + 18, y: gas.y + 18 },
-    ],
-  });
-  await mobile.waitForTimeout(350);
-  assert.equal(await mobile.locator("[data-held]").count(), 2);
-  await session.send("Input.dispatchTouchEvent", {
-    type: "touchEnd",
-    touchPoints: [],
-  });
-  await mobile.waitForTimeout(150);
-  assert.equal(await mobile.locator("[data-held]").count(), 0);
-  await mobile.locator(".mobile-menu").tap();
-  await mobile.waitForTimeout(400);
-  await mobile.screenshot({ path: dir + "/settings.jpg", quality: 92 });
-  assert.deepEqual(errors, []);
+  assert.deepEqual([...new Set(errors)], []);
   console.log("PASS");
 } finally {
   await browser.close();

@@ -12,23 +12,12 @@ import {
   sidewalkStrips,
   benchParts,
 } from "./physics";
-import { parkGrassUV, useSurfaceMaps } from "./SurfaceMaps";
-import { modelBuildingBlocks } from "./TollywoodAssets";
+import { parkGrassUV, pavingSlabs, useSurfaceMaps } from "./SurfaceMaps";
 import { concreteTexture } from "./Scenery";
 
 // Batch the static street geometry by material while retaining per-instance colors.
-export function District({
-  wall,
-  lights,
-  night,
-}: {
-  wall: T.Texture;
-  lights: T.Texture;
-  night: boolean;
-}) {
+export function District() {
   const solid = useRef<T.InstancedMesh>(null),
-    tower = useRef<T.InstancedMesh>(null),
-    glass = useRef<T.InstancedMesh>(null),
     paving = useRef<T.InstancedMesh>(null),
     parkGround = useRef<T.InstancedMesh>(null);
   const concrete = useMemo(concreteTexture, []);
@@ -40,8 +29,6 @@ export function District({
       color = new T.Color();
     const list = [
       solid.current!,
-      tower.current!,
-      glass.current!,
       paving.current!,
       parkGround.current!,
     ];
@@ -66,7 +53,7 @@ export function District({
       m.setMatrixAt(m.count, o.matrix);
       m.setColorAt(m.count++, color.set(tint));
     }
-    buildings.forEach(({ x, z, w, h }, i) => {
+    buildings.forEach(({ x, z, w }, i) => {
       base = elevation(z);
       if (buildings[i] === parking) {
         for (const row of [14, 29]) {
@@ -105,15 +92,13 @@ export function District({
           );
         return;
       }
-      const skyline = z > 288;
-      const villa = i % 3 === 0 && (!skyline || h < 18);
       const park = isPark(buildings[i]);
       const slabDepth = 0.38;
       for (let k = 0; k < sidewalkStrips; k++) {
         const a = z - blockHalfWidth + sidewalkStripLength * k;
         const [lo, hi] = sidewalkStrip(z, k);
         const top = (lo + hi) / 2 - base + sidewalkHeight;
-        const kind = park ? 4 : 3;
+        const kind = park ? 2 : 1;
         box(
           x,
           top - slabDepth / 2,
@@ -142,94 +127,6 @@ export function District({
       }
       if (isPark(buildings[i])) return;
       box(x, -1.35, z, w, 3, w, "#665e54");
-      if (modelBuildingBlocks.has(buildings[i])) return;
-      box(
-        x,
-        0.16 + h / 2,
-        z,
-        w,
-        h,
-        w,
-        villa
-          ? "#eadbc1"
-          : skyline
-            ? ["#c4d9dc", "#e6d9bf", "#aabcc7"][i % 3]
-            : i % 2
-              ? "#cad8de"
-              : "#f4ece0",
-        villa ? 0 : 1,
-      );
-      box(x, h + 0.36, z, w + 0.6, 0.4, w + 0.6, "#46505a");
-      if (skyline && !villa && h > 23) {
-        const width = w * (i % 2 === 0 ? 0.68 : 0.53);
-        box(x + w * 0.08, h + 2.58, z, width, 4.4, width, "#a6bbc4", 1);
-        box(
-          x + w * 0.08,
-          h + 4.95,
-          z,
-          width + 0.42,
-          0.3,
-          width + 0.42,
-          "#637079",
-        );
-      }
-      for (let side = 0; side < 4; side++) {
-        const a = (side * Math.PI) / 2,
-          s = Math.sin(a),
-          c = Math.cos(a);
-        const facade = (
-          y: number,
-          u: number,
-          offset: number,
-          width: number,
-          height: number,
-          depth: number,
-          tint: string,
-          kind = 0,
-        ) =>
-          box(
-            x + c * u + s * (w / 2 + offset),
-            y,
-            z - s * u + c * (w / 2 + offset),
-            width,
-            height,
-            depth,
-            tint,
-            kind,
-            a,
-          );
-        if (villa) {
-          facade(2, 0, 0.04, 2.4, 3.7, 0.14, "#634836");
-          for (const sign of [-1, 1]) {
-            facade(
-              2.3,
-              sign * w * 0.29,
-              0.06,
-              w * 0.27,
-              2.6,
-              0.16,
-              "#325161",
-              2,
-            );
-            facade(2.3, sign * w * 0.29, 0.19, 0.12, 2.6, 0.15, "#ac9577");
-          }
-          facade(4.1, 0, 0.62, w + 0.4, 0.23, 1.65, "#ece6da");
-          if (h > 6) facade(5.75, 0, 0.04, w * 0.76, 1.85, 0.15, "#335065", 2);
-        } else {
-          facade(1.72, 0, 0.08, w * 0.74, 3, 0.2, "#274555", 2);
-          facade(3.38, 0, 0.65, w * 0.8, 0.18, 1.5, "#374351");
-          for (let j = 1; j < 5; j++)
-            facade(
-              0.16 + (h * j) / 5,
-              0,
-              0.09,
-              w + 0.25,
-              0.12,
-              0.26,
-              "#a1adb1",
-            );
-        }
-      }
       if (i % 2 === 0) {
         const { seat, back, feet } = benchParts(x + 12, z - 14);
         for (const part of [seat, back, ...feet]) {
@@ -263,20 +160,6 @@ export function District({
         <meshStandardMaterial />
       </instancedMesh>
       <instancedMesh
-        ref={tower}
-        args={[undefined, undefined, buildings.length * 2]}
-        castShadow
-        receiveShadow
-      >
-        <boxGeometry />
-        <meshStandardMaterial
-          map={wall}
-          emissiveMap={lights}
-          emissive="white"
-          emissiveIntensity={night ? 0.89 : 0}
-        />
-      </instancedMesh>
-      <instancedMesh
         ref={paving}
         args={[undefined, undefined, buildings.length * sidewalkStrips]}
         receiveShadow
@@ -287,6 +170,7 @@ export function District({
           normalMap={pavementMaps?.normal}
           normalScale={[0.3, 0.3]}
           roughness={0.92}
+          onBeforeCompile={pavingSlabs}
         />
       </instancedMesh>
       <instancedMesh
@@ -302,15 +186,6 @@ export function District({
           color={grass ? "#accb94" : "#566b37"}
           roughness={0.96}
           onBeforeCompile={parkGrassUV}
-        />
-      </instancedMesh>
-      <instancedMesh ref={glass} args={[undefined, undefined, 980]}>
-        <boxGeometry />
-        <meshStandardMaterial
-          roughness={0.22}
-          metalness={0.28}
-          emissive="#ffcd91"
-          emissiveIntensity={night ? 0.24 : 0}
         />
       </instancedMesh>
     </>

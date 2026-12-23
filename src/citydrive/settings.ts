@@ -20,14 +20,14 @@ export type Settings = {
   neonColor: NeonColor;
   weather: Weather;
 };
-const key = "apex.settings.v11";
+const key = "apex.settings.v12";
 const graphicsKey="apex.graphics.quality";
 export function restore(low: boolean): Settings {
   const defaults: Settings = {
     quality: low ? "low" : "medium",
     car: "porsche",
-    map: "valley",
-    time: "evening",
+    map: "kaido",
+    time: "day",
     temp: 21,
     neonColor: "blue",
     weather: "clear",
@@ -42,7 +42,7 @@ export function restore(low: boolean): Settings {
       quality: ["low", "medium", "high"],
       car: ["porsche", "bmw-e30", "amg"] satisfies Car[],
       weather: Object.keys(weatherOptions),
-      map: ["city", "country", "highway", "valley", "alpine","dunes","snow"],
+      map: ["kaido", "city", "country", "highway", "valley", "alpine","dunes","snow"],
       time: ["day", "evening", "night"],
       neonColor: Object.keys(neonColors),
     })) {

@@ -1,12 +1,13 @@
-import { useFrame, useThree } from "@react-three/fiber";
+import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as T from "three";
 import { groundHeight, roadSurface, vehicleSpecs, type Drive } from "./physics";
 import type { Controls } from "./DriveScene";
+import { overCar } from "./Display";
 
 const segmentLimit = 420;
-const puffLimit = 108;
-const outlets = {
+const puffLimit = 240;
+export const outlets = {
   porsche: [-.53,.53],
   "bmw-e30": [-.58],
   "amg": [-.65,.65],
@@ -14,23 +15,31 @@ const outlets = {
 const vertexShader = `
   attribute float amount;
   attribute float spread;
+  attribute float earth;
+  varying float dusty;
   uniform float viewport;
   varying float opacity;
   void main() {
     vec4 p = modelViewMatrix * vec4(position, 1.0);
     opacity = amount;
-    gl_PointSize = clamp(spread * viewport / max(-p.z, 0.2), 1.0, 110.0);
+    dusty = earth;
+    gl_PointSize = clamp(spread * viewport / max(-p.z, 0.2), 1.0, .54 * viewport);
+    // Smoke right at the lens would only cover the picture.
+    opacity *= smoothstep(1.2, 3.4, -p.z);
     gl_Position = projectionMatrix * p;
   }`;
 const fragmentShader = `
-  varying float opacity;
+  varying float opacity, dusty;
+  uniform vec3 light;
   void main() {
     vec2 p = gl_PointCoord * 2.0 - 1.0;
     float cloud = length(p) + sin(10.0*p.x + 3.0*p.y) * 0.065
       + sin(12.0*p.y - 2.0*p.x) * 0.07;
-    float alpha = abs(opacity) * (1.0 - smoothstep(0.06, 0.95, cloud));
-    gl_FragColor = vec4(opacity < 0. ? vec3(.007,.008,.009) : vec3(.64,.66,.68), alpha);
+    // Thin out downwards, or the road would cut each puff off in a straight line.
+    float alpha = abs(opacity) * (1.0 - smoothstep(0.06, 0.95, cloud)) * (1.0 - smoothstep(-0.30, 0.42, p.y));
+    gl_FragColor = vec4(opacity < 0. ? vec3(.007,.008,.009) : light * mix(vec3(1.), vec3(.66, .50, .34), dusty) * (.86 - .22 * p.y), alpha);
     #include <colorspace_fragment>
+    gl_FragColor.rgb *= alpha;
   }`;
 
 const markVertex = `
@@ -60,7 +69,6 @@ export function TireEffects({
   sim: { current: Drive };
   controls: { current: Controls };
 }) {
-  const gl = useThree((state) => state.gl);
   const effects = useMemo(() => {
     const position = (count: number) =>
       new T.BufferAttribute(new Float32Array(count * 3), 3).setUsage(
@@ -91,20 +99,23 @@ export function TireEffects({
     });
     const puffPosition = position(puffLimit),
       puffOpacity = intensity(puffLimit),
-      spread = intensity(puffLimit);
+      spread = intensity(puffLimit),
+      earth = intensity(puffLimit);
     const cloudGeometry = new T.BufferGeometry()
       .setAttribute("position", puffPosition)
       .setAttribute("amount", puffOpacity)
-      .setAttribute("spread", spread);
+      .setAttribute("spread", spread)
+      .setAttribute("earth", earth);
     const cloudMaterial = new T.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       vertexShader,
       fragmentShader,
-      uniforms: { viewport: { value: 1 } },
+      uniforms: { viewport: { value: 1 }, light: { value: new T.Color() } },
     });
     const marks = new T.Mesh(markGeometry, markMaterial);
     const cloud = new T.Points(cloudGeometry, cloudMaterial);
+    overCar(cloud);
     marks.name = "Tire marks";
     cloud.name = "Tire smoke";
     marks.frustumCulled = cloud.frustumCulled = false;
@@ -119,10 +130,12 @@ export function TireEffects({
       puffPosition,
       puffOpacity,
       spread,
+      earth,
       born: new Float32Array(segmentLimit).fill(-100),
       darkness: new Float32Array(segmentLimit),
       puffs: Array.from({ length: puffLimit }, () => ({
         exhaust: false,
+        grow: 1.08,
         life: 0,
         duration: 1.9,
         opacity: 0,
@@ -167,7 +180,9 @@ export function TireEffects({
     const slip = s.tireSlip;
     const spray = s.wetness * T.MathUtils.smoothstep(s.speed, 14, 75);
     const emit = now >= e.nextEmission;
-    if (slip > 0.1 || spray > 0.1) {
+    // Loose ground is thrown up by speed alone.
+    const dirt = roadSurface(s.map, s.x, s.z) === "grass" && s.map !== "snow" ? T.MathUtils.smoothstep(s.speed, 12, 70) : 0;
+    if (slip > 0.1 || spray > 0.1 || dirt > 0.05) {
       const x = T.MathUtils.lerp(s.previousX, s.x, s.alpha);
       const z = T.MathUtils.lerp(s.previousZ, s.z, s.alpha);
       const yaw = T.MathUtils.lerp(s.previousYaw, s.yaw, s.alpha);
@@ -201,7 +216,7 @@ export function TireEffects({
         }
         if (!last.valid || !paved || distance >= 0.22)
           Object.assign(last, { x: tireX, z: tireZ, valid: paved });
-        if (emit && (slip > 0.22 || spray > 0.1) && paved) {
+        if (emit && (paved ? slip > 0.22 || spray > 0.1 : dirt > 0.05)) {
           const slot = e.nextPuff++ % puffLimit;
           const puff = e.puffs[slot];
           e.puffPosition.setXYZ(
@@ -210,15 +225,20 @@ export function TireEffects({
             groundHeight(s.map, tireX, tireZ) + 0.008 + 0.16,
             tireZ,
           );
+          const burn = paved ? (spray > 0.1 ? 0 : s.drift) : .55;
+          e.earth.setX(slot, paved ? 0 : 1);
+          e.earth.needsUpdate = true;
           puff.exhaust = false;
-          puff.duration = spray > 0.1 ? 0.72 : 1.9;
+          puff.grow = 1.08 + burn * 1.5;
+          puff.duration = spray > 0.1 ? 0.72 : 1.9 + burn * .5;
           puff.life = puff.duration;
           puff.opacity = spray > 0.1 ? 0.12 + spray * 0.26 : 0.23 + slip * 0.32;
-          puff.vx = s.vx * 0.095 + (Math.random() - 0.5) * 0.28;
-          puff.vz = s.vz * 0.095 + (Math.random() - 0.5) * 0.28;
+          puff.opacity = paved ? puff.opacity * (1 + burn * .8) : .10 + dirt * .34;
+          puff.vx = s.vx * (0.095 + burn * .12) + (Math.random() - 0.5) * (0.28 + burn * 1.5);
+          puff.vz = s.vz * (0.095 + burn * .12) + (Math.random() - 0.5) * (0.28 + burn * 1.5);
         }
       }
-      if (emit) e.nextEmission = now + (c.quality === "low" ? 0.15 : 0.067);
+      if (emit) e.nextEmission = now + (c.quality === "low" ? 0.15 : 0.067 - .037 * s.drift);
     } else {
       for (const contact of e.contact) contact.valid = false;
     }
@@ -236,7 +256,7 @@ export function TireEffects({
     }
     // Share a fixed pool and draw call with the tire spray. Spawn at the
     // interpolated outlets, then let exhaust disperse in world coordinates.
-    const running = c.car!=="amg" && c.engine && !s.crashed && performance.now() >= (c.startUntil ?? 0);
+    const running = c.engine && !s.crashed && performance.now() >= (c.startUntil ?? 0);
     if (running && now >= e.nextExhaust) {
       const startup = performance.now() - (c.startUntil ?? 0) < 1300;
       const throttle = c.keys.has("KeyW") || c.keys.has("ArrowUp");
@@ -255,6 +275,7 @@ export function TireEffects({
         const pz = z + rear * cos - offset * sin;
         e.puffPosition.setXYZ(slot,px,groundHeight(s.map,px,pz) + (c.car === "porsche" ? .23 : .29),pz);
         puff.exhaust = true;
+        e.earth.setX(slot, 0);
         puff.duration = (c.car==="bmw-e30"?1.38:.95) - .58 * Math.min(1, s.speed / 90);
         puff.life = puff.duration;
         puff.opacity = (c.car==="bmw-e30"?-2.2:1)*(.115 + .23 * power) * pulse * (1 - .6 * Math.min(1, s.speed / 130));
@@ -271,7 +292,7 @@ export function TireEffects({
         puff.life = Math.max(0, puff.life - dt);
         e.puffOpacity.setX(i, puff.opacity * (puff.life / puff.duration) ** 1.3);
         const age = puff.duration - puff.life;
-        e.spread.setX(i, puff.exhaust ? .125 + age * .95 : .52 + age * 1.08);
+        e.spread.setX(i, puff.exhaust ? .125 + age * .95 : .52 + age * puff.grow);
         e.puffPosition.setXYZ(
           i,
           e.puffPosition.getX(i) + puff.vx * dt,
@@ -284,7 +305,7 @@ export function TireEffects({
         e.puffPosition.needsUpdate =
         e.spread.needsUpdate =
           true;
-      e.cloud.material.uniforms.viewport.value = gl.domElement.height;
+      (e.cloud.material.uniforms.light.value as T.Color).setRGB(.64, .66, .68).multiplyScalar(c.time === "night" ? .16 : c.time === "evening" ? .72 : 1);
       e.cloud.visible = visible;
     }
   });

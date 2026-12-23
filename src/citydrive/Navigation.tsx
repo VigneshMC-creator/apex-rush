@@ -1,5 +1,7 @@
 import {railwaySpec} from "./Railway";
 import { useEffect, useMemo, useState } from "react";
+import {openPlaces,openRegion,openRoads,openRoute,snapToRoad} from "./OpenWorldMap";
+import {KaidoNavigation} from "./KaidoNavigation";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
 import { desertStation,desertStationPoint,roadTunnels,tunnelSection,worldGates,gatePair,worldRoute as regionRoute,scenicLength,scenicCenter,scenicPath,type RoadMap,snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
@@ -55,6 +57,7 @@ export const places: Point[] = [
 ];
 const returns = [{ x: 0, z: -183, name: "Return to V City" }];
 export const mapTitle:Record<RoadMap,string>={
+  kaido:"Kaido Open World",
   city:"V City",highway:"Highway",country:"Country road",valley:"Ember Valley",alpine:"Alpine Pass",dunes:"Sand Dunes",snow:"Frost Summit"
 };
 export function scenicPin(map:RoadMap,z:number):Point{
@@ -80,6 +83,7 @@ function scenicStops(map:RoadMap):Point[]{
   return [...points,...tunnelStops(map)];
 }
 export function routeForMap(map:RoadMap,start:Point,end:Point,range=Infinity):Point[]{
+  if(map==="kaido")return openRoute(start,end,range);
   if(scenicLength(map))return scenicPath(map,start,end,range);
   if(map==="valley")return valleyRoute(start,end);
   if(map==="city")return route(start,end);
@@ -93,7 +97,7 @@ export function nextGatewayDestination(from:RoadMap,target:RoadMap):Point|undefi
   const g=regionRoute(from,target)[0];
   return g?{x:g.x,z:g.z,name:"Next · "+mapTitle[gatePair(g).map]}:undefined;
 }
-const atlas:Record<RoadMap,[number,number]>={
+const atlas:Partial<Record<RoadMap,[number,number]>>={
   city:[160,142],highway:[63,43],country:[63,239],valley:[48,142],
   alpine:[246,43],snow:[277,142],dunes:[246,239],
 };
@@ -110,13 +114,13 @@ function WorldNavigation({c,close,local,refresh}:{c:Controls;close:()=>void;loca
     <strong>World map</strong><small>{mapTitle[c.map]}</small>
     <svg viewBox="0 0 326 282" aria-label="Connected region map">
       {worldGates.filter(g=>g.id<g.pair).map(g=>{
-        const a=atlas[g.map],b=atlas[gatePair(g).map];
+        const a=atlas[g.map]!,b=atlas[gatePair(g).map]!;
         const active=path.some(p=>p.id===g.id||p.pair===g.id);
         return <path key={g.id} d={"M"+a[0]+" "+a[1]+" L"+b[0]+" "+b[1]} fill="none"
           style={{stroke:active?"#ffc45f":"#576e82",strokeWidth:active?5:3}}/>;
       })}
       {(Object.keys(atlas) as RoadMap[]).map(map=>{
-        const [x,y]=atlas[map],current=map===c.map,target=map===selected;
+        const [x,y]=atlas[map]!,current=map===c.map,target=map===selected;
         return <g key={map} className="scenic-stop" onClick={()=>choose(map)}>
           <circle cx={x} cy={y} r={current||target?9:6} fill={current?"#1fcdf7":target?"#ffb84d":"#a2b6c9"} stroke="#101c2a" strokeWidth="2"/>
           <text x={x} y={y+(map==="country"||map==="dunes"?22:-15)} textAnchor="middle">{mapTitle[map]}</text>
@@ -226,7 +230,17 @@ export function drawMap(
   ctx.lineWidth = city ? Math.max(3, zoom * 6) : 20;
   ctx.strokeStyle = "#31455a";
   ctx.beginPath();
-  if(c.map==="alpine"||c.map==="dunes"||c.map==="snow"){for(let i=s.z-280;i<s.z+280;i+=2)ctx.lineTo(X((c.map==="snow"?snowX:c.map==="dunes"?duneX:passX)(i)),Z(i))} else if(c.map==="valley"){
+  if(c.map==="kaido"){
+    for(const road of openRoads){
+      ctx.lineWidth=Math.max(4,zoom*road.half*2);ctx.beginPath();let drawing=false;
+      for(let i=0;i<road.x.length;i+=2){
+        const near=Math.abs(road.x[i]-s.x)<210&&Math.abs(road.z[i]-s.z)<160;
+        if(near){if(drawing)ctx.lineTo(X(road.x[i]),Z(road.z[i]));else ctx.moveTo(X(road.x[i]),Z(road.z[i]))}drawing=near;
+      }
+      ctx.stroke();
+    }
+    ctx.beginPath();
+  } else if(c.map==="alpine"||c.map==="dunes"||c.map==="snow"){for(let i=s.z-280;i<s.z+280;i+=2)ctx.lineTo(X((c.map==="snow"?snowX:c.map==="dunes"?duneX:passX)(i)),Z(i))} else if(c.map==="valley"){
     ctx.lineWidth=Math.max(3,zoom*10);
     for(const p of valleyLoop) ctx.lineTo(X(p.x),Z(p.z));
     ctx.closePath();
@@ -250,7 +264,7 @@ export function drawMap(
     ? street(s)
     : c.map === "highway"
       ? "Highway"
-      : c.map==="snow"?"Frost Summit · "+Math.max(0,30+s.z/1000).toFixed(1)+" km": c.map==="dunes"?"Sand Dunes · "+(12+s.z/1000).toFixed(1)+" km": c.map==="valley" ? "Ember Valley" : c.map==="alpine"?"Alpine Pass · "+Math.max(0,32+s.z/1000).toFixed(1)+" km" : "Country road";
+      : c.map==="kaido"?openRegion(s.x,s.z): c.map==="snow"?"Frost Summit · "+Math.max(0,30+s.z/1000).toFixed(1)+" km": c.map==="dunes"?"Sand Dunes · "+(12+s.z/1000).toFixed(1)+" km": c.map==="valley" ? "Ember Valley" : c.map==="alpine"?"Alpine Pass · "+Math.max(0,32+s.z/1000).toFixed(1)+" km" : "Country road";
   if (target) {
     const points = routeForMap(c.map,s,target,330);
     ctx.strokeStyle = "#ffbd57";
@@ -375,7 +389,7 @@ export function Navigation({
   }, []);
   const city = c.map === "city",
     valley = c.map==="valley",
-    list = [...(valley ? valleyStops : city ? places : returns),...tunnelStops(c.map)],
+    list = [...(c.map==="kaido" ? openPlaces : valley ? valleyStops : city ? places : returns),...tunnelStops(c.map)],
     here = c.here || places[0];
   const friend=c.friends?.connected?c.friends.sampleRemote():undefined;
   const set = (p?: Point) => {
@@ -384,6 +398,8 @@ export function Navigation({
     c.media = false;
     refresh((t) => t + 1);
   };
+  if(c.map==="kaido")return <KaidoNavigation c={c} here={here} set={set} route={c.destination?routeForMap(c.map,here,c.destination):[]}
+    travel={p=>{const at=snapToRoad(p.x,p.z);c.spawn={x:at.x-Math.cos(at.yaw)*2.4,z:at.z+Math.sin(at.yaw)*2.4,yaw:at.yaw,speed:0};c.destination=undefined;c.reset++;close()}}/>;
   if(world)return <WorldNavigation c={c} close={close} refresh={()=>refresh(t=>t+1)} local={()=>setWorld(false)}/>;
   if(scenicLength(c.map))return <ScenicNavigation key={c.map} c={c} here={here} close={close} set={set} world={()=>setWorld(true)}/>;
   return (

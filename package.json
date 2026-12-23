@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/game.test.mjs",
+    "test": "node --experimental-strip-types --test tests/game.test.mjs tests/open-world.test.mjs tests/handling.test.mjs",
     "postbuild": "node scripts/pack.mjs"
   },
   "dependencies": {

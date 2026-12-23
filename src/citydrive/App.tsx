@@ -1,4 +1,6 @@
+import {filmExposure,filmGrade} from "./FilmGrade";
 import {steeringPreference,gyroInput,tiltTurn} from "./Steering";
+import {partReady,preparedMap,shadersWarming,viewPrepared} from "./ShaderWarmup";
 import {prepareStartupAssets,startupSnapshot,markSceneReady} from "./AssetProgress";
 import {FullscreenButton} from "./FullscreenButton";
 import {touchControls,DrivingIcon} from "./DrivingIcons";
@@ -9,7 +11,11 @@ import { RacePanel } from "./RaceWorld";
 import { ApplePanel } from "./ApplePanel";
 import { cabinMusic } from "./CabinMusic";
 import { MiniMap } from "./MiniMap";
-import { MAX_SPEED_KMH } from "./physics";
+import {openAir} from "./Atmosphere";
+import {DriveHud,RegionBanner} from "./DriveHud";
+import {Group,Segment,Slider,Toggle,keyHelp,menuTabs,paints,type MenuTab} from "./MenuControls";
+import {mapTitle} from "./Navigation";
+import type {RoadMap} from "./physics";
 import { Navigation, tollywoodLookout, nextGatewayDestination } from "./Navigation";
 import { vehicleCameras, outside, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
@@ -50,7 +56,7 @@ function ResolutionStatus({controls}:{controls:{current:Controls}}){
     return ()=>clearInterval(timer);
   },[controls]);
   return <output className="graphics-resolution" aria-label="Render resolution">
-    {resolution?resolution.width+" × "+resolution.height+" px · adaptive":"Measuring screen resolution…"}
+    {resolution?"World drawn at "+resolution.width+" × "+resolution.height+", sharpened to "+Math.round(innerWidth*devicePixelRatio)+" × "+Math.round(innerHeight*devicePixelRatio):"Measuring screen resolution…"}
   </output>;
 }
 export function App() {
@@ -113,11 +119,11 @@ export function App() {
   const controls = useRef<Controls>({
       ...initial,
       friends,
-      paint:{amg:"#134da4",porsche:"#34383e","bmw-e30":"#080a10"},
+      paint:{amg:"#080a10",porsche:"#34383e","bmw-e30":"#080a10"},
       seat,
       apple,
       music: false,
-      mode: initial.car === "porsche" && !["alpine","valley","dunes","snow"].includes(initial.map) ? "cockpit" : "chase",
+      mode: initial.car === "porsche" && !openAir(initial.map) ? "cockpit" : "chase",
       keys: new Set(),
       steeringSensitivity:steering/100,
       mobileZoom:mobileZoom/100,
@@ -126,7 +132,7 @@ export function App() {
       left: false,
       right: false,
       wipers: false,
-      lights: false,
+      lights: initial.time==="night",
       interior: false,
       dashNeon: true,
       doorNeon: false,
@@ -174,17 +180,22 @@ export function App() {
   }
   const [car, setCar] = useState<Controls["car"]>(initial.car);
   const [mode, setMode] = useState<View>(controls.current.mode),
-    [quality, setQuality] = useState(initial.quality),
-    [pendingQuality, setPendingQuality] = useState(initial.quality);
-  const [porscheExteriorReady, setPorscheExteriorReady] = useState(["alpine","valley","dunes","snow"].includes(initial.map) && initial.car==="porsche");
+    [quality, setQuality] = useState(initial.quality);
+  const [porscheExteriorReady, setPorscheExteriorReady] = useState(openAir(initial.map) && initial.car==="porsche");
   const exteriorLoaded = useRef(porscheExteriorReady);
-  const [cabinReady,setCabinReady]=useState(!["alpine","valley","dunes","snow"].includes(initial.map) && initial.car==="porsche");
+  const [cabinReady,setCabinReady]=useState(!openAir(initial.map) && initial.car==="porsche");
   const cabinLoaded=useRef(cabinReady);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
     [running, setRunning] = useState(false),
     [ready, setReady] = useState(false),
+    [preparing, setPreparing] = useState(false),
+    [arrived, setArrived] = useState(map),
     [menu, setMenu] = useState(false),
+    [tab, setTab] = useState<MenuTab>("map"),
+    [paint, setPaint] = useState(controls.current.paint[initial.car]),
+    [lights, setLights] = useState(initial.time==="night"),
+    [cabinLight, setCabinLight] = useState(false),
     [mediaError, setMediaError] = useState(""),
     [dashNeon, setDashNeon] = useState(true),
     [doorNeon, setDoorNeon] = useState(false),
@@ -200,6 +211,16 @@ export function App() {
     },80);
     return ()=>clearInterval(timer);
   },[ready]);
+  // A region switch loads new scenery. Cover it instead of showing a frozen road.
+  useEffect(()=>{
+    if(!ready)return;
+    let quiet=0;
+    const timer=setInterval(()=>{
+      const busy=shadersWarming()||preparedMap()!==controls.current.map;setPreparing(busy);quiet=busy?0:quiet+1;
+      if(quiet>=4)setArrived(controls.current.map);
+    },120);
+    return ()=>clearInterval(timer);
+  },[ready,map]);
   useEffect(() => {
     save({ quality, car, temp, map, time, neonColor, weather });
   }, [quality, car, temp, map, time, neonColor, weather]);
@@ -263,12 +284,8 @@ export function App() {
     c.openApple = () => displayApple(true);
     c.openAudio = () => {
       displayApple(false);
+      setTab("sound");
       setMenu(true);
-      const panel = document.querySelector("details");
-      if (panel) {
-        panel.open = true;
-        requestAnimationFrame(() => panel.scrollIntoView({ block: "nearest" }));
-      }
     };
     c.onStation=setStation;
     c.onRailway=setRailwayWait;
@@ -321,7 +338,7 @@ export function App() {
     if (key === "KeyB" && !c.crashed) {
       c.engine = !c.engine;
       setRunning(c.engine);
-      ignition(c.engine,c.car==="amg");
+      ignition(c.engine);
       c.startUntil = c.engine ? performance.now() + 720 : 0;
       if (c.engine) {
         c.door = false;
@@ -339,7 +356,7 @@ export function App() {
       c.left = false;
     }
     if (key === "KeyK") c.stationRefuel=true;
-    if (key === "KeyL") c.lights = !c.lights;
+    if (key === "KeyL") setLights((c.lights = !c.lights));
     if (key === "KeyJ") {
       c.wipers = !c.wipers;
       setWipers(c.wipers);
@@ -348,7 +365,7 @@ export function App() {
     if (key === "KeyM") {
       displayApple(!c.media);
     }
-    if (key === "KeyI") c.interior = !c.interior;
+    if (key === "KeyI") setCabinLight((c.interior = !c.interior));
     if (key === "KeyX") setDashNeon((c.dashNeon = !c.dashNeon));
     if (key === "KeyU") setDoorNeon((c.doorNeon = !c.doorNeon));
     if (key === "KeyH") horn(channelVolume(soundRef.current,"effects"));
@@ -364,11 +381,23 @@ export function App() {
         if(request.current!==token)return;
         cabinLoaded.current=true;
         setCabinReady(true);
+        return partReady("Cabin");
+      }).then(()=>{
+        if(request.current!==token)return;
         setCameraStatus("");
         c.mode=v;
         setMode(v);
       }).catch(()=>{
         if(request.current===token)setCameraStatus("Cockpit unavailable · Press C to retry");
+      });
+      return;
+    }
+    // Crossing between cabin and outside needs other shaders the first time.
+    if(c.car!=="amg" && cabinLoaded.current && outside(v)!==outside(c.mode) && !viewPrepared(!outside(v)) && !(c.car==="porsche"&&!exteriorLoaded.current)) {
+      setCameraStatus("Preparing view…");
+      void partReady("Cabin").then(()=>{
+        if(request.current!==token)return;
+        setCameraStatus("");c.mode=v;c.media=c.door=false;setMode(v);
       });
       return;
     }
@@ -393,19 +422,27 @@ export function App() {
     c.door = false;
     setMode(v);
   };
+  const wantedView = useRef<View | undefined>(undefined);
   const toggle = () => {
     const c = controls.current;
     const views = vehicleCameras(c.car);
-    cameraView(views[(views.indexOf(c.mode) + 1) % views.length]);
+    // Step on from the view still loading, so a second press never repeats it.
+    const from = wantedView.current ?? c.mode;
+    const next = views[(views.indexOf(from) + 1) % views.length];
+    cameraView(next);
+    wantedView.current = c.mode === next ? undefined : next;
   };
+  useEffect(() => { wantedView.current = undefined; }, [mode]);
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLSelectElement ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLAudioElement
-      )
+      ) {
+        if (e.code === "Escape" && e.target.closest(".drive-menu")) setMenu(false);
         return;
+      }
       if (
         ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
           e.code,
@@ -414,7 +451,8 @@ export function App() {
         e.preventDefault();
       controls.current.keys.add(e.code);
       if (e.code === "Escape") {
-        setMenu(false);
+        controls.current.keys.clear();
+        setMenu(open => controls.current.media ? false : !open);
         displayApple(false);
         controls.current.center?.();
       }
@@ -445,12 +483,27 @@ export function App() {
   const onReady = useCallback(() => {
     requestAnimationFrame(()=>markSceneReady());
   }, []);
+  function changeTime(v:Controls["time"]){
+    if(friends.sceneLocked)return;
+    controls.current.time=v;setTime(v);
+    // Headlights follow the clock, and L still overrides them.
+    setLights(controls.current.lights=v==="night");
+  }
+  function changeWeather(v:Settings["weather"]){
+    if(friends.sceneLocked)return;
+    controls.current.weather=v;setWeather(v);
+  }
+  function changeCar(next:Controls["car"]){
+    const view=controls.current.mode;
+    controls.current.car=next;setCar(next);setPaint(controls.current.paint[next]);
+    cameraView(vehicleCameras(next).includes(view)?view:"chase");
+  }
   function startRace(race:Race){
     const c=controls.current;
     c.race=race;
     c.keys.clear();
     c.travel?.("dunes",false,true);
-    if(!c.engine){unlockAudio();ignition(true,c.car==="amg");c.engine=true;setRunning(true)}
+    if(!c.engine){unlockAudio();ignition(true);c.engine=true;setRunning(true)}
     c.startUntil=0;
     cameraView("chase");
     displayApple(false);
@@ -474,12 +527,7 @@ export function App() {
   },[friends]);
   return (
     <main className={outside(mode) ? "game exterior" : "game"}>
-      {outside(mode) && <select aria-label="Travel to" disabled={sceneLocked} title={sceneLocked?"Map controlled by host":"Travel to another map"} value={map}
-        style={{position:"absolute",zIndex:5,left:"3%",top:"15%",background:"#101822bc",border:"1px solid #ffffff40",borderRadius:16,color:"white",padding:"6px 10px",fontSize:12}}
-        onChange={e=>controls.current.travel?.(e.target.value as Controls["map"])}>
-        <option value="city">V City</option><option value="dunes">Sand Dunes</option><option value="valley">Ember Valley</option>
-        <option value="snow">Frost Summit · 30 km</option><option value="alpine">Alpine Pass</option><option value="country">Country road</option><option value="highway">Highway</option>
-      </select>}
+      <RegionBanner controls={controls}/>
       <RacePanel controls={controls} voiceVolume={channelVolume(sound,"voice")} start={()=>startRace(new Race("ai",true))}/>
       {outside(mode) && <MiniMap controls={controls} />}
       {railwayWait>0&&<div className="railway-hud" role="status"><strong>RAILWAY CROSSING</strong><span>Gate closed · Wait {railwayWait}s</span></div>}
@@ -488,16 +536,17 @@ export function App() {
         {fuelMessage&&<b>{fuelMessage}</b>}
       </div>}
       {crashed && <button className="wreck" onClick={() => controls.current.reset++}>
-        Engine fire · Press R or tap to repair here
+        Car wrecked · Press R or tap to repair here
       </button>}
       <Canvas
-        shadows={false}
+        shadows={{type:T.PCFShadowMap}}
         dpr={initialDpr}
-        camera={{ near: 0.035, far: map==="valley"?900:540, fov: 60 }}
+        camera={{ near: 0.035, far: 900, fov: 52 }}
         gl={{
-          antialias: true,
+          // Edges are smoothed in the off-screen image, so the canvas needs none.
+          antialias: false,
           powerPreference: "high-performance",
-          toneMapping: T.ACESFilmicToneMapping,
+          toneMapping: filmGrade, toneMappingExposure: filmExposure,
         }}
       >
         <DriveScene
@@ -551,12 +600,6 @@ export function App() {
         <span>{mode}</span>
       </button>
       <FullscreenButton/>
-      <header className="game-title">
-        <strong>
-          APEX <em>RUSH</em>
-        </strong>
-        <span>FRACTURED ROADS</span>
-      </header>
       <button
         className="mobile-menu"
         aria-label="Scene settings"
@@ -567,31 +610,9 @@ export function App() {
           setMenu((v) => !v);
         }}
       >
-        {menu ? "×" : "⚙"}
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d={menu?"M6 6l12 12M18 6L6 18":"M4 7h16M4 12h16M4 17h16"}/></svg>
       </button>
-      <div
-        className="speed-display speedometer"
-        ref={hud}
-        role="meter"
-        aria-label="Speed in kilometers per hour"
-        aria-valuemin={0}
-        aria-valuemax={MAX_SPEED_KMH}
-        aria-valuenow={0}
-      >
-        <span className="speedometer-arc" aria-hidden="true" />
-        <span className="speedometer-needle" aria-hidden="true" />
-        <div className="speedometer-value">
-          <strong ref={hudSpeed}>0</strong> <small>km/h</small>
-        </div>
-        <span className="speedometer-state" ref={hudState}>
-          P
-        </span>
-        <div className="nitro-gauge" aria-label="Nitro charge"><span>N₂O</span><i><b/></i></div>
-        <span className="speedometer-scale" aria-hidden="true">
-          <span>0</span>
-          <span>{MAX_SPEED_KMH}</span>
-        </span>
-      </div>
+      <DriveHud hud={hud} hudSpeed={hudSpeed} hudState={hudState}/>
       <button
         className="mobile-ignition"
         aria-label={running ? "Stop engine" : "Start engine"}
@@ -603,251 +624,91 @@ export function App() {
         {running ? "STOP" : "START"}
       </button>
       <audio ref={soundtrack} src="./apex-nightdrive.wav" loop preload="none" hidden aria-label="Background soundtrack"/>
-      <aside hidden={!menu} aria-label="Drive settings">
-        <strong>Drive settings</strong>
-        {sceneLocked&&<small role="status">Map, time and weather controlled by the host.</small>}
-        <details className="sound-settings" open>
-          <summary>Sound settings</summary>
-          <label className="sound-switch"><input type="checkbox" checked={sound.background}
-            onChange={e=>changeSound("background",e.target.checked)}/> Background music · Night Drive</label>
-          {(["master","engine","effects","music","voice"] as const).map(channel=><label className="sound-slider" key={channel}>
-            <span>{{master:"Master volume",engine:"Engine & exhaust",effects:"Sound effects",music:"Music volume",voice:"Voice chat volume"}[channel]} <output>{sound[channel]}%</output></span>
-            <input type="range" min="0" max="100" step="5" aria-label={{master:"Master volume",engine:"Engine and exhaust volume",effects:"Sound effects volume",music:"Music volume",voice:"Voice chat volume"}[channel]}
-              value={sound[channel]} onChange={e=>changeSound(channel,e.currentTarget.valueAsNumber)}/>
-          </label>)}
-        </details>
-        <button onClick={()=>document.getElementById("navigation-settings")?.scrollIntoView({behavior:"smooth",block:"start"})}>GPS / Destination map</button>
-        <nav
-          hidden={!menu}
-          className={"game-controls" + (menu ? " expanded" : "")}
-        >
-          <select
-            value={car}
-            aria-label="Vehicle"
-            onChange={(e) => {
-              const next = e.target.value as Controls["car"];
-              const currentView = controls.current.mode;
-              controls.current.car = next;
-              cameraView(vehicleCameras(next).includes(currentView) ? currentView : "cockpit");
-              setCar(next);
-            }}
-          >
-            <option value="porsche">Porsche 911</option>
-            <option value="bmw-e30">BMW E30</option>
-            <option value="amg">Mercedes-AMG C 63 Coupé</option>
-          </select>
-          <div className="seat-adjust">
-            <label htmlFor="seat-position">Driver seat <output>{seat ? Math.abs(seat) + " cm " + (seat > 0 ? "forward" : "back") : "Default"}</output></label>
-            <input type="range" id="seat-position" min="-12" max="12" step="1"
-              value={seat} onChange={e=>adjustSeat(e.currentTarget.valueAsNumber)}
-              onKeyDown={e=>{if(e.key==="Escape"){e.currentTarget.blur();setMenu(false)}}} />
-            <div><span>Back</span><button onClick={()=>adjustSeat(0)}>Reset seat</button><span>Forward</span></div>
-          </div>
-          <div className="seat-adjust steering-settings">
-            <label htmlFor="steering-sensitivity">Steering sensitivity <output>{steering}%</output></label>
-            <input id="steering-sensitivity" aria-label="Steering sensitivity" type="range" min="20" max="100" step="5" value={steering}
-              onChange={e=>setSteering(e.currentTarget.valueAsNumber)}/>
-            <button aria-pressed={gyro} onClick={()=>void toggleGyro()}>Gyro steering {gyro?"on":"off"}</button>
-            {gyro&&<button onClick={()=>{gyroState.current.neutral=gyroState.current.last;controls.current.gyroTurn=controls.current.gyroTarget=0;setGyroStatus("Calibrated")}}>Recalibrate tilt</button>}
-            {gyro&&<label><input type="checkbox" checked={invertGyro} onChange={e=>setInvertGyro(e.target.checked)}/> Reverse tilt direction</label>}
-            {gyroStatus&&<small role="status">{gyroStatus}</small>}
-            <label htmlFor="mobile-camera-zoom">Mobile camera zoom <output>{mobileZoom}%</output></label>
-            <input id="mobile-camera-zoom" type="range" min="90" max="140" step="2" value={mobileZoom} onChange={e=>setMobileZoom(e.currentTarget.valueAsNumber)}/>
-          </div>
-          <select
-            aria-label="Map" disabled={sceneLocked}
-            value={map}
-            onChange={(e) => {
-              const v = e.target.value as Controls["map"];
-              controls.current.travel?.(v);
-            }}
-          >
-            <option value="dunes">Sand Dunes · 12 km</option>
-            <option value="snow">Frost Summit · 30 km</option><option value="alpine">Alpine Pass · 32+ km</option>
-            <option value="valley">Ember Valley · Mountain loop</option>
-            <option value="city">V City</option>
-            <option value="highway">Highway</option>
-            <option value="country">Country road</option>
-          </select>
-          <select
-            aria-label="Time" disabled={sceneLocked}
-            value={time}
-            onChange={(e) => {
-              if(friends.sceneLocked)return;
-              const v = e.target.value as Controls["time"];
-              setTime(v);
-              controls.current.time = v;
-            }}
-          >
-            <option value="day">Day</option>
-            <option value="evening">Sunset</option>
-            <option value="night">Night</option>
-          </select>
-          <select
-            aria-label="Graphics"
-            value={pendingQuality}
-            onChange={(e) => {
-              setPendingQuality(e.target.value as Settings["quality"]);
-            }}
-          >
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-          </select>
-          <button
-            className="graphics-save"
-            disabled={pendingQuality === quality}
-            onClick={() => {
-              controls.current.quality = pendingQuality;
-              setQuality(pendingQuality);
-            }}
-          >
-            Save graphics
-          </button>
-          {menu&&<ResolutionStatus controls={controls}/>}
-          <select
-            value={mode}
-            aria-label="Camera"
-            onChange={(e) => cameraView(e.target.value as View)}
-          >
-            {vehicleCameras(car).map((v) => (
-              <option key={v} value={v}>
-                {v === "fpv" ? "Road" : v[0].toUpperCase() + v.slice(1)}
-              </option>
-            ))}
-          </select>
-          {(
-            <select
-              aria-label="Body paint"
-              key={car}
-              defaultValue={controls.current.paint[car]}
-              onChange={(e) => (controls.current.paint[car] = e.target.value)}
-            >
-              <option value="#134da4">Metallic blue</option>
-              <option value="#34383e">Graphite metallic</option>
-              <option value="#080a10">Gloss black</option>
-              <option value="#e8e9e5">Pearl white</option>
-              <option value="#1263ea">Cobalt blue</option>
-              <option value="#b4bec9">Silver</option>
-              <option value="#a41228">Ruby red</option>
-            </select>
-          )}
-          <button onClick={() => controls.current.reset++}>Reset (R)</button>
-          <button onClick={()=>{controls.current.refuel=true;setCameraStatus("")}}>Refuel</button>
-          <select
-            aria-label="Weather" disabled={sceneLocked}
-            value={weather}
-            onChange={(event) => {
-              if(friends.sceneLocked)return;
-              const next = event.target.value as Settings["weather"];
-              controls.current.weather = next;
-              setWeather(next);
-            }}
-          >
-            {Object.entries(weatherOptions).filter(([value])=>value!=="sandstorm"||map==="dunes").map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-          <select
-            aria-label="Neon color"
-            value={neonColor}
-            onChange={(e) => {
-              const color = e.target.value as Settings["neonColor"];
-              controls.current.neonColor = color;
-              setNeonColor(color);
-            }}
-          >
-            {Object.entries(neonColors).map(([value, label]) => (
-              <option key={value} value={value}>Neon · {label}</option>
-            ))}
-          </select>
-          <select
-            aria-label="Cabin temperature"
-            value={temp}
-            onChange={(e) => {
-              controls.current.temp = Number(e.target.value);
-              setTemp(controls.current.temp);
-            }}
-          >
-            {Array.from({ length: 13 }, (_, i) => (
-              <option key={i} value={16 + i}>
-                {16 + i} °C
-              </option>
-            ))}
-          </select>
+      <aside className="drive-menu" hidden={!menu} aria-label="Drive settings">
+        <nav className="menu-rail" role="tablist" aria-label="Settings sections">
+          <strong className="menu-brand">APEX <em>RUSH</em></strong>
+          {menuTabs.map(([id,name,icon])=><button key={id} role="tab" id={"tab-"+id} aria-selected={tab===id} aria-controls={"panel-"+id} onClick={()=>setTab(id)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon}/></svg><span>{name}</span></button>)}
+          <button className="menu-resume" onClick={()=>setMenu(false)}>Resume driving</button>
         </nav>
-        {menu && (
-          <Navigation
-            c={controls.current}
-            startLookout={() => {
-              controls.current.destination = tollywoodLookout;
-              if(!friends.sceneLocked){controls.current.time="evening";setTime("evening")}
-              cameraView("cockpit");
-              setMenu(false);
-            }}
-            close={() => {
-              cameraView("cockpit");
-              setMenu(false);
-            }}
-          />
-        )}
-
-        <div
-          hidden={!menu}
-          className={"accessories" + (menu ? " expanded" : "")}
-        >
-          <button onClick={() => accessory("KeyB")}>
-            {running ? "Stop engine" : "Start engine"} (B)
-          </button>
-          <button aria-pressed={dashNeon} onClick={() => accessory("KeyX")}>
-            Dash neon (X)
-          </button>
-          <button aria-pressed={doorNeon} onClick={() => accessory("KeyU")}>
-            Door neon (U)
-          </button>
-          {[
-            ["KeyQ", "◀"],
-            ["KeyE", "▶"],
-            ["KeyL", "Lights"],
-            ["KeyJ", "Wipers"],
-            ["KeyO", "Door (O)"],
-            ["KeyI", "Cabin light"],
-            ["KeyH", "Horn"],
-          ]
-            .filter(([k]) =>
-              k === "KeyO"
-                ? car === "porsche" && !running
-                : true,
-            )
-            .map(([k, l]) => (
-              <button
-                key={k}
-                aria-pressed={k === "KeyJ" ? wipers : undefined}
-                onClick={() => accessory(k)}
-              >
-                {k === "KeyJ" ? (wipers ? "Wipers on (J)" : "Wipers (J)") : l}
-              </button>
-            ))}
-        </div>
-
-        <details className={"media-console" + (menu ? " expanded" : "")}>
-          <summary>Media console</summary>
-          <button
-            onClick={() => {
-              displayApple(true);
-            }}
-          >
-            Apple Music / YouTube (M)
-          </button>
-          <a href={libraryUrl} target="_blank" rel="noopener noreferrer">
-            Open Apple Music ↗
-          </a>
-          <a
-            href={import.meta.env.BASE_URL + "apple-music-companion.zip"}
-            download
-          >
-            Download Apple Music companion
-          </a>
+        <div className="menu-page" role="tabpanel" id={"panel-"+tab} aria-labelledby={"tab-"+tab}>
+          {sceneLocked&&<p className="menu-note" role="status">The host controls the map, time and weather.</p>}
+          {menu&&tab==="map"&&<Navigation c={controls.current}
+            startLookout={()=>{controls.current.destination=tollywoodLookout;changeTime("evening");cameraView("cockpit");setMenu(false)}}
+            close={()=>setMenu(false)}/>}
+          {tab==="car"&&<>
+            <Group title="Your car" wide>
+              <div className="car-cards" role="radiogroup" aria-label="Vehicle">{([["amg","Mercedes-AMG C 63","V8 coupé","Fastest off the line"],["porsche","Porsche 911","Flat-six coupé","Balanced and sharp"],["bmw-e30","BMW E30","Classic sedan","Light and playful"]] as const).map(([id,name,type,note])=>
+                <button key={id} role="radio" aria-checked={car===id} onClick={()=>changeCar(id)}><strong>{name}</strong><span>{type}</span><small>{note}</small></button>)}</div>
+            </Group>
+            <Group title="Paint"><div className="swatches" role="radiogroup" aria-label="Body paint">{paints.map(([hex,name])=>
+              <button key={hex} role="radio" aria-checked={paint===hex} aria-label={name} title={name} style={{background:hex}} onClick={()=>{controls.current.paint[car]=hex;setPaint(hex)}}/>)}</div>
+              <p className="menu-hint">{paints.find(([hex])=>hex===paint)?.[1]}</p></Group>
+            <Group title="Garage">
+              <button className="action" onClick={()=>accessory("KeyB")}>{running?"Stop engine":"Start engine"}<kbd>B</kbd></button>
+              <button className="action" onClick={()=>{controls.current.reset++;setMenu(false)}}>{crashed?"Repair car":"Put car back on road"}<kbd>R</kbd></button>
+              <button className="action" onClick={()=>{controls.current.refuel=true;setCameraStatus("")}}>Fill fuel tank</button>
+            </Group>
+            <Group title="Lights and wipers" wide><div className="toggle-grid">
+              <Toggle label="Headlights" hint="L" on={lights} onChange={()=>accessory("KeyL")}/>
+              <Toggle label="Wipers" hint="J" on={wipers} onChange={()=>accessory("KeyJ")}/>
+              {car==="porsche"&&!running&&<button className="action" onClick={()=>accessory("KeyO")}>Open or close door<kbd>O</kbd></button>}
+            </div></Group>
+          </>}
+          {tab==="world"&&<>
+            <Group title="Time of day" wide><Segment label="Time" value={time} disabled={sceneLocked} options={[["day","Day"],["evening","Sunset"],["night","Night"]]} onChange={changeTime}/></Group>
+            <Group title="Weather" wide><Segment label="Weather" value={weather} disabled={sceneLocked}
+              options={(Object.entries(weatherOptions) as [Settings["weather"],string][]).filter(([v])=>v!=="sandstorm"||map==="dunes")} onChange={changeWeather}/></Group>
+            <Group title="Region" wide>
+              <button className="region-main" aria-pressed={map==="kaido"} disabled={sceneLocked} onClick={()=>{if(map!=="kaido")controls.current.travel?.("kaido");setMenu(false)}}>
+                <strong>Kaido Open World</strong><span>25 km of connected roads · forest, city, mountains and coast</span></button>
+              <div className="region-cards" role="group" aria-label="Classic regions">{(["city","alpine","snow","dunes","highway","country","valley"] as RoadMap[]).map(id=>
+                <button key={id} aria-pressed={map===id} disabled={sceneLocked} onClick={()=>{controls.current.travel?.(id);setMenu(false)}}>{mapTitle[id]}</button>)}</div>
+            </Group>
+          </>}
+          {tab==="graphics"&&<>
+            <Group title="Quality" wide>
+              <Segment label="Graphics" value={quality} options={[["low","Low"],["medium","Medium"],["high","High"]]} onChange={v=>{controls.current.quality=v;setQuality(v)}}/>
+              <p className="menu-hint">{{low:"Fastest. No shadows, shorter forest.",medium:"Real shadows, full forest and grass. Best for most laptops.",high:"Longest view, sharpest image and wet-road reflections."}[quality]}</p>
+            </Group>
+            <Group title="Camera" wide><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,{cockpit:"Cockpit",chase:"Chase",front:"Front",side:"Side",orbit:"Orbit",fpv:"Road",wide:"Dash",drone:"Drone"}[v]] as const)} onChange={cameraView}/></Group>
+            <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Resolution adapts to keep driving smooth.</p></Group>
+          </>}
+          {tab==="controls"&&<>
+            <Group title="Steering">
+              <Slider label="Steering sensitivity" value={steering} min={20} max={100} step={5} onChange={setSteering}/>
+              <Toggle label="Tilt steering" on={gyro} onChange={()=>void toggleGyro()}/>
+              {gyro&&<Toggle label="Reverse tilt" on={invertGyro} onChange={()=>setInvertGyro(v=>!v)}/>}
+              {gyro&&<button className="action" onClick={()=>{gyroState.current.neutral=gyroState.current.last;controls.current.gyroTurn=controls.current.gyroTarget=0;setGyroStatus("Calibrated")}}>Calibrate tilt</button>}
+              {gyroStatus&&<p className="menu-hint" role="status">{gyroStatus}</p>}
+            </Group>
+            <Group title="Phone view"><Slider label="Mobile camera zoom" value={mobileZoom} min={90} max={140} step={2} onChange={setMobileZoom}/></Group>
+            <Group title="Keyboard" wide><dl className="key-list">{keyHelp.map(([key,does])=><div key={key}><dt>{key}</dt><dd>{does}</dd></div>)}</dl></Group>
+          </>}
+          {tab==="cabin"&&<>
+            <Group title="Comfort">
+              <Slider label="Driver seat" value={seat} min={-12} max={12} format={v=>v?Math.abs(v)+" cm "+(v>0?"forward":"back"):"Centred"} onChange={adjustSeat}/>
+              <Slider label="Cabin temperature" value={temp} min={16} max={28} format={v=>v+" °C"} onChange={v=>{controls.current.temp=v;setTemp(v)}}/>
+            </Group>
+            <Group title="Cabin lighting">
+              <Toggle label="Dashboard neon" hint="X" on={dashNeon} onChange={()=>accessory("KeyX")}/>
+              <Toggle label="Door neon" hint="U" on={doorNeon} onChange={()=>accessory("KeyU")}/>
+              <Toggle label="Cabin light" hint="I" on={cabinLight} onChange={()=>accessory("KeyI")}/>
+            </Group>
+            <Group title="Neon colour" wide><Segment label="Neon color" value={neonColor} options={Object.entries(neonColors) as [Settings["neonColor"],string][]} onChange={v=>{controls.current.neonColor=v;setNeonColor(v)}}/></Group>
+          </>}
+          {/* The player stays mounted so music continues on every page. */}
+          <div className="menu-sound" hidden={tab!=="sound"}>
+            <Group title="Volume">
+              {(["master","engine","effects","music","voice"] as const).map(channel=><Slider key={channel} label={{master:"Master volume",engine:"Engine and exhaust",effects:"Crashes, tyres and horn",music:"Music",voice:"Voice chat"}[channel]}
+                value={sound[channel]} min={0} max={100} step={5} onChange={v=>changeSound(channel,v)}/>)}
+            </Group>
+            <Group title="Music">
+              <Toggle label="Background music" on={sound.background} onChange={()=>changeSound("background",!sound.background)}/>
+              <button className="action" onClick={()=>displayApple(true)}>Apple Music or YouTube<kbd>M</kbd></button>
+              <Slider label="Cabin bass" value={bass} min={0} max={10} format={v=>"+"+v+" dB"} onChange={v=>{setBass(v);try{localStorage.setItem("apex.bass",String(v))}catch{}}}/>
+            </Group>
+            <Group title="Your own music" wide><div className="media-inputs">
           <label>
             Local music{" "}
             <input
@@ -900,15 +761,6 @@ export function App() {
               </option>
             </select>
           </label>
-          <div className="seat-adjust">
-            <label htmlFor="bass">Cabin bass <output>+{bass} dB</output></label>
-            <input id="bass" type="range" min="0" max="10" step="1" value={bass}
-              onChange={e=>{
-                setBass(e.currentTarget.valueAsNumber);
-                try{localStorage.setItem("apex.bass",e.currentTarget.value)}catch{}
-              }}/>
-            <small>Local music and radio · Full sound inside, softer outside</small>
-          </div>
           <audio
             crossOrigin="anonymous"
             onPlay={()=>{void fx.current?.resume()}}
@@ -927,15 +779,13 @@ export function App() {
               setMediaError("Stream unavailable. Try local music.")
             }
           />
-          {mediaError && <small role="status">{mediaError}</small>}
-        </details>
-        <small>
-          Tap the map for a destination. Tap above or below the temperature to
-          adjust it. Press M for Apple Music or YouTube.
-        </small>
-        <a href="./credits.txt" target="_blank">
-          Model credits
-        </a>
+              {mediaError && <small role="status">{mediaError}</small>}
+              <a href={libraryUrl} target="_blank" rel="noopener noreferrer">Open Apple Music ↗</a>
+              <a href={import.meta.env.BASE_URL + "apple-music-companion.zip"} download>Download Apple Music companion</a>
+            </div></Group>
+          </div>
+          <footer className="menu-foot"><a href="./credits.txt" target="_blank">Model credits</a></footer>
+        </div>
       </aside>
       {!ready && (
         <div className="loading-drive">
@@ -959,9 +809,15 @@ export function App() {
           {car === "porsche" && <a href="?light" style={{color:"#aacbe4"}}>Use lighter BMW</a>}
         </div>
       )}
-      {cameraStatus && <div className="camera-status" role="status">{cameraStatus}</div>}
-      <div className="help">
-        B ignition · WASD drive · Space handbrake · Shift nitro · K refuel · C camera
+      {ready && arrived!==map && (
+        <div className="loading-drive" role="status">
+          <strong>APEX <em>RUSH</em></strong>
+          <span>Travelling to {mapTitle[map]}…</span>
+        </div>
+      )}
+      {(cameraStatus || (preparing && ready && arrived===map)) && <div className="camera-status" role="status">{cameraStatus || "Preparing scenery…"}</div>}
+      <div className="help" data-gone={running||menu||undefined}>
+        Press <b>B</b> to start the engine, then <b>W</b> to drive. <b>Esc</b> opens the map and settings.
       </div>
       <div className="touch-drive" aria-label="Touch driving controls">
         {touchControls.map(({key,label,caption,icon}) => (

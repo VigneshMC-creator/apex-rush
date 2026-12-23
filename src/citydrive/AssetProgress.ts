@@ -1,5 +1,6 @@
 import {DefaultLoadingManager} from "three";
 import type {Car,RoadMap} from "./physics";
+import {shadersWarming} from "./ShaderWarmup";
 
 export type AssetTask={name:string;loaded:number;total:number;done:boolean;decoding:boolean;pending:number;failed?:boolean};
 const tasks=new Map<string,AssetTask>();
@@ -70,9 +71,9 @@ let sceneReady=false;
 export function prepareStartupAssets(car:Car,map:RoadMap){
   if(watching)return;
   watching=true;
-  plan("./near.glb");plan("./traffic.glb");
+  plan("./near.glb");
   if(car==="porsche"){
-    if(["valley","alpine","dunes","snow"].includes(map)){
+    if(["kaido","valley","alpine","dunes","snow"].includes(map)){
       plan("./exterior.glb");plan("./porsche-front-grille.glb");
     }else plan("./porsche_911_with_interior.glb");
   }else plan("./garage/"+car+".glb");
@@ -91,7 +92,7 @@ export function startupSnapshot(){
   // final resource represents the actual first rendered scene.
   const sum=entries.reduce((n,t)=>n+assetFraction(t),0)+Number(sceneReady);
   const count=entries.length+1;
-  const complete=sceneReady&&settled===entries.length&&performance.now()-changedAt>200;
+  const complete=sceneReady&&!shadersWarming()&&settled===entries.length&&performance.now()-changedAt>200;
   if(complete)watching=false;
   const percent=complete?100:Math.min(99,Math.floor(sum/count*100));
   const active=entries.find(t=>!t.done&&t.pending>0&&t.total>0&&t.loaded<t.total)??entries.find(t=>!t.done&&t.pending>0);

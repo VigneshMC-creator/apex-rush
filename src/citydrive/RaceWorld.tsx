@@ -117,13 +117,11 @@ export function RacePanel({controls,start,voiceVolume}:{controls:{current:Contro
   const [invite,setInvite]=useState(false);
   const [chatOpen,setChatOpen]=useState(false),[videoOpen,setVideoOpen]=useState(false);
   const [nickname,setNickname]=useState(()=>controls.current.friends?.nickname??defaultNickname);
-  const nextInvite=useRef(Date.now()+12000);
   const [trophies,setTrophies]=useState(()=>{try{return Math.max(0,Number(localStorage.getItem("apex.trophies"))||0)}catch{return 0}});
   const awarded=useRef<object|undefined>(undefined);
   useEffect(()=>{
     const timer=setInterval(()=>{
       const c=controls.current,r=c.race;
-      if(c.engine&&!c.crashed&&!r&&!c.friends?.connected&&Date.now()>nextInvite.current){setInvite(true);nextInvite.current=Date.now()+60000}
       if(r?.result==="win"&&awarded.current!==r){
         awarded.current=r;
         setTrophies(n=>{const next=n+1;try{localStorage.setItem("apex.trophies",String(next))}catch{}return next});
@@ -139,7 +137,7 @@ export function RacePanel({controls,start,voiceVolume}:{controls:{current:Contro
   function openChat(){c.keys.clear();setOpen(false);setVideoOpen(false);setChatOpen(true);net.markChatRead()}
   function openVideo(){c.keys.clear();setOpen(false);setChatOpen(false);setVideoOpen(true)}
   function saveName(){net.setNickname(nickname);setNickname(net.nickname)}
-  function dismiss(){setInvite(false);nextInvite.current=Date.now()+60000}
+  function dismiss(){setInvite(false)}
   return <section className="race-hud" aria-label="Racing and multiplayer">
     <div className="race-actions">
       <button onClick={()=>{

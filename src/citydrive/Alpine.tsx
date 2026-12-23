@@ -4,18 +4,23 @@ import {galvanizedSteel,railSection} from "./Rail";
 import {DesertWrecks} from "./DesertWrecks";
 import {skyDirection} from "./SkyDirection";
 import {useEffect,useMemo,useRef,useState} from "react";
-import {useFrame} from "@react-three/fiber";
+import {useFrame,useThree} from "@react-three/fiber";
 import * as T from "three";
 import {scenicBankHeight,scenicGroundSurface,scenicBankOffsets,desertStation,desertStationExtent,desertStationClear,tunnelClearance,snowX,snowY,snowWidth,snowLength,duneX,duneY,duneWidth,passClear,passX,passY,passWidth,passLength,cityBounds,elevation,valleyHeight,valleyPoint,circuit,vehicleSpecs,type Drive,type RoadMap} from "./physics";
 import {seededRandom} from "./LookoutCorridor";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {roadVehicle,createRoadReflection,roadFinish} from "./WetRoad";
-import {SignLabel,rockTexture} from "./Scenery";
-import {barkTexture,pineBranches,pineTexture} from "./FoliageAtlas";
+import {SignLabel} from "./Scenery";
+import {barkTexture} from "./FoliageAtlas";
+import {createFlora} from "./Flora";
+import {boulderGeometry,naturalGround,rockMaterial} from "./NaturalGround";
+import {natureScans,useScans,type Scans} from "./Scans";
+import type {Planted} from "./Woods";
 import type {Controls} from "./DriveScene";
 
 type Props={sim:{current:Drive},controls:{current:Controls}};
-const {sin,cos,abs}=Math;
+type Nature=Scans<typeof natureScans[number]>;
+const {sin,cos,abs,min}=Math;
 const span=192;
 function segment(start:number,m:ReturnType<typeof materials>){
  const {desert,snow}=m,map=snow?"snow":desert?"dunes":"alpine";
@@ -29,12 +34,12 @@ function segment(start:number,m:ReturnType<typeof materials>){
    return true;
  };
  const group=new T.Group(), random=seededRandom(start+78125);
- const parts:T.BufferGeometry[]=[];
+ const parts:T.BufferGeometry[]=[],trees:Planted[]=[];
  const matrices=new Map<T.Material,T.Matrix4[]>(),colors=new Map<T.Material,T.Color[]>();
  const o=new T.Object3D();
  function add(mat:T.Material,x:number,y:number,z:number,w:number,h:number,l:number,color:string,angle=0,tilt=0){
-   if(crossing&&Math.abs(z-crossing.z)<5+Math.max(w,l)*.5&&Math.abs(x-roadX(crossing.z))<240&&([m.rock,m.ice,m.bark,m.leaf,m.blade,m.water] as T.Material[]).includes(mat))return;
-   if(!desert&&(mat===m.rock||mat===m.ice)&&!clear(x,z,Math.max(w,h,l)))return;
+   if(crossing&&Math.abs(z-crossing.z)<5+Math.max(w,l)*.5&&Math.abs(x-roadX(crossing.z))<240&&([m.rock,m.pebble,m.ice,m.bark,m.water] as T.Material[]).includes(mat))return;
+   if(!desert&&(mat===m.rock||mat===m.pebble||mat===m.ice)&&!clear(x,z,Math.max(w,h,l)))return;
    if(mat===m.water&&!clear(x,z,1))return;
    o.position.set(x,y,z);o.rotation.set(tilt,angle,0,"YXZ");o.scale.set(w,h,l);o.updateMatrix();
    if(!matrices.has(mat)){matrices.set(mat,[]);colors.set(mat,[])}
@@ -54,7 +59,12 @@ function segment(start:number,m:ReturnType<typeof materials>){
    }
    const g=new T.BufferGeometry();
    g.setAttribute("position",new T.Float32BufferAttribute(pos,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
-   g.setIndex(idx);g.computeVertexNormals();parts.push(g);group.add(new T.Mesh(g,mat));
+   g.setIndex(idx);g.computeVertexNormals();parts.push(g);const mesh=new T.Mesh(g,mat);mesh.receiveShadow=true;group.add(mesh);
+ }
+ /** Nothing grows on the railway or in a tunnel mouth. */
+ function grow(kind:Planted["kind"],x:number,y:number,z:number,height:number){
+   if(crossing&&Math.abs(z-crossing.z)<5+height*.3&&Math.abs(x-roadX(crossing.z))<240)return;
+   trees.push({x,y,z,height,kind,turn:random()*6.28,tone:random()});
  }
  strip([-5.99,5.99],m.asphalt,0);
  if(desert&&start<desertStation.end&&start+span>desertStation.start){
@@ -101,9 +111,8 @@ function segment(start:number,m:ReturnType<typeof materials>){
        const z=start+random()*span,d=side*(7+random()**2*108),x=duneX(z)+d*duneWidth(z),y=surface(z,d);
        if(!desertStationClear(x,z,5))continue;
        const r=Math.min((abs(d)-6)*.23,.09+random()**4*abs(d)*.1);
-       add(m.rock,x,y-r*.22,z,r,r*.86,r*.8,i%2?"#aa6541":"#884832",random()*4);
-       if(i%3===0&&abs(d)<34)for(let j=0;j<13;j++)
-         add(m.blade,x,y+.18,z,.065,.5+random()*.6,.064,j%2?"#868040":"#b29a59",j*2.4,j*.095);
+       add(r>.9?m.rock:m.pebble,x,y-r*.22,z,r,r*.86,r*.8,i%2?"#96603f":"#7d4a35",random()*4,random()*.5);
+       if(i%9===0)grow(3,x+r+.4,y,z,.7+random()*.9);
      }
      for(let i=0;i<5;i++){
        const z=start+17+i*36,d=side*(9.5+random()*12),x=roadX(z)+d*width(z),y=surface(z,d);
@@ -133,17 +142,15 @@ function segment(start:number,m:ReturnType<typeof materials>){
      const h=(6+random()*16)*(1-high*.36);
      if(i%4===0 || (high>.58 && i%3===0)){
        const radius=Math.min((abs(d)-7)*.47,h*.28);
-       add(m.rock,x,y-1,z,radius,radius*1.36,radius,snow?"#b4c7d4":high>.58?"#918e86":"#777570",random()*4,random()*.6);continue;
+       add(radius>1.1?m.rock:m.pebble,x,y-radius*.3,z,radius,radius*(.8+random()*.5),radius,snow?"#7d8388":high>.58?"#8d897f":"#76726a",random()*4,random()*.6);continue;
      }
      if(!clear(x,z,h*.25))continue;
-     add(m.bark,x,y+h*.12,z,.016*h,h*1.08,.016*h,"#a38b76");
-     const tint=snow?"#d1e2e4":high>.58?["#365746","#466856","#537865","#406055"][(i>>2)%4]:["#629058","#809a58","#9fa960","#4e825d"][(i>>2)%4];
-     add(m.leaf,x,y+h*.56,z,h*.48,h*.94,h*.48,tint,random()*6);
+     // Cedars with some pines, and broadleaf trees only on the lower slopes.
+     grow(snow?0:i%7===3||high>.6&&i%3===1?2:i%9===5&&high<.4?1:0,x,y-.15,z,h*1.08);
    }
-   for(let i=0;i<(snow?110:1050);i++){
-     const z=start+random()*span,d=side*(6.52+random()*3),h=.14+random()*.36;
-     if(!tunnelClearance(snow?"snow":desert?"dunes":"alpine",roadX(z)+d*width(z),z,.3))continue;
-     add(m.blade,roadX(z)+d*width(z),surface(z,d)+h*.24,z,.023,h,.029,snow?"#bac5cd":i%2?"#879343":"#495f26",random()*5,random()-.5);
+   if(!snow)for(let i=0;i<70;i++){
+     const z=start+random()*span,d=side*(8.2+random()**1.6*60),x=roadX(z)+d*width(z);
+     if(tunnelClearance("alpine",x,z,2.4)&&clear(x,z,1.5))grow(3,x,surface(z,d)-.06,z,.7+random()**2*1.9);
    }
  }
  if(snow&&start%1536===-192){
@@ -160,24 +167,13 @@ function segment(start:number,m:ReturnType<typeof materials>){
    for(let i=0;i<42;i++)add(m.rock,x+random()*3,y+6+random()*2,z+(random()-.5)*10,1,1.3,1.1,"#d0e8ea",random()*3);
  }
  for(const [mat,transforms] of matrices){
-   const shape=mat===m.rail?m.railShape:mat===m.ice?m.stone:mat===m.rock?m.stone:mat===m.leaf?m.cone:mat===m.blade?m.tuft:mat===m.bark?m.trunk:m.box;
+   const shape=mat===m.rail?m.railShape:mat===m.ice||mat===m.rock?m.stone:mat===m.pebble?m.stoneSmall:mat===m.bark?m.trunk:m.box;
    const batch=new T.InstancedMesh(shape,mat,transforms.length);
-   transforms.forEach((t,i)=>{batch.setMatrixAt(i,t);batch.setColorAt(i,colors.get(mat)![i])});group.add(batch);
+   transforms.forEach((t,i)=>{batch.setMatrixAt(i,t);batch.setColorAt(i,colors.get(mat)![i])});batch.receiveShadow=true;batch.castShadow=mat===m.rock||mat===m.pebble||mat===m.rail||mat===m.solid;group.add(batch);
  }
- return {group,dispose(){parts.forEach(g=>g.dispose());group.children.forEach(o=>{if(o instanceof T.InstancedMesh)o.dispose()})}};
+ return {group,trees,dispose(){parts.forEach(g=>g.dispose());group.children.forEach(o=>{if(o instanceof T.InstancedMesh)o.dispose()})}};
 }
-function materials(desert:boolean,snow:boolean){
- const sandTexture=(()=>{
-   const canvas=document.createElement("canvas");canvas.width=canvas.height=512;
-   const ctx=canvas.getContext("2d")!,data=ctx.createImageData(512,512),random=seededRandom(954);
-   for(let y=0;y<512;y++)for(let x=0;x<512;x++){
-     const wave=Math.sin(y*.13+x*.021+1.1*Math.sin(x*.046))*.55+Math.sin(y*.29+x*.052)*.22;
-     const v=204+wave*19+(random()-.5)*31+9*Math.sin(x*.041+y*.039);
-     const i=(x+y*512)*4;data.data.set([v,v*.97,v*.90,255],i);
-   }
-   ctx.putImageData(data,0,0);const t=new T.CanvasTexture(canvas);
-   t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;
- })();
+function materials(desert:boolean,snow:boolean,scans:Nature){
  const snowTexture=(()=>{const canvas=document.createElement("canvas");canvas.width=canvas.height=128;
    const ctx=canvas.getContext("2d")!,image=ctx.createImageData(128,128),random=seededRandom(632);
    for(let i=0;i<image.data.length;i+=4){const v=215+40*random();image.data.set([v,v,Math.min(255,v+5),255],i)}
@@ -194,19 +190,18 @@ function materials(desert:boolean,snow:boolean){
  gl_FragColor=vec4(light*mix(vec3(.24,.51,.62),vec3(.94,1.,1.),.46+.25*r+.22*f),1.);
  #include <colorspace_fragment>
  }`});
- const barkMap=barkTexture(),leafMap=pineTexture(snow),stoneMap=rockTexture();
+ const barkMap=barkTexture(),top=snow?new T.Color(.70,.77,.85):desert?new T.Color(.55,.33,.16):new T.Color(.070,.092,.030),cover=snow?1:desert?.45:.8;
  const railMap=galvanizedSteel(),railShape=railSection();
  const rail=new T.MeshStandardMaterial({map:railMap,metalness:.57,roughness:.36,side:T.DoubleSide});
  const railMarker=new T.MeshStandardMaterial({color:"#f5a644",emissive:"#d87724",emissiveIntensity:.6});
- return {desert,snow,railMap,railShape,rail,railMarker,snowTexture,sandTexture,ice:new T.MeshStandardMaterial({color:0xd9f1ff,roughness:.24,metalness:.14}),snowShoulder:new T.MeshStandardMaterial({color:0xbfd5e2,map:snowTexture,roughness:.96}),yellow:new T.MeshStandardMaterial({color:0xffba24}),t,wet,rear,mirror,asphalt,water,barkMap,leafMap,stoneMap,
-   paint:new T.MeshStandardMaterial({color:0xf2ede2}),grass:new T.MeshStandardMaterial({color:snow?0xe7eff5:desert?0xe7ad72:0x71814c,map:snow?snowTexture:desert?sandTexture:null,bumpMap:desert?sandTexture:null,bumpScale:.035,roughness:.92}),
-   bark:new T.MeshLambertMaterial({map:barkMap}),leaf:new T.MeshLambertMaterial({map:leafMap,alphaTest:.42,side:T.DoubleSide}),
-   blade:new T.MeshLambertMaterial(),solid:new T.MeshStandardMaterial(),rock:new T.MeshStandardMaterial({map:stoneMap,bumpMap:stoneMap,bumpScale:.055,roughness:.94,flatShading:true}),
-   box:new T.BoxGeometry(),trunk:new T.CylinderGeometry(.7,1,1,6),stone:new T.DodecahedronGeometry(1),cone:pineBranches(),tuft:new T.ConeGeometry(1,1,4)};
+ return {desert,snow,railMap,railShape,rail,railMarker,snowTexture,ice:new T.MeshStandardMaterial({color:0xd9f1ff,roughness:.24,metalness:.14}),snowShoulder:new T.MeshStandardMaterial({color:0xbfd5e2,map:snowTexture,roughness:.96}),yellow:new T.MeshStandardMaterial({color:0xffba24}),t,wet,rear,mirror,asphalt,water,barkMap,
+   paint:new T.MeshStandardMaterial({color:0xf2ede2}),grass:naturalGround(snow?"snow":desert?"sand":"meadow",scans),
+   bark:new T.MeshLambertMaterial({map:barkMap}),solid:new T.MeshStandardMaterial({roughness:.6,metalness:.25}),rock:rockMaterial(scans.rock,top,cover),pebble:rockMaterial(scans.rock,top,cover),
+   box:new T.BoxGeometry(),trunk:new T.CylinderGeometry(.7,1,1,6),stone:boulderGeometry(41,6),stoneSmall:boulderGeometry(97,2)};
 }
-function Tile({start,m}:{start:number,m:ReturnType<typeof materials>}){
+function Tile({start,m,flora}:{start:number,m:ReturnType<typeof materials>,flora:ReturnType<typeof createFlora>}){
  const tile=useMemo(()=>segment(start,m),[start,m]);
- useEffect(()=>()=>tile.dispose(),[tile]);
+ useEffect(()=>{flora.plant("tile "+start,tile.trees);return ()=>{flora.fell("tile "+start);tile.dispose()}},[tile,flora,start]);
  const z=start+100,roadX=m.snow?snowX:m.desert?duneX:passX,roadY=m.snow?snowY:m.desert?duneY:passY;
  return <><primitive object={tile.group} dispose={null}/>
    {start%768===0&&start<0&&<Board x={roadX(z)+13} y={scenicGroundSurface(m.snow?"snow":m.desert?"dunes":"alpine",roadX(z)+13,z)} z={z} text={m.desert?"SAND IS NOT A BRAKE PEDAL":m.snow?"ICE COLD. DRIVE BOLD.":"CURVES AHEAD · STAY AWAKE"}/>}
@@ -245,12 +240,14 @@ function Snowfall({sim,controls}:Props){
    for(let i=0;i<n;i++){xyz[i*3]=(random()-.5)*50;xyz[i*3+1]=random()*19;xyz[i*3+2]=(random()-.5)*82}
    return xyz;
  },[]);
- useFrame(({clock})=>{
+ useFrame(({clock,gl})=>{
    const p=points.current!,s=sim.current;
    p.position.set(s.x,snowY(s.z)+.8,s.z);
    const attribute=p.geometry.attributes.position;
    for(let i=0;i<data.length/3;i++)attribute.setY(i,((data[i*3+1]-clock.elapsedTime*(.7+i%5*.11))%19+19)%19);
    attribute.needsUpdate=true;
+   // Flakes are sized for the image being drawn, which is smaller than the screen.
+   (p.material as T.PointsMaterial).size=.055*(controls.current.renderResolution?.height??1080)/Math.max(1,gl.domElement.height);
    (p.material as T.PointsMaterial).opacity=controls.current.time==="night"?.24:.66;
  });
  return <points ref={points} frustumCulled={false}>
@@ -258,23 +255,34 @@ function Snowfall({sim,controls}:Props){
    <pointsMaterial color="#e9f8ff" transparent depthWrite={false} size={.055} opacity={.6} sizeAttenuation/>
  </points>;
 }
-export function Alpine({sim,controls}:Props){
- const m=useMemo(()=>materials(controls.current.map==="dunes",controls.current.map==="snow"),[]),[center,set]=useState(0);
- const road=useSurfaceMaps("road",1,1),grass=useSurfaceMaps("grass",1,1);
+export function Alpine({sim,controls,onScenery}:Props&{onScenery:()=>void}){
+ const gl=useThree(state=>state.gl),scans=useScans(natureScans);
+ const m=useMemo(()=>materials(controls.current.map==="dunes",controls.current.map==="snow",scans),[]),[center,set]=useState(()=>Math.floor(sim.current.z/span));
+ const flora=useMemo(()=>{
+   const map=m.snow?"snow":m.desert?"dunes":"alpine",roadX=m.snow?snowX:m.desert?duneX:passX,width=m.snow?snowWidth:m.desert?duneWidth:passWidth;
+   return createFlora(gl,scans,{snow:m.snow,dead:m.desert||m.snow?1:0,tint:m.desert?new T.Color(2.6,1.95,1.05):m.snow?new T.Color(2.3,1.75,1.25):undefined,grass:(x,z,tone,out)=>{
+     const edge=abs(x-roadX(z))/width(z)-6.35;
+     if(edge<0||edge>46||m.snow&&tone<.94||m.desert&&(tone<.86||!desertStationClear(x,z,2))||!tunnelClearance(map,x,z,.3))return;
+     const lush=.5+.5*sin(x*.13+z*.05)*cos(z*.11-x*.07);
+     out.tall=m.desert||m.snow?.28+.5*lush:(.20+.62*lush*(.35+tone))*min(1,.42+edge*.35);
+     if(m.desert||m.snow)out.tone=1;out.y=scenicGroundSurface(map,x,z)-.05;
+   }});
+ },[gl,scans,m]);
+ useEffect(()=>()=>flora.dispose(),[flora]);
+ const road=useSurfaceMaps("road",1,1);
  useEffect(()=>()=>{for(const v of Object.values(m))if(typeof v==="object"&&"dispose" in v)v.dispose()},[m]);
  useEffect(()=>{
    if(road){m.asphalt.map=road.color;m.asphalt.normalMap=road.normal;m.asphalt.normalScale.setScalar(.72);m.asphalt.color.setRGB(2.95,3.24,3.43);m.asphalt.needsUpdate=true}
-   if(grass&&!m.desert&&!m.snow){m.grass.map=grass.color;m.grass.normalMap=grass.normal;m.grass.color.setRGB(.24,.56,.205);m.grass.needsUpdate=true}
- },[road,grass,m]);
+ },[road,m]);
  useFrame(({clock})=>{
     const s=sim.current, tile=Math.floor(s.z/span);
     if(tile!==center)set(tile);
-    if(m.desert)m.grass.color.set(controls.current.time==="night"?0x685136:0xe7ad72);
+    if(flora.update(s,controls.current,clock.elapsedTime))onScenery();
     m.water.uniforms.light.value=controls.current.time==="night"?.012:controls.current.time==="evening"?.45:1;
     m.t.value=clock.elapsedTime;m.wet.value=s.wetness;
     m.rear.update(s,controls.current);
  });
- return <>{m.desert&&<><DesertWrecks center={center}/><DesertStation sim={sim} controls={controls}/></>} {m.snow&&<Snowfall sim={sim} controls={controls}/>}<SunShafts controls={controls}/>{Array.from({length:7},(_,i)=>center+i-3).filter(i=>i<=1&&i*span>=-(m.snow?snowLength:m.desert?12000:passLength)-2*span).map(i=><Tile key={i} start={i*span} m={m}/>)}</>;
+ return <><primitive object={flora.group} dispose={null}/>{m.desert&&<><DesertWrecks center={center}/><DesertStation sim={sim} controls={controls}/></>} {m.snow&&<Snowfall sim={sim} controls={controls}/>}<SunShafts controls={controls}/>{Array.from({length:7},(_,i)=>center+i-3).filter(i=>i<=1&&i*span>=-(m.snow?snowLength:m.desert?12000:passLength)-2*span).map(i=><Tile key={i} start={i*span} m={m} flora={flora}/>)}</>;
 }
 
 function Board({x,y,z,text}:{x:number,y:number,z:number,text:string}){

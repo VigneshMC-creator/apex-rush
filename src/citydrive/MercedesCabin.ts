@@ -3,6 +3,7 @@ import {drawCockpitDisplay,operateCockpitDisplay} from "./CockpitDisplay";
 import {setCabinNeon} from "./CabinNeon";
 import type {Controls} from "./DriveScene";
 import type {Drive} from "./physics";
+import {shadersWarming} from "./ShaderWarmup";
 
 function panel(w:number,h:number){
   const canvas=document.createElement("canvas");
@@ -165,7 +166,7 @@ export function mercedesCabin(root:T.Group){
         instrument(gauges.ctx,c,s);
         screen.map.needsUpdate=gauges.map.needsUpdate=true;
       }
-      if(!inside||!root.parent)return;
+      if(!inside||!root.parent||shadersWarming())return;
       root.parent.localToWorld(cam.position.set(0,.41,.2));
       root.parent.getWorldQuaternion(cam.quaternion);cam.rotateY(Math.PI);cam.rotateX(-.055);
       const prev=gl.getRenderTarget();

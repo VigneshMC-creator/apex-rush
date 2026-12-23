@@ -1,4 +1,6 @@
 import {skyDirection} from "./SkyDirection";
+import {naturalGround} from "./NaturalGround";
+import {natureScans,useScans} from "./Scans";
 import * as T from "three";
 import { useEffect, useMemo } from "react";
 
@@ -81,20 +83,6 @@ export function concreteTexture() {
   return texture;
 }
 
-export function rockTexture() {
-  const size=512,ctx=surface(size),random=rng(32791),data=ctx.createImageData(size,size);
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-    const u=x/size*Math.PI*2,v=y/size*Math.PI*2;
-    const layer=Math.sin(u*9+v*4+1.5*Math.sin(v*3-u*2));
-    const fracture=Math.pow(Math.max(0,Math.cos(u*6-v*11+.75*Math.sin(u*5))),18);
-    const mineral=Math.sin(u*38+v*21)*Math.cos(v*45-u*13);
-    const value=209+layer*17+mineral*12-fracture*38+(random()-.5)*24;
-    const i=(y*size+x)*4;data.data[i]=value;data.data[i+1]=value*.985;data.data[i+2]=value*.95;data.data[i+3]=255;
-  }
-  ctx.putImageData(data,0,0);
-  return finish(ctx);
-}
-
 export function radiatorTexture() {
   const size = 128;
   const ctx = surface(size);
@@ -115,65 +103,6 @@ export function radiatorTexture() {
   return texture;
 }
 
-export function facade(emission = false) {
-  const x = surface(1024),
-    r = rng(73);
-  x.scale(2,2);
-  x.fillStyle = emission ? "black" : "#abaaa5";
-  x.fillRect(0, 0, 512, 512);
-  if (!emission) {
-    // Fine aggregate and recessed seams in the precast facade panels.
-    const grain = rng(611);
-    for (let i = 0; i < 26000; i++) {
-      x.fillStyle = i % 2 ? "#ffffff16" : "#39372c15";
-      x.fillRect(grain() * 512, grain() * 512, 2, 2);
-    }
-    x.fillStyle = "#292d321c";
-    for (let row = 0; row < 512; row += 85.33) x.fillRect(0, row, 512, 1.5);
-    for (let column = 0; column < 512; column += 102.4)
-      x.fillRect(column, 0, 1, 512);
-  }
-  for (let i = 0; i < 5; i++)
-    for (let j = 0; j < 6; j++) {
-      const a = i * 102.4 + 10,
-        b = j * 85.33 + 9;
-      const light = r(),
-        shade = r();
-      if (emission && light < 0.51) continue;
-      const g = x.createLinearGradient(a, b, a, b + 60);
-      g.addColorStop(
-        0,
-        emission ? (shade > 0.35 ? "#ffe1a1" : "#bcdff9") : "#637888",
-      );
-      g.addColorStop(1, emission ? "#99562f" : "#233846");
-      x.fillStyle = g;
-      x.fillRect(a, b, 82, 60);
-      x.fillStyle = emission ? "#180f12" : "#252c32";
-      x.fillRect(a + 39, b, 3, 60);
-      x.fillRect(a, b + 12, 82, 2);
-      if (shade > 0.6) x.fillRect(a, b, 82, 24);
-      if (!emission) {
-        // Layered glass, frames and slatted blinds are legible under grazing light.
-        x.fillStyle = "#19242b";
-        x.fillRect(a, b, 82, 2);x.fillRect(a, b, 2, 60);x.fillRect(a+80,b,2,60);
-        x.fillStyle = "#b6cbd42e";
-        x.fillRect(a+4,b+4,33,5);x.fillRect(a+44,b+7,32,4);
-        if((i*7+j*3)%4===0){
-          x.fillStyle="#cabfac8c";
-          for(let blind=0;blind<6;blind++)x.fillRect(a+43,b+17+blind*4,35,1.5);
-        }
-        x.fillStyle = "#d4d2cb";
-        x.fillRect(a - 4, b + 60, 90, 4);
-        x.fillStyle = "#4c4d4688";
-        x.fillRect(a-3,b+64,89,2);
-      } else {
-        x.fillStyle="#0007";
-        x.fillRect(a+7,b+33,13,27);
-        x.fillRect(a+52,b+47,26,13);
-      }
-    }
-  return finish(x);
-}
 function wood() {
   const x = surface(256),
     r = rng(109);
@@ -255,17 +184,14 @@ export function Ridge({ dusk }: { dusk: boolean }) {
     g.computeVertexNormals();
     return g;
   }, [dusk]);
+  const scans = useScans(natureScans);
+  const ground = useMemo(() => naturalGround("valley", scans), [scans]);
+  useEffect(() => () => ground.dispose(), [ground]);
   useEffect(() => () => map.dispose(), [map]);
   useEffect(() => () => terrain.dispose(), [terrain]);
   return (
     <group position={[-18, 0, -266]}>
-      <mesh geometry={terrain}>
-        <meshStandardMaterial
-          vertexColors
-          roughness={0.96}
-          side={T.DoubleSide}
-        />
-      </mesh>
+      <mesh geometry={terrain} material={ground} />
       {Array.from({ length: 9 }, (_, i) => (
         <mesh key={i} position={[(i - 4) * 10, 44, 20]}>
           <boxGeometry args={[0.75, 24, 0.6]} />
@@ -317,7 +243,7 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
     uniforms.lightDirection.value.set(...skyDirection(night?"night":sunset?"evening":"day")).normalize();
   }, [uniforms, night, sunset, overcast,dusty]);
   return (
-    <mesh renderOrder={-1000} frustumCulled={false}>
+    <mesh renderOrder={900} frustumCulled={false}>
       <sphereGeometry args={[1, 40, 24]} />
       <shaderMaterial
         side={T.BackSide}
@@ -345,14 +271,21 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
               float r=length(uv);
               vec3 disc=texture2D(moonMap,vec2(.5,.515)+uv*vec2(.387,.421)).rgb;
               vec3 glow=vec3(.055,.065,.085)*exp(-3.*abs(r-1.));
-              gl_FragColor=vec4((disc*(1.-smoothstep(.994,1.012,r))+glow)*step(0.,dot(d,center)),1.);
+              vec3 dark=mix(vec3(.058,.074,.108),vec3(.018,.026,.05),sqrt(y));
+              if(!overcast){
+                vec3 grid=d*170.,id=floor(grid);
+                float pick=fract(sin(dot(id,vec3(12.99,78.23,37.72)))*43758.55);
+                dark+=vec3(.75,.82,1.)*step(.9965,pick)*fract(pick*7919.)*(1.-smoothstep(.10,.34,length(fract(grid)-.5)))*smoothstep(.02,.22,y);
+              }
+              float face=(1.-smoothstep(.994,1.012,r))*step(0.,dot(d,center));
+              gl_FragColor=vec4(mix(dark,max(disc,dark),face)+glow*step(0.,dot(d,center)),1.);
               return;
             }
             vec3 sun = lightDirection;
             float dist = distance(d, sun);
             vec3 col = evening
               ? mix(vec3(1.38, .45, .17), vec3(.084, .092, .25), smoothstep(.08, .48, y))
-              : mix(vec3(.72, .81, .87), vec3(.20, .425, .78), smoothstep(0.0, .92, y));
+              : mix(vec3(.42, .60, .82), vec3(.055, .185, .53), 1. - pow(1. - y, 2.6));
             vec2 uv = d.xz / (y + .38) * .037 + vec2(.19, .54);
             float cloud = texture2D(noiseMap, uv).r * .57
               + texture2D(noiseMap, uv * 2.71 + .17).r * .27
@@ -362,7 +295,16 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
             vec3 cloudTint = evening
               ? mix(vec3(.34, .23, .32), vec3(.95, .49, .29), exp(-dist * 2.9))
               : mix(vec3(.47, .56, .66), vec3(.91, .94, .96), smoothstep(.46, .73, cloud));
-            col = mix(col, cloudTint, cover * (evening ? .69 : .95));
+            if (evening) col = mix(col, cloudTint, cover * .69);
+            else {
+              // Thin wind-drawn cirrus and one old contrail on a clean blue sky.
+              float veil = texture2D(noiseMap, uv * vec2(.55, 2.1) + .31).r * .62 + texture2D(noiseMap, uv * vec2(1.9, 8.6)).r * .26 + texture2D(noiseMap, uv * vec2(5.2, 21.)).r * .12;
+              cover = smoothstep(.50, .80, veil) * smoothstep(.03, .3, y) * .62;
+              vec2 trail = d.xz / (y + .12);
+              float across = trail.x * .43 - trail.y * .9 - .74;
+              cover = max(cover, .42 * exp(-across * across * 2600.) * smoothstep(.10, .24, y) * smoothstep(.2, .55, texture2D(noiseMap, trail * .12).r));
+              col = mix(col, vec3(.90, .94, .98), cover);
+            }
             col += (evening ? vec3(.95, .51, .21) : vec3(.63, .55, .36))
               * exp(-dist * (evening ? 11. : 8.));
             if(evening){

@@ -7,7 +7,7 @@ import type Peer from "peerjs";
 import type {DataConnection,MediaConnection} from "peerjs";
 import { neonColors } from "./settings";
 import { Race, type Position } from "./Race";
-const maps=["city","country","highway","valley","alpine","dunes","snow"];
+const maps=["kaido","city","country","highway","valley","alpine","dunes","snow"];
 const cars=["porsche","amg","bmw-e30"];
 const legalPosition=(v:unknown):v is Position=>{
   if(!v || typeof v!=="object")return false;
