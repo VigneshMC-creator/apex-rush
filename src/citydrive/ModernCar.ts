@@ -1,6 +1,7 @@
 import * as T from "three";
 import {automotivePaint,paintDetail,rubberDetail,scratchFinish} from "./VehicleFinish";
 import {bodyFiller} from "./BodyFiller";
+import {lampOptics} from "./LampOptics";
 import type {GarageCar} from "./physics";
 import {emptyBox,filled,grow,outerEdge,signalSpots} from "./SignalSpots";
 
@@ -63,7 +64,10 @@ function deepPaint(material:T.MeshStandardMaterial){
     compile.call(material,s,gl);
     s.fragmentShader=s.fragmentShader.replace("#include <lights_physical_fragment>",`float facing_=clamp(dot(normalize(vViewPosition),normal),0.,1.);
       float flaked_=clamp(metalnessFactor*2.,0.,1.);diffuseColor.rgb*=mix(1.,mix(.42,1.08,facing_*facing_),max(.18,flaked_));diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,1.+.18*(1.-facing_));
-      #include <lights_physical_fragment>`);
+      #include <lights_physical_fragment>
+      #ifdef USE_CLEARCOAT
+        material.clearcoatF0=vec3(.072);
+      #endif`);
   };
 }
 const brakeColors:Partial<Record<ModernCar,string>>={"bmw-x5m":"#1a56b8",huracan:"#d9a400","huracan-lp":"#e0a800","bmw-m4":"#b01212",raptor:"#3a3d40"};
@@ -130,7 +134,8 @@ export function prepareModernCar(scene:T.Group,id:ModernCar){
   const root=scene.clone(true);root.name=id;root.updateMatrixWorld(true);
   const owned=new Set<T.Material|T.BufferGeometry>(),finishes=new Map<T.MeshStandardMaterial,T.MeshStandardMaterial>(),scratches=scratchFinish();
   const lamps:{material:T.MeshStandardMaterial;rear:boolean;dim?:number}[]=[],reflective:T.MeshStandardMaterial[]=[],made=new Map<string,T.Material>();
-  const keep=<M extends T.Material>(m:M)=>{owned.add(m);return m};
+  // Drawing the back and the front of glass in two goes makes three.js set the material up again each time.
+  const keep=<M extends T.Material>(m:M)=>{m.forceSinglePass=true;owned.add(m);return m};
   const wheels=Array.from({length:4},(_,index)=>{
     const axle=root.getObjectByName("axle_"+index),spin=root.getObjectByName("spin_"+index),radius=axle?.userData.radius;
     if(!axle||!spin||typeof radius!=="number")throw new Error("Incomplete wheel rig for "+id);
@@ -171,17 +176,19 @@ export function prepareModernCar(scene:T.Group,id:ModernCar){
         liveryPaint(paint,livery);scratches.apply(paint);reflective.push(paint);return contactShade(paint,.6);
       }
       if(m.transparent&&!/head|tail/.test(name)){m.alphaTest=.25;m.polygonOffset=true;m.polygonOffsetFactor=-1}
+      if(name==="tex_disc"&&id==="huracan-lp"){m.roughness=.34;m.metalness=.35;m.color.set("#b9bcc0");m.transparent=false;m.alphaTest=.4}
+      if(name==="tex_badge"){m.roughness=.22;m.metalness=.35;m.envMapIntensity=1.3}
       if(name==="tex_tyre"){m.envMapIntensity=.4;m.metalness=0;return contactShade(m,.8)}
       if(name==="tex_carbon"&&id==="huracan"){m.color.set("#55585c");m.roughness=.3;m.metalness=.3}
       if(/head|tail/.test(name)){
         const rear=/tail/.test(name);m.transparent=true;m.depthWrite=true;m.alphaTest=.03;m.envMapIntensity=1.3;
-        if(!m.emissiveMap)m.emissiveMap=m.map;m.emissive.set(rear?"#ffffff":"#dcebff");lamps.push({material:m,rear,dim:rear?.75:name==="tex_headlamp"?.22:.5});indicatorGlass(m,indicator,edges);
+        if(!m.emissiveMap)m.emissiveMap=m.map;m.emissive.set(rear?"#ffffff":"#dcebff");lamps.push({material:m,rear,dim:rear?.75:name==="tex_headlamp"?.45:.6});lampOptics(m,"print",rear);indicatorGlass(m,indicator,edges);
       }
       return contactShade(m);
     }
     if(name.startsWith("blinker_")){
       const rear=name==="blinker_rear",m=keep(new T.MeshStandardMaterial({name,color:rear?"#7a2a10":"#d5dbdf",roughness:.12,metalness:rear?.05:.3,side:T.DoubleSide}));
-      m.emissive.set(rear?"#ff1206":"#e9f3ff");lamps.push({material:m,rear,dim:rear?.10:.55});indicatorLamp(m,indicator);return m;
+      m.emissive.set(rear?"#ff1206":"#e9f3ff");lamps.push({material:m,rear,dim:rear?.10:.55});lampOptics(m,"guide",rear);indicatorLamp(m,indicator);return m;
     }
     if(name==="body"){
       const paint=keep(automotivePaint(source));paint.name="body";paint.side=T.DoubleSide;
@@ -191,15 +198,16 @@ export function prepareModernCar(scene:T.Group,id:ModernCar){
     // Side windows are darker than the lamp covers, and both mirror the sky.
     if(name==="glass"){const m=keep(new T.MeshStandardMaterial({name,color:"#0b1013",transparent:true,opacity:.74,depthWrite:false,roughness:.02,metalness:.1,envMapIntensity:1.5,side:T.DoubleSide}));reflective.push(m);return m}
     if(name==="headglass"||name==="tailglass"||name==="signalglass"||name==="lampcover"){
-      const rear=name==="tailglass",m=keep(new T.MeshStandardMaterial({name,color:rear?"#3a0306":name==="signalglass"?"#b06a1c":"#0a0e11",transparent:true,opacity:rear?.42:.16,depthWrite:false,roughness:.03,envMapIntensity:1.4,side:T.DoubleSide}));
+      const rear=name==="tailglass",m=keep(new T.MeshStandardMaterial({name,color:rear?"#4a0407":name==="signalglass"?"#b06a1c":"#0a0e11",transparent:true,opacity:rear?.46:.05,depthWrite:false,roughness:.02,envMapIntensity:1.25,side:T.DoubleSide}));
+      lampOptics(m,"lens",rear);reflective.push(m);
       if(name!=="signalglass")indicatorGlass(m,indicator,edges);
       if(name==="lampcover"){m.color.set("#120a0b");m.opacity=.38}
-      else if(name!=="signalglass"){m.emissive.set(rear?"#ff1206":"#e9f3ff");lamps.push({material:m,rear,dim:rear?.16:.7})}
+      else if(name!=="signalglass"){m.emissive.set(rear?"#ff1206":"#e9f3ff");lamps.push({material:m,rear,dim:rear?1:.3})}
       return m;
     }
     if(name==="tail"||name==="head"||name==="lamp"){
-      const rear=name==="tail",m=keep(new T.MeshStandardMaterial({name,color:rear?"#6a0508":"#dfe5e8",roughness:.12,metalness:rear?.05:.6,side:T.DoubleSide}));
-      m.emissive.set(rear?"#ff0703":"#e9f3ff");lamps.push({material:m,rear,dim:name==="lamp"?.35:rear?.46:1});return m;
+      const rear=name==="tail",m=keep(new T.MeshStandardMaterial({name,color:rear?"#6a0508":name==="lamp"?"#cfd5d9":"#dfe5e8",roughness:name==="lamp"?.10:.14,metalness:rear?.05:name==="lamp"?.96:.35,envMapIntensity:1.3,side:T.DoubleSide}));
+      m.emissive.set(rear?"#ff0703":"#e9f3ff");lamps.push({material:m,rear,dim:name==="lamp"?.55:rear?.95:1.05});return lampOptics(m,name==="lamp"?"bowl":"guide",rear);
     }
     // Lacquer costs a second set of reflections, so only lacquered parts carry it.
     const look=solid[name]??solid.black,coated=["carbon","roof"].includes(name),{clearcoat:_a,clearcoatRoughness:_b,...plain}=look;
@@ -223,6 +231,20 @@ export function prepareModernCar(scene:T.Group,id:ModernCar){
   const own=new Set<T.Object3D>();for(const w of wheels)w.axle.traverse(o=>{own.add(o)});
   const filler=bodyFiller(root,wheels.map(w=>({position:w.axle.position.clone(),radius:w.radius})),"x",mesh=>own.has(mesh));
   if(filler){root.add(filler.mesh);owned.add(filler.geometry);owned.add(filler.material)}
+  if(id==="huracan"){
+    // This model's shield is bare. The same badge as on its sister sits on the nose, following the panel.
+    const panels:T.Object3D[]=[];root.traverse(o=>{if(o instanceof T.Mesh&&(o.material as T.Material).name==="body")panels.push(o)});
+    const front=wheels[0].axle.position.z-.945,ray=new T.Raycaster(),down=new T.Vector3(0,-1,0),at_=(z:number)=>{ray.set(new T.Vector3(0,3,z),down);return ray.intersectObjects(panels,false)[0]?.point};
+    const a=at_(front-.03),b=at_(front+.03);
+    if(a&&b){
+      const map=new T.TextureLoader().load("./garage/huracan-badge.webp");map.colorSpace=T.SRGBColorSpace;map.anisotropy=16;
+      const badge=keep(new T.MeshStandardMaterial({name:"badge",map,transparent:true,roughness:.22,metalness:.35,envMapIntensity:1.3,polygonOffset:true,polygonOffsetFactor:-2})),plane=new T.PlaneGeometry(.074,.086);owned.add(plane);reflective.push(badge);
+      const mesh=new T.Mesh(plane,badge),slope=b.clone().sub(a).normalize(),out=new T.Vector3(1,0,0).cross(slope).negate().normalize();if(out.y<0)out.negate();
+      mesh.position.copy(a).add(b).multiplyScalar(.5).addScaledVector(out,.004);
+      // Its top points back to the windscreen, seen the right way round from in front.
+      const up=slope.z>0?slope:slope.negate(),side=up.clone().cross(out).normalize();mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(side,up,out));root.add(mesh);
+    }
+  }
   // Seen from the driver's seat, these make way for the detailed cabin.
   const hideInside:T.Object3D[]=[];root.traverse(o=>{if(o instanceof T.Mesh&&/^(interior|leather|tex_cabin|glass)$/.test((o.material as T.Material).name))hideInside.push(o)});
   if(filler)hideInside.push(filler.mesh);

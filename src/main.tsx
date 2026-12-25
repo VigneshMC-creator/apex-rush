@@ -12,7 +12,7 @@ class GameBoundary extends Component<{children: ReactNode}> {
       <strong>APEX <em>RUSH</em></strong>
       <span>Could not start the 3D scene. Check your connection and WebGL.</span>
       <button onClick={()=>location.reload()}>Retry</button>
-      <button onClick={()=>location.replace("?light")}>Try the lighter BMW</button>
+      <button onClick={()=>{try{localStorage.setItem("apex.graphics.quality","low");sessionStorage.removeItem("apex.settings.v12")}catch{/* Private browsing */}location.reload()}}>Start with low graphics</button>
     </div>;
   }
 }

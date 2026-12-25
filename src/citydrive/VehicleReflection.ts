@@ -1,6 +1,7 @@
 import * as T from "three";
 import type { Controls } from "./DriveScene";
 import {shadersWarming,startShaders} from "./ShaderWarmup";
+import {badGlsl} from "./SafeShading";
 
 /** The live picture of the surroundings that lacquer and glass mirror. Two are kept
  * so one can fade into the next, and each remembers where it was taken. */
@@ -17,25 +18,27 @@ export function mirrorCoat(material:T.MeshStandardMaterial){
     compile.call(material,s,gl);Object.assign(s.uniforms,mirror);
     s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>
       uniform samplerCube mirrorA,mirrorB;uniform float mirrorMix,mirrorOn;uniform vec3 mirrorFromA,mirrorFromB;
+      ${badGlsl}
       vec3 mirrored(samplerCube map,vec3 r,vec3 from){
         // Trees and barriers stand near the car, the sky does not.
         float near_=mix(11.,160.,smoothstep(.10,.55,abs(r.y)));vec3 d=r*near_+from;
         vec3 c=textureCube(map,normalize(d)).rgb;
         // One bad pixel in the scene must never blacken the paint.
-        return c.x>=0.&&c.y>=0.&&c.z>=0.?min(c,vec3(24.)):vec3(.2);
+        return bad_(c)?vec3(.2):clamp(c,vec3(0.),vec3(24.));
       }
       vec3 sharp(vec3 r){
         if(mirrorMix<.004)return mirrored(mirrorA,r,mirrorFromA);if(mirrorMix>.996)return mirrored(mirrorB,r,mirrorFromB);
         return mix(mirrored(mirrorA,r,mirrorFromA),mirrored(mirrorB,r,mirrorFromB),mirrorMix);
       }
-      vec3 soft(vec3 r,float level){vec3 c=mirrorMix>.5?textureLod(mirrorB,r,level).rgb:textureLod(mirrorA,r,level).rgb;return c.x>=0.&&c.y>=0.&&c.z>=0.?min(c,vec3(8.)):vec3(.2);}`).replace("#include <lights_fragment_maps>",`
+      vec3 soft(vec3 r,float level){vec3 c=mirrorMix>.5?textureLod(mirrorB,r,level).rgb:textureLod(mirrorA,r,level).rgb;return bad_(c)?vec3(.2):clamp(c,vec3(0.),vec3(8.));}`).replace("#include <lights_fragment_maps>",`
       #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
       if(mirrorOn>.5){
         // Everything the car reflects comes straight from the live picture: one read
         // for the light around, one for the base and one for the lacquer. The usual
         // way reads and blends a dozen texels for each and costs far more.
         vec3 out_=inverseTransformDirection(geometryNormal,viewMatrix);
-        iblIrradiance+=PI*soft(out_,6.6)*envMapIntensity;
+        // Lacquer mirrors more of the sky, but the colour below is not lit by more of it: that washes it out.
+        iblIrradiance+=PI*soft(out_,6.6)*min(envMapIntensity,1.08);
         float rough_=clamp(material.roughness,.02,1.);
         vec3 lobe_=inverseTransformDirection(normalize(mix(reflect(-geometryViewDir,geometryNormal),geometryNormal,rough_*rough_)),viewMatrix);
         #ifdef USE_CLEARCOAT
@@ -75,7 +78,12 @@ export function createVehicleReflection() {
   const taken = [new T.Vector3(), new T.Vector3()];
   let warm: ReturnType<typeof startShaders> | null = null;
   return {
-    dispose: () => { mirror.mirrorOn.value = 0; mirror.mirrorA.value = mirror.mirrorB.value = null; targets.forEach(target => target.dispose()); },
+    dispose: () => {
+      // When the car is changed, the old one is taken apart after the new one has begun.
+      // It may only take away its own pictures, or the new car mirrors nothing and turns black.
+      if (mirror.mirrorA.value === targets[0].texture) { mirror.mirrorOn.value = 0; mirror.mirrorA.value = mirror.mirrorB.value = null; }
+      targets.forEach(target => target.dispose());
+    },
     update(
       gl: T.WebGLRenderer,
       scene: T.Scene,
@@ -87,6 +95,7 @@ export function createVehicleReflection() {
       height: number,
     ) {
       if (!body.parent || !materials.length) return;
+      if (configured && mirror.mirrorA.value !== targets[0].texture) { mirror.mirrorA.value = targets[0].texture; mirror.mirrorB.value = targets[1].texture; mirror.mirrorOn.value = 0; sceneKey = ""; }
       body.parent.getWorldPosition(position);
       // Ease towards the newest picture, and tell both how far the car has moved on.
       const age = T.MathUtils.clamp((now - fadeFrom) / .32, 0, 1), newest = 1 - buffer;
@@ -110,7 +119,7 @@ export function createVehicleReflection() {
       }
       // The lightest setting keeps to the plain sky.
       if (controls.quality === "low") return;
-      const desiredResolution = controls.quality === "high" ? 320 : 256;
+      const desiredResolution = controls.quality === "high" ? 384 : 256;
       if (!configured || resolution !== desiredResolution) {
         const type = gl.extensions.has("EXT_color_buffer_float") ? T.HalfFloatType : T.UnsignedByteType;
         targets.forEach(target => target.dispose());

@@ -223,3 +223,16 @@ test("the manual box obeys the driver, protects the engine and pulls less in a t
   const fast = run(4, 9); assert.ok(fast.speed > 100); fast.shiftGear(-1); fast.shiftGear(-1); fast.shiftGear(-1); assert.ok(fast.gear > 1, "no shift that would over-rev");
   const auto = new Drive("country"); auto.closedCourse = true; for (let i = 0; i < 720; i++) auto.step({ gas: 1, turn: 0, boost: false, drift: false }, "bmw-m2", 1 / 120); assert.ok(auto.gear > 2);
 });
+
+import { defaultSensitivity, steadyTurn, wheelRanges } from "../src/citydrive/PhoneWheel.ts";
+test("the phone steers fully after a modest turn, and every step of the slider is quicker", () => {
+  const lock = (range) => { let d = 1; while (wheelTurn((d * Math.PI) / 180, range) < 1) d++; return d; };
+  assert.ok(lock(wheelRanges[defaultSensitivity - 1]) <= 61, "sixty degrees is enough by default");
+  for (let i = 1; i < wheelRanges.length; i++) assert.ok(lock(wheelRanges[i]) < lock(wheelRanges[i - 1]));
+  assert.ok(wheelTurn((10 * Math.PI) / 180, wheelRanges[defaultSensitivity - 1]) > 0.13, "ten degrees already steers");
+  assert.ok(lock(20) <= 11 && lock(10) <= 6, "the finest steps need only ten and five degrees");
+  // At the finest step a trembling hand stays calm and a real turn is still quick.
+  let shaky = 0, most = 0, quick = 0; for (let i = 0; i < 240; i++) { shaky = steadyTurn(shaky, 0.05 * Math.sin(i * 1.9), 10, 1 / 60); most = Math.max(most, Math.abs(shaky)); }
+  for (let i = 0; i < 9; i++) quick = steadyTurn(quick, 1, 10, 1 / 60);
+  assert.ok(most < 0.02, `it shakes by ${most.toFixed(3)}`); assert.ok(quick > 0.9, `it reaches ${quick.toFixed(2)} in 150 ms`);
+});

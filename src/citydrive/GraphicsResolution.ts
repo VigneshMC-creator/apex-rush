@@ -10,6 +10,9 @@ export function renderDpr(quality:GraphicsQuality,width:number,height:number,nat
   if(twoK&&!rain4k)return Math.max(.35,Math.min(Math.sqrt(twoKPixels/pixels),maxBuffer/Math.max(1,width),maxBuffer/Math.max(1,height)));
   return Math.max(.35,Math.min(cap,Math.sqrt(budget/pixels),maxBuffer/Math.max(1,width),maxBuffer/Math.max(1,height)));
 }
+/** The sharpness in use. The page reads it whenever it redraws, so the picture is
+ * never resized back and forth between the first value and the current one. */
+export const screenDpr={value:0};
 export const twoKPixels=2560*1440;
 /** How large the world is drawn compared with the screen, lowest and highest. */
 export const scaleRange=(quality:GraphicsQuality):[number,number]=>quality==="high"?[.46,1]:quality==="medium"?[.44,.90]:[.38,.80];

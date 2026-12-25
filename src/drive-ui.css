@@ -135,3 +135,15 @@
 .game aside .region-cards.places button{display:grid;justify-content:start;align-content:center;gap:2px;min-height:58px;padding:9px 14px;text-align:left}
 .region-cards.places small{color:var(--soft);font-size:13px;font-weight:400}
 .phone-wheel .row{flex-wrap:wrap}
+
+.phone-wheel .sense{display:grid;gap:4px;min-width:210px;font-weight:650}
+.phone-wheel .sense input{width:100%;height:34px;accent-color:#ff2f63}
+.phone-wheel .sense small{font-weight:400;opacity:.72}
+
+.credits{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:18px 28px}
+.credits li{display:grid;gap:4px;align-content:start}
+.credits strong{font-size:15px;font-weight:650;overflow-wrap:anywhere}
+.credits p{margin:0;font-size:13.5px;line-height:1.5;color:#b9c4c9}
+.credit-links{display:flex;flex-wrap:wrap;gap:4px 14px}
+.credits a,.menu-foot .link{color:#8fd0ff;text-decoration:underline;text-underline-offset:3px}
+.menu-foot .link{background:none;border:0;padding:8px 0;font:inherit;cursor:pointer}

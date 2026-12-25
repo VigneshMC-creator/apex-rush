@@ -27,6 +27,7 @@ export const menuTabs=[
   ["controls","Controls","M12 3a9 9 0 100 18 9 9 0 000-18zM12 10a2 2 0 100 4 2 2 0 000-4zM3.5 10l6.6 1.5M20.500 10l-6.600 1.500M12 14v7"],
   ["sound","Sound","M4 9v6h4l5 5V4L8 9zM16.500 8.500a5 5 0 010 7M19.500 5.500a9 9 0 010 13"],
   ["cabin","Cabin","M7 3h6l1 9h4v4h-9zM9 16v5M17 16v5"],
+  ["credits","Credits","M12 3l2.600 5.600 6.100.700-4.500 4.200 1.200 6L12 16.500 6.600 19.500l1.200-6L3.300 9.300l6.100-.700z"],
 ] as const;
 export type MenuTab=(typeof menuTabs)[number][0];
 export const paints=[

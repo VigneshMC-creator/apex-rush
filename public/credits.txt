@@ -135,3 +135,7 @@ https://sketchfab.com/3d-models/bmw-m4-modified-widebody-knitro-builds-6e325ec23
 2016 Lamborghini Huracan, by RBLXSupercars, CC BY 4.0
 https://sketchfab.com/3d-models/2016-lamborghini-huracan-32f8ddbfb9ef45b085b0fa614f43af0f
 https://creativecommons.org/licenses/by/4.0/
+
+Cockpits of cars whose files have none
+The BMW M2 uses the cockpit of the BMW M4 by knitro_builds. The Huracan Black-Panther and the Audi R8 use the one of the 2016 Lamborghini Huracan by RBLXSupercars. The Land Rover Defender uses the one of the BMW X5 M by David_Holiday. All CC BY 4.0, moved and recoloured to fit.
+https://creativecommons.org/licenses/by/4.0/

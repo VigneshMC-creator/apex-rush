@@ -24,7 +24,7 @@ export function atmosphere(map:RoadMap,time:Settings["time"],weather:Settings["w
     sun:night?"#b7d3ee":evening?"#ffb475":"#fff0d8",
     sky:evening?"#c7d6ff":day&&clear?"#cfdff2":"#e6f2ff",
     ground:evening?"#886177":day&&clear?"#74705a":"#898278",
-    sunLevel:night?(open?.95:.16):!clear?.72:evening?(open?3.25:1.85):4.7,
-    ambient:night?(open?.85:.32):evening?(open?1.5:.88):clear?1.2:1.1,
+    sunLevel:night?(open?.95:.16):!clear?.72:evening?(open?3.45:1.85):5.25,
+    ambient:night?(open?.85:.32):evening?(open?1.28:.88):clear?1.0:1.05,
   };
 }

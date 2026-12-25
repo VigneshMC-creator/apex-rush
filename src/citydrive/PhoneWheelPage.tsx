@@ -2,17 +2,17 @@ import {useEffect,useRef,useState} from "react";
 import type {DataConnection} from "peerjs";
 import type Peer from "peerjs";
 import {Relay} from "./Relay";
-import {WheelAngle,cleanWheelCode,iceServers,wheelCodePattern,wheelRanges,wheelTurn} from "./PhoneWheel";
+import {WheelAngle,cleanWheelCode,iceServers,defaultSensitivity,steadyTurn,wheelCodePattern,wheelRanges,wheelTurn} from "./PhoneWheel";
 
 type Stage="ready"|"connecting"|"driving"|"lost";
-const stored=()=>{try{const v=Number(localStorage.getItem("apex.wheel.range"));if((wheelRanges as readonly number[]).includes(v))return v}catch{}return 270};
+const stored=()=>{try{const v=Number(localStorage.getItem("apex.wheel.sensitivity"));if(v>=1&&v<=wheelRanges.length)return v}catch{/* Use the default. */}return defaultSensitivity};
 /** What the phone shows while it is fixed to the steering wheel. */
 export function PhoneWheelPage(){
-  const [stage,setStage]=useState<Stage>("ready"),[note,setNote]=useState(""),[range,setRange]=useState(stored),[flip,setFlip]=useState(false);
+  const [stage,setStage]=useState<Stage>("ready"),[note,setNote]=useState(""),[level,setLevel]=useState(stored),range=wheelRanges[level-1],[flip,setFlip]=useState(false);
   const [code,setCode]=useState(()=>cleanWheelCode(location.hash.replace(/^#wheel=/,"")));
-  const dial=useRef<SVGGElement>(null),read=useRef<HTMLOutputElement>(null),live=useRef({range,flip}),relay=useRef<Relay|undefined>(undefined),relayed=useRef(false),told=useRef(""),held=useRef({gas:0,brake:0,drift:false,boost:false}),wheel=useRef(new WheelAngle()),peer=useRef<Peer|undefined>(undefined),link=useRef<DataConnection|undefined>(undefined),lock=useRef<{release():Promise<void>}|undefined>(undefined),seen=useRef(0);
+  const dial=useRef<SVGGElement>(null),read=useRef<HTMLOutputElement>(null),live=useRef({range,flip}),relay=useRef<Relay|undefined>(undefined),relayed=useRef(false),told=useRef(""),eased=useRef(0),held=useRef({gas:0,brake:0,drift:false,boost:false}),wheel=useRef(new WheelAngle()),peer=useRef<Peer|undefined>(undefined),link=useRef<DataConnection|undefined>(undefined),lock=useRef<{release():Promise<void>}|undefined>(undefined),seen=useRef(0);
   live.current={range,flip};
-  useEffect(()=>{try{localStorage.setItem("apex.wheel.range",String(range))}catch{}},[range]);
+  useEffect(()=>{try{localStorage.setItem("apex.wheel.sensitivity",String(level))}catch{/* Session only */}},[level]);
   useEffect(()=>{
     let last=0;
     const turn=(e:DeviceOrientationEvent)=>{
@@ -21,9 +21,9 @@ export function PhoneWheelPage(){
       wheel.current.update(e.alpha,e.beta,e.gamma,dt);
     };
     window.addEventListener("deviceorientation",turn);
-    let frame=0,sent=0;const draw=(now:number)=>{
+    let frame=0,sent=0,drawn=performance.now();const draw=(now:number)=>{
       frame=requestAnimationFrame(draw);
-      const {range,flip}=live.current,angle=wheel.current.angle*(flip?-1:1),t=wheelTurn(angle,range),h=held.current;
+      const {range,flip}=live.current,angle=wheel.current.angle*(flip?-1:1),t=eased.current=steadyTurn(eased.current,wheelTurn(angle,range),range,(now-drawn)/1000),h=held.current;drawn=now;
       dial.current?.setAttribute("transform",`rotate(${(-angle*180/Math.PI).toFixed(1)} 100 100)`);
       if(read.current)read.current.textContent=Math.abs(Math.round(angle*180/Math.PI))+"°";
       const direct=link.current?.open;
@@ -84,10 +84,11 @@ export function PhoneWheelPage(){
         <h1>Phone steering wheel</h1>
         <label>Code from the computer<input value={code} onChange={e=>setCode(cleanWheelCode(e.target.value))} inputMode="text" autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={6}/></label>
         <button className="go" disabled={stage==="connecting"} onClick={()=>void start()}>{stage==="connecting"?"Connecting…":stage==="lost"?"Connect again":"Connect"}</button>
+        <label className="sense">Sensitivity {level}<input type="range" min={1} max={wheelRanges.length} step={1} value={level} onChange={e=>setLevel(e.currentTarget.valueAsNumber)}/><small>Full steering at {range/2}° each way</small></label>
         <p>Fix the phone flat to the wheel with its screen facing you. Any way up works. Keep the wheel straight when you connect.</p>
       </>:<div className="row">
         <button onClick={()=>wheel.current.centre()}>Set centre</button>
-        <label>Turns<select value={range} onChange={e=>setRange(Number(e.target.value))}>{wheelRanges.map(r=><option key={r} value={r}>{r}°</option>)}</select></label>
+        <label className="sense">Sensitivity {level}<input type="range" min={1} max={wheelRanges.length} step={1} value={level} onChange={e=>setLevel(e.currentTarget.valueAsNumber)}/><small>Full steering at {range/2}° each way</small></label>
         <button aria-pressed={flip} onClick={()=>setFlip(v=>!v)}>Reverse</button>
         <button {...hold(()=>{h.drift=true},()=>{h.drift=false})}>Handbrake</button><button {...hold(()=>{h.boost=true},()=>{h.boost=false})}>Nitro</button>
         <button onPointerDown={()=>shift(-1)} aria-label="Gear down">Gear −</button><button onPointerDown={()=>shift(1)} aria-label="Gear up">Gear +</button>

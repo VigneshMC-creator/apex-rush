@@ -1,12 +1,12 @@
 # APEX RUSH — Fractured Roads
 
-V12 has fifteen cars: Porsche 911, Lamborghini Huracán and Huracán LP 610-4, Audi R8, BMW M2, M4 Widebody, X5 M and E30, Mercedes-AMG C 63, Mercedes E-Class, Land Rover Defender, Mitsubishi Lancer Evo IX, Ford F-150 Raptor, Dodge Challenger Hellcat and a 1970 Ford Mustang Boss 302 racer. The Huracán LP 610-4, M4, Evo, Raptor, Challenger and Mustang have cockpits of their own, loaded only for the driver's view.
+V12 has fifteen cars: Porsche 911, Lamborghini Huracán and Huracán LP 610-4, Audi R8, BMW M2, M4 Widebody, X5 M and E30, Mercedes-AMG C 63, Mercedes E-Class, Land Rover Defender, Mitsubishi Lancer Evo IX, Ford F-150 Raptor, Dodge Challenger Hellcat and a 1970 Ford Mustang Boss 302 racer. The Huracán LP 610-4, M4, X5 M, E-Class, Evo, Raptor, Challenger and Mustang have cockpits of their own; the M2, R8, Defender and first Huracán borrow the one of their closest relative. All are loaded only for the driver's view.
 
 Settings → Car also fits alloy wheels (seven designs, nine colours, three sizes), brake caliper colours and four kinds of tyre. The tyres change the grip on tarmac, loose ground and in the wet. Choices are saved on the device.
 
 ## Phone as a steering wheel
 
-Open Settings → Controls → Connect a phone, scan the code with the phone and tap Connect. Fix the phone flat to any steering wheel with its screen facing you, hold the wheel straight and tap Set centre. Turns sets how far the wheel goes from lock to lock. The phone page needs HTTPS for its motion sensor, so it opens the published game even when the computer runs a local copy. Both devices need internet to pair. The phone connects straight to the computer where the network allows it. Where it does not, as on many office and mobile networks, the steering passes through a public message service (EMQX or HiveMQ) instead. Only the wheel angle, pedals and gear buttons are sent, sealed with the pairing code, and the code itself is never sent.
+Open Settings → Controls → Connect a phone, scan the code with the phone and tap Connect. Fix the phone flat to any steering wheel with its screen facing you, hold the wheel straight and tap Set centre. Sensitivity, on the phone and in the game's settings, sets how far the phone has to turn for full steering: from a whole turn down to 5 degrees each way. The phone page needs HTTPS for its motion sensor, so it opens the published game even when the computer runs a local copy. Both devices need internet to pair. The phone connects straight to the computer where the network allows it. Where it does not, as on many office and mobile networks, the steering passes through a public message service (EMQX or HiveMQ) instead. Only the wheel angle, pedals and gear buttons are sent, sealed with the pairing code, and the code itself is never sent.
 
 ## Gearbox, weather and off-road
 
@@ -16,7 +16,7 @@ There is one world of 8 × 8 km with 50 km of road: the city, Kaido Expressway, 
 
 ## Run and check
 
-Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Start `npm run preview`. Run `node tests/browser.mjs` from a second terminal with Chrome installed. The test uses port 4173 by default. Name one or more parts to run only those: drive, menu, regions, mobile. Run drive on its own, because it times the game. Set GAME_URL for another build or QA_DIR for a different screenshot folder.
+Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Start `npm run preview`. Run `node tests/browser.mjs` from a second terminal with Chrome installed. The test uses port 4173 by default. Name one or more parts to run only those: drive, menu, regions, paint, mobile. Run drive on its own, because it times the game. Set GAME_URL for another build or QA_DIR for a different screenshot folder.
 
 ## Drive
 
@@ -36,4 +36,4 @@ See [model attribution](public/credits.txt). The cockpit derivative strips unuse
 
 The exterior uses a separate model and traffic uses two simplified versions of the same body. Body paint can be changed in Settings. Run `node tests/flash.mjs` after building to test resolution changes in Chrome.
 
-Graphics adapts resolution and mirror cadence. Inspect window.stats for the latest two-second frame sample, CPU submission time, GPU timer query when available and renderer counts. Session storage only contains validated per-tab preferences. No audio, geometry or authentication data is saved by the game there.
+Each frame looks at slightly different points of the world and the picture is gathered over several frames, so the scenery stays sharp however small it is drawn. Rays followed through the depth of the picture add soft shade in corners and contact shadows. Settings → Graphics sets the motion blur. Graphics adapts resolution and mirror cadence. Inspect window.stats for the latest two-second frame sample, CPU submission time, GPU timer query when available and renderer counts. Session storage only contains validated per-tab preferences. No audio, geometry or authentication data is saved by the game there.

@@ -4,7 +4,8 @@ import {partReady,preparedMap,shadersWarming,viewPrepared} from "./ShaderWarmup"
 import {prepareStartupAssets,startupSnapshot,markSceneReady} from "./AssetProgress";
 import {FullscreenButton} from "./FullscreenButton";
 import {touchControls,DrivingIcon} from "./DrivingIcons";
-import {renderDpr} from "./GraphicsResolution";
+import {renderDpr,screenDpr} from "./GraphicsResolution";
+import {Credits} from "./Credits";
 import {openPlaces} from "./OpenWorldMap";
 import {fastTravel} from "./Navigation";
 import { Friends } from "./Friends";
@@ -52,7 +53,7 @@ import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import {PhoneWheel} from "./PhoneWheel";
 import {PhoneWheelPanel} from "./PhoneWheelPanel";
-import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings ,storedGearbox,storeGearbox} from "./settings";
+import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings ,storedGearbox,storeGearbox,storedBlur,storeBlur} from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 function ResolutionStatus({controls}:{controls:{current:Controls}}){
   const [resolution,setResolution]=useState(controls.current.renderResolution);
@@ -63,6 +64,12 @@ function ResolutionStatus({controls}:{controls:{current:Controls}}){
   return <output className="graphics-resolution" aria-label="Render resolution">
     {resolution?"World drawn at "+resolution.width+" × "+resolution.height+", sharpened to "+Math.round(innerWidth*devicePixelRatio)+" × "+Math.round(innerHeight*devicePixelRatio):"Measuring screen resolution…"}
   </output>;
+}
+/** Its own component, so that new scenery on the way does not redraw the whole page. */
+function Preparing({controls}:{controls:{current:Controls}}){
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>{const timer=setInterval(()=>setBusy(shadersWarming()||preparedMap()!==controls.current.map),150);return ()=>clearInterval(timer)},[controls]);
+  return busy?<div className="camera-status" role="status">Preparing scenery…</div>:null;
 }
 export function App() {
   const [sound,setSound]=useState(restoreSound);
@@ -94,14 +101,13 @@ export function App() {
   const [initial] = useState(() =>{
     const settings={
       ...restore(matchMedia("(pointer:coarse)").matches),
-      ...(location.search === "?light" ? {car:"bmw-e30" as const,quality:"low" as const}:{}),
     };
     prepareStartupAssets(settings.car,settings.map);
     return settings;
   });
   const [progress,setProgress]=useState(startupSnapshot);
   const [initialDpr]=useState(()=>renderDpr(initial.quality,innerWidth,innerHeight,devicePixelRatio,8192,initial.weather==="rain-4k",storedTwoK()));
-  const [twoK,setTwoK]=useState(storedTwoK),[chaseSize,setChaseSize]=useState(storedChaseSize);
+  const [twoK,setTwoK]=useState(storedTwoK),[chaseSize,setChaseSize]=useState(storedChaseSize),[blur,setBlur]=useState(storedBlur);
   const [seat, setSeat] = useState(() => {
     try {
       const cm = Number(localStorage.getItem("apex.seat.cm"));
@@ -132,6 +138,7 @@ export function App() {
       seat,
       twoK,
       chaseSize:chaseSize/100,
+      motionBlur:blur,
       apple,
       music: false,
       mode: initial.car === "porsche" && !openAir(initial.map) ? "cockpit" : "chase",
@@ -199,7 +206,6 @@ export function App() {
     [time, setTime] = useState<Controls["time"]>(initial.time),
     [running, setRunning] = useState(false),
     [ready, setReady] = useState(false),
-    [preparing, setPreparing] = useState(false),
     [arrived, setArrived] = useState(map),
     [menu, setMenu] = useState(false),
     [tab, setTab] = useState<MenuTab>("map"),
@@ -227,7 +233,7 @@ export function App() {
     if(!ready)return;
     let quiet=0;
     const timer=setInterval(()=>{
-      const busy=shadersWarming()||preparedMap()!==controls.current.map;setPreparing(busy);quiet=busy?0:quiet+1;
+      const busy=shadersWarming()||preparedMap()!==controls.current.map;quiet=busy?0:quiet+1;
       if(quiet>=4)setArrived(controls.current.map);
     },120);
     return ()=>clearInterval(timer);
@@ -563,7 +569,7 @@ export function App() {
       </button>}
       <Canvas
         shadows={{type:T.PCFShadowMap}}
-        dpr={initialDpr}
+        dpr={screenDpr.value||initialDpr}
         camera={{ near: 0.035, far: 900, fov: 52 }}
         gl={{
           // Edges are smoothed in the off-screen image, so the canvas needs none.
@@ -707,6 +713,10 @@ export function App() {
               <p className="menu-hint">{twoK?"The picture and your car are drawn at 2K. The scenery adjusts its detail to keep the drive smooth.":"Draws as many pixels as your screen has."}</p>
             </Group>
             <Group title="Camera" wide><Slider label="Car size in chase view" value={chaseSize} min={80} max={140} step={5} onChange={v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)}}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,{cockpit:"Cockpit",chase:"Chase",front:"Front",side:"Side",orbit:"Orbit",fpv:"Road",wide:"Dash",drone:"Drone"}[v]] as const)} onChange={cameraView}/></Group>
+            <Group title="Motion blur" wide>
+              <Segment label="Motion blur" value={blur} options={[["off","Off"],["edges","Edges only"],["film","Film"]]} onChange={v=>{controls.current.motionBlur=v;setBlur(v);storeBlur(v)}}/>
+              <p className="menu-hint">{{off:"Everything stays sharp at any speed.",edges:"The road ahead stays sharp. Only what rushes past at the edges streaks.",film:"The whole picture streaks at speed, like a film camera."}[blur]}</p>
+            </Group>
             <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Resolution adapts to keep driving smooth.</p></Group>
           </>}
           {tab==="controls"&&<>
@@ -737,6 +747,7 @@ export function App() {
             </Group>
             <Group title="Neon colour" wide><Segment label="Neon color" value={neonColor} options={Object.entries(neonColors) as [Settings["neonColor"],string][]} onChange={v=>{controls.current.neonColor=v;setNeonColor(v)}}/></Group>
           </>}
+          {menu&&tab==="credits"&&<Credits/>}
           {/* The player stays mounted so music continues on every page. */}
           <div className="menu-sound" hidden={tab!=="sound"}>
             <Group title="Volume">
@@ -824,7 +835,7 @@ export function App() {
               <a href={import.meta.env.BASE_URL + "apple-music-companion.zip"} download>Download Apple Music companion</a>
             </div></Group>
           </div>
-          <footer className="menu-foot"><a href="./credits.txt" target="_blank">Model credits</a></footer>
+          <footer className="menu-foot"><button type="button" className="link" onClick={()=>setTab("credits")}>Credits</button></footer>
         </div>
       </aside>
       {!ready && (
@@ -846,7 +857,6 @@ export function App() {
             {progress.waiting?"Starting assets…":progress.percent+"% · "+progress.label}
           </span>
           <small>{progress.completed}/{progress.totalItems} assets ready{progress.skipped>0?" · "+progress.skipped+" unavailable":""}{progress.total>0?" · "+(progress.loaded/1e6).toFixed(1)+"/"+(progress.total/1e6).toFixed(1)+" MB":""}</small>
-          {car === "porsche" && <a href="?light" style={{color:"#aacbe4"}}>Use lighter BMW</a>}
         </div>
       )}
       {ready && arrived!==map && (
@@ -855,7 +865,8 @@ export function App() {
           <span>Travelling to {mapTitle[map]}…</span>
         </div>
       )}
-      {(cameraStatus || (preparing && ready && arrived===map)) && <div className="camera-status" role="status">{cameraStatus || "Preparing scenery…"}</div>}
+      {ready && arrived===map && !cameraStatus && <Preparing controls={controls}/>}
+      {cameraStatus && <div className="camera-status" role="status">{cameraStatus}</div>}
       <div className="help" data-gone={running||menu||undefined}>
         Press <b>B</b> to start the engine, then <b>W</b> to drive. <b>Esc</b> opens the map and settings.
       </div>

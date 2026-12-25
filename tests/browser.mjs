@@ -1,4 +1,4 @@
-// node tests/browser.mjs [drive] [menu] [regions] [mobile]   No names runs every part.
+// node tests/browser.mjs [drive] [menu] [regions] [paint] [mobile]   No names runs every part.
 // Run "drive" on its own: it times the game, and a second copy would slow it down.
 // GAME_URL picks the server, QA_DIR the folder for screenshots.
 import { chromium } from "playwright-core";
@@ -94,7 +94,7 @@ const parts = {
   },
   async menu() {
     const page = await open({ viewport: { width: 1280, height: 720 } });
-    for (const name of ["map", "car", "world", "graphics", "controls", "sound", "cabin"]) {
+    for (const name of ["map", "car", "world", "graphics", "controls", "sound", "cabin", "credits"]) {
       await tab(page, name);
       await page.waitForTimeout(250);
       assert.equal(await page.locator("#tab-" + name).getAttribute("aria-selected"), "true");
@@ -142,6 +142,32 @@ const parts = {
       assert.equal(await menuOpen(page), false);
       await shot(page, "region-" + name.toLowerCase().replace(/\W+/g, "-"));
     }
+    await page.close();
+  },
+  /** A car once turned black after changing car or map, because the car before it took the reflections along. */
+  async paint() {
+    const page = await open({ viewport: { width: 1280, height: 720 } });
+    const body = async (name) => {
+      const picture = (await page.screenshot({ type: "jpeg", quality: 90, path: `${dir}/paint-${name}.jpg` })).toString("base64");
+      return page.evaluate(async (data) => {
+        const image = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + data)).blob()), c = new OffscreenCanvas(120, 60), x = c.getContext("2d");
+        // The bodywork between the tail lamps, in the middle of the chase view.
+        x.drawImage(image, image.width * 0.44, image.height * 0.60, image.width * 0.12, image.height * 0.14, 0, 0, 120, 60);
+        const p = x.getImageData(0, 0, 120, 60).data; let most = 0; const all = [];
+        for (let i = 0; i < p.length; i += 4) all.push(Math.max(p[i], p[i + 1], p[i + 2]));
+        all.sort((a, b) => a - b); most = all[Math.floor(all.length * 0.8)]; return most;
+      }, picture);
+    };
+    const lit = async (name) => { let v = 0; for (let i = 0; i < 12 && v < 70; i++) { await page.waitForTimeout(900); v = await body(name); } assert.ok(v >= 70, `${name} is black: ${v}`); };
+    for (const [name, car] of [["huracan", /Huracán LP/], ["r8", /Audi R8/], ["raptor", /Raptor/], ["huracan-again", /Huracán LP/]]) {
+      await tab(page, "car"); await pick(page, "Vehicle", car); await closeMenu(page);
+      await page.waitForTimeout(1500); await page.locator(".camera-status").waitFor({ state: "hidden" });
+      for (let i = 0; i < 9 && (await camera(page)).toLowerCase() !== "chase"; i++) { await page.keyboard.press("c"); await page.waitForTimeout(400); }
+      // Long enough for the live reflections to take over from the plain sky.
+      await page.waitForTimeout(3500); await lit(name);
+    }
+    await page.getByRole("button", { name: "Race", exact: true }).click();
+    await page.waitForTimeout(9000); await lit("desert-race");
     await page.close();
   },
   async mobile() {

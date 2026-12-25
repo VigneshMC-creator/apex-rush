@@ -1,3 +1,5 @@
+import {badGlsl} from "./SafeShading";
+import {skyDirection} from "./SkyDirection";
 import * as T from "three";
 import {FullScreenQuad} from "three/examples/jsm/postprocessing/Pass.js";
 import type {Controls} from "./DriveScene";
@@ -44,7 +46,11 @@ export function createDisplay(){
     heroAt:{value:new T.Vector4()},heroUse:{value:new T.Vector2(1,1)},range:{value:new T.Vector2(.1,100)},
     // Nothing comes between the driver and the cabin; a cabin drawn small is sharpened.
     within:{value:0},crisp:{value:0},lean:{value:0},heroTexel:{value:new T.Vector2()},
+    // The sharp picture gathered over several frames, when there is one.
+    steady:{value:null as T.Texture|null},gathered:{value:0},outTexel:{value:new T.Vector2()},film:{value:0},
   };
+  /** The car, remembered: looking through a thousand names for it every frame takes time. */
+  let rigAt:T.Object3D|null=null;
   let target:T.WebGLRenderTarget|undefined,hero:T.WebGLRenderTarget|undefined,beat=0;
   const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0;const inverse1=new T.Matrix4();
   const probe=new T.Vector3(),corner=new T.Vector3(),clear=new T.Color(),box=new T.Vector4(),lens0=new T.Matrix4(),inverse0=new T.Matrix4(),cut=new T.Matrix4();
@@ -61,7 +67,8 @@ export function createDisplay(){
       // Reading a fixed level lets the graphics chip truly skip the branches below.
       #define look(s,p) textureLod(s,p,0.)
       uniform sampler2D source;uniform vec2 texels;uniform float sharp,strength,rush,glow,shade;uniform mat4 travel;uniform sampler2D near,wide;
-      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean;
+      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;
+      ${badGlsl}
       float metres(float d){return range.x*range.y/(range.y-d*(range.y-range.x));}
       // Bright lamps are held back while filtering, so they never ring.
       vec3 tap(vec2 p){vec3 c=look(source,p).rgb;return c/(1.+.5*max(c.r,max(c.g,c.b)));}
@@ -95,6 +102,15 @@ export function createDisplay(){
         }
         return open_(col);
       }
+      /** The gathered picture, with the last touch of crispness. */
+      vec3 finish(vec2 uv){
+        #define mild(q) texelFetch(steady,clamp(at_+q,ivec2(0),textureSize(steady,0)-1),0).rgb
+        #define full(c) (c*c*2.)
+        ivec2 at_=ivec2(gl_FragCoord.xy);vec3 c=mild(ivec2(0)),a=mild(ivec2(1,0)),b=mild(ivec2(-1,0)),d=mild(ivec2(0,1)),e=mild(ivec2(0,-1));c=full(c);a=full(a);b=full(b);d=full(d);e=full(e);
+        vec3 low=min(c,min(min(a,b),min(d,e))),high=max(c,max(max(a,b),max(d,e)));
+        vec3 room=sqrt(clamp(min(low,1.1-high)/max(high,.001),0.,1.));
+        return open_(clamp(c+(c-(a+b+d+e)*.25)*room*(sharp*1.7+.25),low*.86,min(high*1.12,vec3(1.96))));
+      }
       void main(){
         vec2 p=v-vec2(.5,.53),move=vec2(0.);float far=0.;
         if(strength>.001){
@@ -103,10 +119,12 @@ export function createDisplay(){
           vec4 was=travel*vec4(vec3(v,look(depth,v).r)*2.-1.,1.);
           move=was.w>0.?(v-(was.xy/was.w*.5+.5))*strength:vec2(0.);
           move+=p*rush*smoothstep(.12,.6,length(p));
+          // The view ahead stays sharp. Only what rushes past close by, at the rim, streaks.
+          move*=mix(smoothstep(.34,.80,length(p*vec2(1.08,1.)))*(1.-smoothstep(9.,30.,metres(look(depth,v).r))),1.,film);
           far=length(move);move*=min(1.,.085/max(far,1e-5));far*=texels.x;
         }
         // A smeared point needs no careful sharpening, which is most of the work.
-        vec3 col=far>5.?look(source,v).rgb:rebuild(v);
+        vec3 col=far>5.?look(source,v).rgb:gathered>.5?finish(v):rebuild(v);
         {
           if(far>1.2){
             float grain=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5,sum=1.;vec3 blur=col;
@@ -121,7 +139,7 @@ export function createDisplay(){
         if(heroAt.z>0.){
           vec2 h=(v-heroAt.xy)/heroAt.zw;
           if(h.x>0.&&h.y>0.&&h.x<1.&&h.y<1.){
-            vec4 car=look(hero,h*heroUse);
+            vec4 car=look(hero,h*heroUse);if(bad_(car.rgb))car=vec4(.04,.04,.04,1.);
             if(car.a>.002){
               // Anything clearly nearer than the car, like a lamp post, hides it.
               float seen=within>.5?1.:1.-smoothstep(.10,.45,heroFrom-metres(look(depth,v).r));
@@ -133,6 +151,7 @@ export function createDisplay(){
             }
           }
         }
+        if(bad_(col))col=vec3(.05);
         // Light spreads softly around lamps, close in and far out.
         if(glow>.001)col+=(look(near,v).rgb*.55+look(wide,v).rgb*.45)*glow;
         // A lens passes a little less light towards its corners.
@@ -143,6 +162,116 @@ export function createDisplay(){
       }`,
   });
   const quad=new FullScreenQuad(material);
+  // Every frame looks at slightly different points of the world. This pass moves what
+  // earlier frames saw to where it is now and adds the new points, so a small image
+  // slowly fills in to a full-size one with clean edges.
+  const nudge=new T.Vector2(),history:T.WebGLRenderTarget[]=[];let turn=0,step=0,primed=false;
+  const gatherUp=new T.ShaderMaterial({
+    uniforms:{source:u.source,depth:u.depth,hero:u.hero,heroAt:u.heroAt,heroUse:u.heroUse,heroFrom:u.heroFrom,range:u.range,past:{value:null as T.Texture|null},texels:u.texels,outTexel:u.outTexel,nudge:{value:nudge},travel:u.travel,fresh:{value:1},fleeting:{value:0},moment:{value:0},corners:{value:null as T.Texture|null},cornerTexel:{value:new T.Vector2()}},
+    depthWrite:false,depthTest:false,vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
+    fragmentShader:`varying vec2 v;
+      #define look(s,p) textureLod(s,p,0.)
+      uniform sampler2D source,depth,past,hero,corners;uniform vec2 cornerTexel;uniform vec2 texels,outTexel,nudge,heroUse,range;uniform vec4 heroAt;uniform mat4 travel;uniform float fresh,fleeting,heroFrom,moment;
+      // Kept as square roots, which suits the eye, with a grain finer than one step so that slow changes are never lost.
+      vec4 pack_(vec3 c){float n=fract(52.9829189*fract(dot(gl_FragCoord.xy+moment*5.588238,vec2(.06711056,.00583715))));return vec4(sqrt(clamp(c*.5,0.,1.))+(n-.5)/1023.,1.);}
+      float covered(vec2 p){vec2 h=(p-heroAt.xy)/max(heroAt.zw,vec2(1e-4));return heroAt.z<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.?0.:look(hero,h*heroUse).a;}
+      // The car is marked in the depth so that nothing is drawn behind it. That mark is no thing in the world.
+      float reach(vec2 p){float d=look(depth,p).r;return abs(range.x*range.y/(range.y-d*(range.y-range.x))-heroFrom)<.04*heroFrom&&covered(p-nudge)>.5?1.:d;}
+      ${badGlsl}
+      vec3 tap(vec2 p){vec3 c=look(source,p).rgb;return c/(1.+.5*max(c.r,max(c.g,c.b)));}
+      void weights(vec2 uv,vec2 size,out vec2 p0,out vec2 p12,out vec2 p3,out vec2 w0,out vec2 w12,out vec2 w3){
+        vec2 at=uv*size,mid=floor(at-.5)+.5,f=at-mid,s=1./size;
+        w0=f*(-.5+f*(1.-.5*f));vec2 w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f));w3=f*f*(-.5+.5*f);w12=w1+w2;
+        p0=(mid-1.)*s;p3=(mid+2.)*s;p12=(mid+w2/w12)*s;
+      }
+      void main(){
+        // Nobody sees what lies behind the car.
+        if(heroAt.z>0.&&min(covered(v),min(covered(v+outTexel*6.),covered(v-outTexel*6.)))>.998)discard;
+        vec2 uv=v+nudge,p0,p12,p3,w0,w12,w3;weights(uv,texels,p0,p12,p3,w0,w12,w3);
+        vec3 up=tap(vec2(p12.x,p0.y)),left=tap(vec2(p0.x,p12.y)),centre=tap(p12),right=tap(vec2(p3.x,p12.y)),down=tap(vec2(p12.x,p3.y));
+        float a=w12.x*w0.y,b=w0.x*w12.y,c=w12.x*w12.y,d=w3.x*w12.y,e=w12.x*w3.y;
+        vec3 low=min(centre,min(min(up,down),min(left,right))),high=max(centre,max(max(up,down),max(left,right)));
+        vec3 now=clamp((up*a+left*b+centre*c+right*d+down*e)/(a+b+c+d+e),low,high);if(bad_(now))now=vec3(.05);
+        // Four rays' worth of neighbours take the grain out before time does the rest.
+        vec2 half_=cornerTexel;float open_=.25*(look(corners,uv+half_).r+look(corners,uv-half_).r+look(corners,uv+vec2(half_.x,-half_.y)).r+look(corners,uv+vec2(-half_.x,half_.y)).r);now*=open_;low*=open_;high*=open_;
+        // Where this point was. An edge belongs to whatever is nearest, so look around for it.
+        vec2 s=1./texels;vec3 span=high-low;float most=max(span.r,max(span.g,span.b)),lit=max(high.r,max(high.g,high.b));bool flat_=most<.10*(lit+.04);
+        float z=reach(uv);if(!flat_)z=min(z,min(min(reach(uv+s),reach(uv-s)),min(reach(uv+vec2(s.x,-s.y)),reach(uv+vec2(-s.x,s.y)))));
+        vec4 was=travel*vec4(vec3(v,z)*2.-1.,1.);vec2 q=was.xy/was.w*.5+.5;
+        // A pixel close to a point seen just now trusts it more than one in between.
+        vec2 o=fract(uv*texels)-.5;float trust=mix(.035,.13,exp(-5.*dot(o,o)));
+        // Road that comes out from under the car has not been seen before.
+        if(fresh>.5||was.w<=0.||q.x<0.||q.y<0.||q.x>1.||q.y>1.||covered(q)>.02){gl_FragColor=pack_(now);return;}
+        vec3 old;
+        // Sky, fog and smooth walls hold no detail that a careful read would keep.
+        if(flat_)old=look(past,q).rgb;
+        else{
+        vec2 size=1./outTexel;weights(q,size,p0,p12,p3,w0,w12,w3);
+        a=w12.x*w0.y,b=w0.x*w12.y,c=w12.x*w12.y,d=w3.x*w12.y,e=w12.x*w3.y;
+        old=max(vec3(0.),(look(past,vec2(p12.x,p0.y)).rgb*a+look(past,vec2(p0.x,p12.y)).rgb*b+look(past,p12).rgb*c+look(past,vec2(p3.x,p12.y)).rgb*d+look(past,vec2(p12.x,p3.y)).rgb*e)/(a+b+c+d+e));}
+        old*=old*2.;
+        // What cannot be there any more, such as the place a car has just left, is let go.
+        vec3 wide=(high-low)*.30+.006,kept=clamp(old,low-wide,high+wide);
+        float gone=dot(abs(old-kept),vec3(.3,.59,.11))/(dot(high-low,vec3(.3,.59,.11))+.03);
+        gl_FragColor=pack_(mix(kept,now,clamp(trust+gone*.45+fleeting,0.,.9)));
+      }`,
+  }),gatherUpQuad=new FullScreenQuad(gatherUp);
+  // Light that cannot reach a corner. From every point, short rays are followed through
+  // the depth of the picture: some all round, to find how closed in the place is, and one
+  // towards the sun, to find what stands in its way. Each frame looks along other rays and
+  // the gathering above blends them into one soft shade.
+  const shading={depth:u.depth,range:u.range,lens:{value:new T.Vector2(1,1)},texel:{value:new T.Vector2()},moment:{value:0},sunward:{value:new T.Vector3(0,1,0)},sunlit:{value:1},heroFrom:u.heroFrom,heroAt:u.heroAt},
+    shadeTarget=new T.WebGLRenderTarget(8,8,{type:T.UnsignedByteType,format:T.RedFormat,depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+  const occlude=new T.ShaderMaterial({uniforms:shading,depthWrite:false,depthTest:false,vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
+    fragmentShader:`varying vec2 v;uniform sampler2D depth;uniform vec2 range,lens,texel;uniform float moment,sunlit,heroFrom;uniform vec3 sunward;uniform vec4 heroAt;
+      float metres(vec2 p){float d=textureLod(depth,p,0.).r;return range.x*range.y/(range.y-d*(range.y-range.x));}
+      vec3 place(vec2 p,float z){return vec3((p*2.-1.)/lens*z,-z);}
+      void main(){
+        float z=metres(v);gl_FragColor=vec4(1.);
+        if(z>150.||abs(z-heroFrom)<.03*heroFrom&&v.x>heroAt.x&&v.y>heroAt.y&&v.x<heroAt.x+heroAt.z&&v.y<heroAt.y+heroAt.w)return;
+        vec3 P=place(v,z);
+        // The way the surface faces, from whichever neighbours lie on it.
+        vec2 ex=vec2(texel.x,0.),ey=vec2(0.,texel.y);float l=metres(v-ex),r=metres(v+ex),b=metres(v-ey),t=metres(v+ey);
+        vec3 X=abs(l-z)<abs(r-z)?P-place(v-ex,l):place(v+ex,r)-P,Y=abs(b-z)<abs(t-z)?P-place(v-ey,b):place(v+ey,t)-P,n=normalize(cross(X,Y));
+        float noise=fract(52.9829189*fract(dot(gl_FragCoord.xy+moment*5.588238,vec2(.06711056,.00583715)))),turn=noise*6.2832;
+        const float R=1.35;float wide=clamp(R*lens.y*.5/z,texel.y*3.,.16),closed=0.;
+        for(int i=0;i<6;i++){
+          float a=turn+float(i)*2.39996,q=sqrt((float(i)+.35+.6*noise)/6.);vec2 p=v+vec2(cos(a)*lens.x/lens.y,sin(a))*wide*q;
+          vec3 d=place(p,metres(p))-P;float far=dot(d,d);closed+=max(0.,dot(d,n)-.012-.0016*z)/(far+.03)*max(0.,1.-far/(R*R))*sqrt(far+.01);
+        }
+        float open_=clamp(1.-closed*.70,0.,1.);open_=open_*(.35+.65*open_);
+        // Towards the sun: what is just in front of this point, seen from there?
+        float reach=.28+.016*z,sun=1.;float side=dot(n,sunward);
+        if(sunlit>.01&&side>.02){
+          vec3 from=P+n*(.012+.0022*z);for(int i=0;i<7;i++){
+            vec3 q=from+sunward*reach*((float(i)+.4+.6*noise)/7.);if(q.z>-range.x)break;vec2 s=(q.xy*lens/-q.z)*.5+.5;if(s.x<0.||s.y<0.||s.x>1.||s.y>1.)break;
+            float gap=-q.z-metres(s);if(gap>.012+.0016*z&&gap<reach*.9+.12){sun=float(i)/9.;break;}
+          }
+        }
+        float fade=1.-smoothstep(70.,150.,z);
+        gl_FragColor=vec4(mix(1.,(.16+.84*open_)*mix(1.,.40+.60*sun,sunlit),fade));
+      }`}),occludeQuad=new FullScreenQuad(occlude);
+  function shadeCorners(gl:T.WebGLRenderer,camera:T.PerspectiveCamera,into:T.WebGLRenderTarget,c:Controls){
+    const k=Math.min(1,Math.sqrt((c.tight?.30e6:.55e6)/(into.width*into.height))),w=Math.round(into.width*k),h=Math.round(into.height*k);
+    if(shadeTarget.width!==w||shadeTarget.height!==h)shadeTarget.setSize(w,h);
+    shading.lens.value.set(camera.projectionMatrix.elements[0],camera.projectionMatrix.elements[5]);shading.texel.value.set(1/w,1/h);shading.moment.value=step;
+    const [x,y,z]=skyDirection(c.time);shading.sunward.value.set(x,y,z).normalize().transformDirection(camera.matrixWorldInverse);
+    shading.sunlit.value=c.weather==="clear"?c.time==="night"?.25:1:.15;
+    gl.setRenderTarget(shadeTarget);occludeQuad.render(gl);gl.setRenderTarget(null);
+  }
+  /** The order in which points inside a pixel are looked at: spread out, never twice the same soon. */
+  const halton=(i:number,base:number)=>{let f=1,r=0;while(i>0){f/=base;r+=f*(i%base);i=Math.floor(i/base)}return r};
+  function gather_(gl:T.WebGLRenderer,cut_:boolean,fleeting:number){
+    if(history.length!==2||history[0].width!==size.x||history[0].height!==size.y){
+      for(const h of history)h.dispose();history.length=0;
+      // Ten bits a colour in four bytes. Twice that costs an integrated chip two milliseconds a frame.
+      const slim=gl.extensions.has("EXT_color_buffer_float")||gl.capabilities.isWebGL2;
+      for(let i=0;i<2;i++){const h=new T.WebGLRenderTarget(size.x,size.y,{type:slim?"UNSIGNED_INT_2_10_10_10_REV" as unknown as T.TextureDataType:T.HalfFloatType,depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});if(slim)h.texture.internalFormat="RGB10_A2";history.push(h)}
+      primed=false;
+    }
+    const to=history[turn^=1],q=gatherUp.uniforms;q.past.value=history[turn^1].texture;q.fresh.value=cut_||!primed?1:0;q.fleeting.value=fleeting;q.corners.value=shadeTarget.texture;q.cornerTexel.value.set(.75/shadeTarget.width,.75/shadeTarget.height);q.moment.value=step;primed=true;
+    gl.setRenderTarget(to);gatherUpQuad.render(gl);gl.setRenderTarget(null);u.steady.value=to.texture;
+  }
   // Glow: bright light is gathered into a small image and truly blurred there.
   const pass=(fragmentShader:string,uniforms:Record<string,{value:unknown}>)=>new T.ShaderMaterial({uniforms,depthWrite:false,depthTest:false,fragmentShader,vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}"});
   const gather=pass(`varying vec2 v;uniform sampler2D source,hero;uniform vec2 texels,heroUse;uniform vec4 heroAt;
@@ -185,7 +314,7 @@ export function createDisplay(){
   /** The off-screen image for this frame, resized when the scale has changed. */
   function prepare(gl:T.WebGLRenderer,scale:number,quality:Controls["quality"]){
     gl.getDrawingBufferSize(size);
-    const width=Math.max(320,Math.round(size.x*scale/8)*8),height=Math.max(180,Math.round(size.y*scale/8)*8),wanted=Math.min(tight?Math.min(2,samples[quality]):samples[quality],gl.capabilities.maxSamples);
+    const width=Math.max(320,Math.round(size.x*scale/8)*8),height=Math.max(180,Math.round(size.y*scale/8)*8),wanted=Math.min(u.gathered.value?0:tight?Math.min(2,samples[quality]):samples[quality],gl.capabilities.maxSamples);
     if(!target||target.width!==width||target.height!==height||target.samples!==wanted){
       // Eleven bits a colour and no alpha: half the memory traffic of the usual
       // format, which is what an integrated graphics chip runs out of first.
@@ -215,7 +344,9 @@ export function createDisplay(){
     const wide=bulk.halfWidth+.24,tall=bulk.height-.72+.16;
     for(const x of [-wide,wide])for(const y of [-.76,tall])for(const z of [-bulk.halfLength-.1,bulk.halfLength+(burning?1.35:.16)]){
       corner.set(x,y,z).applyMatrix4(rig.matrixWorld);const away=-probe.copy(corner).applyMatrix4(camera.matrixWorldInverse).z,near=away<camera.near*1.5;from=Math.min(from,away);
-      if(near)return box.set(0,0,size.x,size.y);
+      // Nothing in the world is nearer than a car this close. With the distance of an earlier
+      // view, the shaded road underneath would count as nearer and be painted over the car.
+      if(near){u.heroFrom.value=camera.near*2;return box.set(0,0,size.x,size.y)}
       corner.project(camera);x0=Math.min(x0,corner.x);x1=Math.max(x1,corner.x);y0=Math.min(y0,corner.y);y1=Math.max(y1,corner.y);
     }
     u.heroFrom.value=Math.max(camera.near*2,from);
@@ -249,10 +380,16 @@ export function createDisplay(){
   }
   /** The two drawings behind every frame: the car, then the world around it. */
   function draw(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,into:T.WebGLRenderTarget,c:Controls,inside:boolean,scale:number){
-    const rig=scene.getObjectByName("Rig"),mask0=camera.layers.mask,lens=camera as T.PerspectiveCamera;
+    if(!rigAt?.parent||rigAt.name!=="Rig")rigAt=scene.getObjectByName("Rig")??null;const rig=rigAt??undefined,mask0=camera.layers.mask,lens=camera as T.PerspectiveCamera;
     if(rig&&beat++%20===0)assign(scene,rig);
     const car=()=>{if(rig&&lens.isPerspectiveCamera){camera.layers.set(heroLayer);drawHero(gl,scene,lens,rig,inside,scale,c.quality)}};
-    const world=()=>{camera.layers.mask=mask0;camera.layers.disable(heroLayer);gl.setRenderTarget(into);gl.render(scene,camera)};
+    const world=()=>{
+      camera.layers.mask=mask0;camera.layers.disable(heroLayer);gl.setRenderTarget(into);
+      if(!u.gathered.value||!lens.isPerspectiveCamera){gl.render(scene,camera);return}
+      lens0.copy(lens.projectionMatrix);inverse0.copy(lens.projectionMatrixInverse);
+      lens.projectionMatrix.premultiply(cut.makeTranslation(nudge.x*2,nudge.y*2,0));lens.projectionMatrixInverse.copy(lens.projectionMatrix).invert();
+      try{gl.render(scene,camera)}finally{lens.projectionMatrix.copy(lens0);lens.projectionMatrixInverse.copy(inverse0)}
+    };
     u.within.value=inside?1:0;u.range.value.set(lens.near,lens.far);
     try{
       // The car comes first. What it hides, a large part of a close or an inside
@@ -265,13 +402,15 @@ export function createDisplay(){
       const wipe=gl.autoClear;gl.autoClear=false;gl.setRenderTarget(into);mask.render(gl);into.scissorTest=false;gl.autoClear=wipe;gl.autoClearDepth=false;world();
     }finally{gl.autoClearDepth=true;camera.layers.mask=mask0;gl.setRenderTarget(null)}
   }
-  if(import.meta.env.DEV)Object.assign(window,{display:u});
+  if(import.meta.env.DEV)Object.assign(window,{display:u,displayParts:{gatherUp,material,occlude}});
   return {
     prepare,assign,
     /** Everything once, unseen, so that no first drawing falls into a drive. */
     rehearse(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,scale:number,c:Controls){draw(gl,scene,camera,prepare(gl,scale,c.quality),c,c.mode==="cockpit"||c.mode==="wide",scale)},
     render(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,scale:number,c:Controls){
-      sharp2k=!!c.twoK;burning=!!c.nitroGlow;tight=!!c.tight;bulk=vehicleSpecs[c.car];const into=prepare(gl,scale,c.quality),s=c.here as Drive|undefined,inside=c.mode==="cockpit"||c.mode==="wide";
+      sharp2k=!!c.twoK;burning=!!c.nitroGlow;tight=!!c.tight;bulk=vehicleSpecs[c.car];u.gathered.value=c.quality==="low"||c.plain?0:1;const into=prepare(gl,scale,c.quality),s=c.here as Drive|undefined,inside=c.mode==="cockpit"||c.mode==="wide";
+      // More points are needed the smaller the world is drawn.
+      step=(step+1)%Math.max(8,Math.min(32,Math.round(8/(scale*scale))));nudge.set((halton(step+1,2)-.5)/into.width,(halton(step+1,3)-.5)/into.height);u.outTexel.value.set(1/size.x,1/size.y);
       draw(gl,scene,camera,into,c,inside,scale);
       const lens=camera as T.PerspectiveCamera,time=performance.now(),apart=time-drawnAt;drawnAt=time;
       now.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse);eye.setFromMatrixPosition(lens.matrixWorld);
@@ -280,8 +419,11 @@ export function createDisplay(){
       u.travel.value.copy(last).multiply(inverse1.copy(now).invert());last.copy(now);
       const pace=T.MathUtils.smoothstep(s?.speed??0,18,120),nitro=s?.nitroActive&&!inside?1:0;
       // The shutter stays open for the same time at any frame rate.
-      u.strength.value=!cut_&&s&&c.quality!=="low"&&pace>0?T.MathUtils.clamp(16.7/Math.max(6,apart),.3,1.5)*(inside?.9:1.7)*pace:0;
-      kick+=(nitro-kick)*(1-Math.exp(-Math.min(apart,60)*.006));u.rush.value=kick*.055+(inside?0:.020*T.MathUtils.smoothstep(s?.speed??0,110,245));
+      const blur=c.motionBlur??"edges";u.film.value=blur==="film"?1:0;
+      if(u.gathered.value)shadeCorners(gl,lens,into,c);
+      if(u.gathered.value)gather_(gl,cut_,c.weather==="clear"?0:.16);
+      u.strength.value=!cut_&&s&&c.quality!=="low"&&blur!=="off"&&pace>0?T.MathUtils.clamp(16.7/Math.max(6,apart),.3,1.5)*(inside?.9:1.7)*pace:0;
+      kick+=(nitro-kick)*(1-Math.exp(-Math.min(apart,60)*.006));u.rush.value=blur==="off"?0:kick*.055+(inside?0:.020*T.MathUtils.smoothstep(s?.speed??0,110,245));
       u.glow.value=c.quality==="low"?0:c.time==="night"?1:c.time==="evening"?.6:.22;
       if(u.glow.value)halo(gl);
       // At 2K the screen has pixels enough that stepped edges barely show.
@@ -291,6 +433,6 @@ export function createDisplay(){
       quad.render(gl);
       return into;
     },
-    dispose(){quad.dispose();material.dispose();for(const d of [gather,gatherQuad,smear,smearQuad,...halos])d.dispose();mask.dispose();cover.dispose();target?.depthTexture?.dispose();target?.dispose();hero?.dispose()},
+    dispose(){quad.dispose();material.dispose();for(const d of [shadeTarget,occlude,occludeQuad,gatherUp,gatherUpQuad,...history,gather,gatherQuad,smear,smearQuad,...halos])d.dispose();mask.dispose();cover.dispose();target?.depthTexture?.dispose();target?.dispose();hero?.dispose()},
   };
 }

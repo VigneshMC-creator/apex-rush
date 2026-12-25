@@ -41,7 +41,19 @@ export class WheelAngle{
 }
 /** Steering from -1 (right) to 1 (left) for a wheel that turns `range` degrees in all. */
 export const wheelTurn=(angle:number,range:number)=>{const t=angle/rad/(range/2),a=Math.abs(t),free=.012;return a<free?0:Math.sign(t)*Math.min(1,(a-free)/(1-free))};
-export const wheelRanges=[180,270,360,540,900] as const;
+/** Sensitivity from 1 to 13, as the degrees the phone turns from full left to full
+ * right. The last steps need only 15, 10 and 5 degrees each way. */
+export const wheelRanges=[720,540,360,270,210,160,120,90,70,50,30,20,10] as const;
+/** A steady hand still trembles. The smaller the range, the more of that is held
+ * back, while a real turn passes straight through. */
+export function steadyTurn(before:number,now:number,range:number,dt:number){
+  const apart=Math.abs(now-before),calm=Math.min(1,range/90),speed=6+34*calm+520*apart*apart+70*apart;
+  return before+(now-before)*(1-Math.exp(-Math.min(.1,dt)*speed));
+}
+export const defaultSensitivity=7;
+const gainKey="apex.wheel.gain";
+/** The computer's own adjustment on top, in percent. */
+export function storedWheelGain(){try{const v=Number(localStorage.getItem(gainKey));if(v>=40&&v<=300)return v}catch{/* Use the default. */}return 100}
 
 const between=(v:unknown,low:number,high:number)=>typeof v==="number"&&Number.isFinite(v)?Math.min(high,Math.max(low,v)):0;
 export function readWheelMessage(value:unknown):WheelInput|undefined{
@@ -61,6 +73,9 @@ export class PhoneWheel{
   onChange?:()=>void;
   /** Called when a gear button on the phone is pressed: 1 up, -1 down. */
   onShift?:(way:1|-1)=>void;
+  /** Steering strength set on this computer, 1 as sent by the phone. */
+  gain=storedWheelGain()/100;
+  setGain(percent:number){this.gain=percent/100;try{localStorage.setItem(gainKey,String(percent))}catch{/* Session only */}}
   /** Direct is quickest. The relay works on networks that keep devices apart. */
   route:"direct"|"relay"|""="";
   private peer?:Peer;private link?:DataConnection;private input=rest;private at=0;private round=0;private buzzed=0;private relay?:Relay;private watch=0;
@@ -98,7 +113,7 @@ export class PhoneWheel{
   }
   close(){this.round++;clearInterval(this.watch);this.relay?.send({k:"bye"});this.relay?.close();this.relay=undefined;this.route="";this.link?.close();this.peer?.destroy();this.link=this.peer=undefined;this.input=rest;this.at=0;this.code="";this.change("off")}
   /** The latest input, or nothing when the phone has gone quiet. */
-  read(now=performance.now()):WheelInput|undefined{return this.status==="connected"&&now-this.at<(this.route==="relay"?1200:600)?this.input:undefined}
+  read(now=performance.now()):WheelInput|undefined{return this.status==="connected"&&now-this.at<(this.route==="relay"?1200:600)?(this.gain===1?this.input:{...this.input,turn:Math.max(-1,Math.min(1,this.input.turn*this.gain))}):undefined}
   /** Lets the wheel tremble with a crash or rough ground, on phones that can. */
   buzz(strength:number,now=performance.now()){
     if(strength<.08||now-this.buzzed<(this.link?.open?140:450)||this.status!=="connected")return;this.buzzed=now;

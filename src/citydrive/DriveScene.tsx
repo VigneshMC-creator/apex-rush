@@ -1,3 +1,4 @@
+import type {MotionBlur} from "./settings";
 import {smoothTilt} from "./Steering";
 import {RailwayCrossing} from "./RailwayCrossing";
 import {railwayState} from "./Railway";
@@ -86,6 +87,9 @@ export type Controls = {
   twoK?: boolean;
   /** Size of the car in the chase view, 1 as standard. */
   chaseSize?: number;
+  motionBlur?: MotionBlur;
+  /** Development only: the picture without gathering several frames. */
+  plain?: boolean;
   /** True while the graphics chip is at its limit. */
   tight?: boolean;
   /** True while nitro flames are visible. */
@@ -385,7 +389,8 @@ function DriveSceneImpl({
       lamp.visible=c.lights;
       lamp.target = beamTarget.current;
       // Both beams change together, so each state compiles only once.
-      lamp.intensity = c.lights ? 1650 : 0;
+      // In daylight a headlamp hardly shows on the road.
+      lamp.intensity = c.lights ? 1650 * (c.time === "night" ? 1 : c.time === "evening" ? .42 : c.weather === "clear" ? .05 : .16) : 0;
     }
     if (cabin.current)
       cabin.current.visible = c.mode === "cockpit" || c.mode === "wide";

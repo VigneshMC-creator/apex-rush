@@ -1,5 +1,6 @@
-import {gpuBudget,renderDpr,scaleForBudget,scaleRange,startScale} from "./GraphicsResolution";
+import {gpuBudget,renderDpr,screenDpr,scaleForBudget,scaleRange,startScale} from "./GraphicsResolution";
 import * as T from "three";
+import "./SteadyObjects";
 import {createDisplay,heroLayer} from "./Display";
 import {drawHiddenOnce,forgetViews,setPreparedMap,prepareParts,setShadersWarming,startShaders} from "./ShaderWarmup";
 import {useFrame,useThree} from "@react-three/fiber";
@@ -49,7 +50,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       state.scale=startScale(c.quality,width*height*state.pending**2);
       state.frames=state.elapsed=state.cpu=state.samples.length=0;state.gpu=0;
     }
-    if(state.pending){state.dpr=state.pending;state.pending=0}
+    if(state.pending){screenDpr.value=state.dpr=state.pending;state.pending=0}
     // The page hands the canvas its first size again whenever it redraws. Ours stands.
     if(state.dpr&&Math.abs(gl.getPixelRatio()-state.dpr)>.001)setDpr(state.dpr);
     state.start=performance.now();
@@ -57,10 +58,10 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // DriveScene requests a shadow update when the scenery around the car changes.
     gl.shadowMap.enabled=c.quality!=="low";
     if(ext&&state.query&&ctx.getQueryParameter(state.query,ctx.QUERY_RESULT_AVAILABLE)){
-      if(!ctx.getParameter(ext.GPU_DISJOINT_EXT)){
-        const ms=ctx.getQueryParameter(state.query,ctx.QUERY_RESULT)/1e6;
-        if(ms>0&&ms<400)state.gpu=state.gpu?state.gpu+(ms-state.gpu)*.3:ms;
-      }
+      // Asking whether the clock was disturbed makes the whole game wait for the graphics
+      // chip to catch up. A disturbed reading is simply far off, so it is held back instead.
+      const ms=ctx.getQueryParameter(state.query,ctx.QUERY_RESULT)/1e6;
+      if(ms>0&&ms<400)state.gpu=state.gpu?state.gpu+(Math.min(ms,state.gpu*2.2)-state.gpu)*.3:ms;
       ctx.deleteQuery(state.query);state.query=null;
     }
     if(ext&&!state.query&&!state.active&&state.frames%8===0){
@@ -93,6 +94,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     if(state.calm>=24)setPreparedMap(c.map);
     else if(performance.now()-state.began>=40000){setShadersWarming(false);setPreparedMap(c.map)}
     prepareParts(gl,scene,camera);
+    if(import.meta.env.DEV){const held=(window as {holdScale?:number}).holdScale;if(held)state.scale=held;(window as {lookFrom?:(c:T.Camera)=>void}).lookFrom?.(camera)}
     const image=display.render(gl,scene,camera,state.scale,c);
     c.renderResolution={width:image.width,height:image.height};
     endQuery();
