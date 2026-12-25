@@ -254,3 +254,36 @@ export function railwayBell(){
     oscillator.connect(gain).connect(effectsBus);oscillator.start(t);oscillator.stop(t+.34);
   }
 }
+/** Thunder, built from noise. Near by it cracks first, and from far away only the
+ * long low roll arrives, `delay` seconds after the flash. */
+export function thunderAudio(distance:number,delay:number,level:number){
+  if(!ctx||!effectsBus||ctx.state!=="running")return;
+  const near=Math.max(0,1-distance/620),length=3.6+Math.min(4,distance/420),rate=ctx.sampleRate,buffer=ctx.createBuffer(2,Math.floor(rate*length),rate);
+  // A handful of overlapping claps: sound from different parts of one long bolt.
+  const claps=Array.from({length:7+floorRandom(5)},(_,i)=>({at:i?Math.random()*length*.55:0,size:i?.35+Math.random()*.65:1,fall:1.1+Math.random()*2.2}));
+  for(let ch=0;ch<2;ch++){
+    const d=buffer.getChannelData(ch);let low=0,deep=0,brown=0;
+    for(let i=0;i<d.length;i++){
+      const t=i/rate,n=Math.random()*2-1;brown=brown*.997+n*.055;low+=(brown-low)*.09;deep+=(low-deep)*.03;
+      let e=0;for(const c of claps)if(t>c.at)e+=c.size*Math.min(1,(t-c.at)*14)*Math.exp(-(t-c.at)*c.fall);
+      const crack=near*Math.exp(-t*7.5)*(n*.75+brown*.6)*(1+.9*Math.sin(t*173)*Math.sin(t*61)),end=Math.min(1,(length-t)*1.4);
+      d[i]=Math.tanh((low*1.7+deep*5.2)*e*1.5+crack)*end;
+    }
+  }
+  const s=ctx.createBufferSource(),g=ctx.createGain(),f=ctx.createBiquadFilter();f.type="lowpass";f.frequency.value=300+near*5200;s.buffer=buffer;g.gain.value=level*(.42+.75*near);
+  s.connect(f).connect(g).connect(effectsBus);s.start(ctx.currentTime+Math.min(7,delay));s.onended=()=>{s.disconnect();f.disconnect();g.disconnect()};
+}
+let rainBed:{gain:GainNode;tone:BiquadFilterNode;drum:GainNode}|undefined;
+/** Falling rain: open and hissing outside, a soft drumming on the roof inside. */
+export function rainAudio(level:number,inside:boolean){
+  if(!ctx||!effectsBus||ctx.state!=="running")return;
+  if(!rainBed){
+    if(level<=0)return;
+    const rate=ctx.sampleRate,b=ctx.createBuffer(2,rate*4,rate);
+    for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*.32;
+      for(let k=0;k<1500;k++){const at=floorRandom(d.length-500),v=.2+Math.random()*.7,q=70+Math.random()*190;for(let i=0;i<500;i++)d[at+i]+=v*(Math.random()*2-1)*Math.exp(-i/q)}}
+    const s=ctx.createBufferSource(),tone=ctx.createBiquadFilter(),gain=ctx.createGain(),drum=ctx.createGain(),roof=ctx.createBiquadFilter();s.buffer=b;s.loop=true;tone.type="bandpass";tone.Q.value=.35;tone.frequency.value=3600;roof.type="lowpass";roof.frequency.value=420;gain.gain.value=drum.gain.value=0;
+    s.connect(tone).connect(gain).connect(effectsBus);s.connect(roof).connect(drum).connect(effectsBus);s.start();rainBed={gain,tone,drum};
+  }
+  const t=ctx.currentTime;rainBed.gain.gain.setTargetAtTime(level*(inside?.045:.13),t,.4);rainBed.tone.frequency.setTargetAtTime(inside?1500:3600,t,.3);rainBed.drum.gain.setTargetAtTime(level*(inside?.42:.05),t,.4);
+}

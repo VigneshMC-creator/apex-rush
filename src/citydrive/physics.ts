@@ -1,6 +1,7 @@
 import {fleetMass,fleetOf,isBike} from "./Fleet.ts";
 import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre} from "./Handling.ts";
 import {tyreGrip,type TyreId} from "./WheelSets.ts";
+import {nearestTrail,wildFeel,wildGround,wildDepth,wildLimit,wildNear,wildRadius,wildSolids,wildSpawn} from "./WildMap.ts";
 import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
 import {driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel} from "./OpenWorldMap.ts";
 export const cars = [
@@ -128,7 +129,7 @@ export const carMass: Record<Car, number> = { porsche: 1640, "bmw-e30": 1180, am
   "huracan-lp": 1553, "bmw-m4": 1790, "evo-ix": 1410, raptor: 2560, challenger: 2020, mustang: 1450 };
 /** Half the width of the country road, edge line to centre. */
 export const countryHalf = 6.3;
-export type RoadMap = "kaido" | "city" | "highway" | "country" | "valley" | "alpine" | "dunes" | "snow";
+export type RoadMap = "kaido" | "wilds" | "city" | "highway" | "country" | "valley" | "alpine" | "dunes" | "snow";
 export const duneX=(z:number)=>115*(1-Math.cos(z/340))+19*(1-Math.cos(z/95));
 const duneGrade=(z:number)=>34*(Math.cos(z/245)-1)+6*(1-Math.cos(z/98))+6*Math.sin(-z/450);
 export const duneY=(z:number)=>crossingGrade("dunes",z,duneGrade);
@@ -361,6 +362,8 @@ export type Input = {
   boost: boolean;
   /** Tyres fitted in the garage. */
   tyre?: TyreId;
+  /** The driver changes gear with shiftGear(). */
+  manual?: boolean;
 };
 export const cityGrid = {
   west: -6,
@@ -544,6 +547,7 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
 }
 
 export function roadSurface(map: RoadMap, x: number, z: number) {
+  if(map==="wilds")return "grass";
   if(map==="kaido")return openSurface(x,z);
   if(map==="snow")return Math.abs(snowOffset(x,z))<5.5*snowWidth(z)?"asphalt":"grass";
   if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)||desertStationPaved(x,z)?"asphalt":"grass";
@@ -559,6 +563,7 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
 }
 
 export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
+  if(map==="wilds")return wildGround(x,z);
   if(map==="kaido")return openGround(x,z);
   if(map==="snow")return snowY(z);
   if(map==="dunes")return duneY(z);
@@ -705,7 +710,7 @@ export const parked = [
 ];
 const parkedEnd=16+parked.length;
 export const vehicles=openTraffic;
-export const trafficCount=(map:RoadMap)=>map==="kaido"?openTraffic:map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
+export const trafficCount=(map:RoadMap)=>map==="wilds"?0:map==="kaido"?openTraffic:map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
 const parkedTraffic=(map:RoadMap,i:number)=>map==="city"&&i>=16&&i<parkedEnd;
 const steeringRatio = 5;
 const sceneryCell = 12;
@@ -998,6 +1003,8 @@ export class Drive {
     this.fuel=this.tanks[car]=Math.max(0,this.tanks[car]-flow*dt/(3600*55));
   }
   wetness = 0;
+  /** Mud on the bodywork, 0 clean to 1 caked. */
+  dirt = 0;
   scenery = indexScenery([]);
   tireSlip = 0;
   pitch = 0;
@@ -1010,6 +1017,7 @@ export class Drive {
   constructor(map: RoadMap = "city") {
     this.map = map;
     if(map==="kaido")this.place(openSpawn);
+    if(map==="wilds")this.place(wildSpawn);
     if(map==="alpine"||map==="dunes"||map==="snow"){this.previousX=this.x=2.4;this.previousZ=this.z=0;}
     if (map === "valley") {
       this.previousX = this.x = 2.4;
@@ -1031,8 +1039,11 @@ export class Drive {
       const back=Math.cos(this.yaw-p.yaw)<0,yaw=back?p.yaw+Math.PI:p.yaw,lane=laneOffset(p.road,true);
       fresh.place({x:p.x-Math.cos(yaw)*lane,z:p.z+Math.sin(yaw)*lane,yaw});
     }
+    if(map==="wilds"&&this.map===map&&(this.x||this.z)){
+      const p=nearestTrail(this.x,this.z);fresh.place({x:p.x,z:p.z,yaw:Math.cos(this.yaw-p.yaw)<0?p.yaw+Math.PI:p.yaw});
+    }
     fresh.dentSerial=this.dentSerial+1;
-    Object.assign(this, fresh, { scenery: this.scenery, wetness: this.wetness, tanks:this.tanks,fuel:this.fuel });
+    Object.assign(this, fresh, { scenery: this.scenery, wetness: this.wetness, dirt: this.dirt, tanks:this.tanks,fuel:this.fuel });
   }
   repairAtCrash(){
     this.crashed=false;this.crashAge=0;this.impact=0;this.scratches.fill(0);this.nitroActive=false;
@@ -1290,6 +1301,7 @@ export class Drive {
       }
     }
     if(this.map==="kaido")this.openContacts(spec,s,c,dt);
+    if(this.map==="wilds")this.wildContacts(spec,s,c,dt);
     const cx = Math.floor(this.x / sceneryCell);
     const cz = Math.floor(this.z / sceneryCell);
     const extentX = Math.abs(c) * spec.halfWidth + Math.abs(s) * spec.halfLength;
@@ -1346,7 +1358,7 @@ export class Drive {
           this.strike(-nx,-nz);
         }
       }
-    } else if(this.map!=="kaido") {
+    } else if(this.map!=="kaido"&&this.map!=="wilds") {
       const edge =
         this.map === "city"
           ? cityBounds.east + 5
@@ -1410,6 +1422,29 @@ export class Drive {
     }
   }
 
+  /** Trunks, boulders and huts off-road, and water that is too deep to cross. */
+  private wildContacts(spec:(typeof vehicleSpecs)[Car],s:number,c:number,dt:number){
+    const {abs,sign,hypot,max,min}=Math;
+    const ex=abs(c)*spec.halfWidth+abs(s)*spec.halfLength,ez=abs(s)*spec.halfWidth+abs(c)*spec.halfLength;
+    for(const o of wildSolids)if(abs(o.x-this.x)<20&&abs(o.z-this.z)<20)this.contactSolid(o.x,o.z,o.halfX+ex,o.halfZ+ez);
+    const seen=new Set<unknown>();
+    for(const [ox,oz] of [[-4,-4],[4,-4],[-4,4],[4,4]])for(const o of wildNear(this.x+ox,this.z+oz)){
+      if(seen.has(o))continue;seen.add(o);const r=wildRadius(o);if(!r)continue;
+      const dx=this.x-o.x,dz=this.z-o.z;if(abs(dx)>6||abs(dz)>6)continue;
+      const across=dx*c-dz*s,along=dx*s+dz*c,qx=max(-spec.halfWidth,min(spec.halfWidth,-across)),qz=max(-spec.halfLength,min(spec.halfLength,-along)),px=-across-qx,pz=-along-qz,d=hypot(px,pz);
+      if(d>=r)continue;let lx=-px/(d||1),lz=-pz/(d||1),depth=r-d;if(d<.001){lx=sign(across)||1;lz=0;depth=r+spec.halfWidth-abs(across)}
+      const nx=lx*c+lz*s,nz=-lx*s+lz*c;this.x+=nx*depth;this.z+=nz*depth;this.strike(nx,nz);
+    }
+    // Taller cars wade deeper. Past that the water holds the car and floats it back.
+    const deep=wildDepth(this.x,this.z),wade=spec.radius*1.5;
+    if(deep>wade){
+      let nx=wildGround(this.x+2,this.z)-wildGround(this.x-2,this.z),nz=wildGround(this.x,this.z+2)-wildGround(this.x,this.z-2);const l=hypot(nx,nz)||1;nx/=l;nz/=l;
+      const into=this.vx*nx+this.vz*nz,hold=min(1,(deep-wade)*3.2);if(into<0){this.vx-=into*nx*hold;this.vz-=into*nz*hold}
+      const drag=Math.exp(-(1.2+2*min(1,deep-wade))*dt);this.vx*=drag;this.vz*=drag;
+    }
+    if(abs(this.x)>wildLimit){this.x=sign(this.x)*wildLimit;this.vx=0}
+    if(abs(this.z)>wildLimit){this.z=sign(this.z)*wildLimit;this.vz=0}
+  }
   private openContacts(spec:(typeof vehicleSpecs)[Car],s:number,c:number,dt:number){
     const {abs,floor,sign,hypot}=Math;
     const hit=nearestRoad(this.x,this.z);
@@ -1507,6 +1542,12 @@ export class Drive {
     }
   }
 
+  /** One gear up or down. A shift that would over-rev the engine is refused. */
+  shiftGear(way:number,_car?:Car){
+    if(this.crashed)return false;const next=Math.max(1,this.gear)+Math.sign(way);
+    if(next<1||next>6||way<0&&this.speed>shiftSpeeds[next]*1.06)return false;
+    this.gear=next;this.shiftTime=way>0?.16:.09;return true;
+  }
   /** The clutch opens for a moment on every upshift. */
   private shiftCut(dt:number){if(this.shiftTime<=0)return 1;this.shiftTime-=dt;return .4}
   tick(k: Input, car: Car, dt: number) {
@@ -1516,13 +1557,19 @@ export class Drive {
     let f = -sin * this.vx - cos * this.vz,
       l = cos * this.vx - sin * this.vz;
     const surface = roadSurface(this.map, this.x, this.z);
-    const baseGrip = surface === "concrete" ? 0.86 : surface === "grass" ? 0.62 : 1;
-    const fitted = tyreGrip[k.tyre ?? "road"], ground = surface === "grass" || this.map === "snow" || this.map === "dunes" && surface !== "asphalt" ? "loose" : "tarmac";
+    const feel = this.map === "wilds" ? wildFeel(this.x, this.z) : null;
+    if (feel) {
+      // Mud sticks to a moving car. Deep water and rain wash it off again.
+      const pace = Math.min(1, Math.hypot(f, l) / 12);
+      this.dirt = Math.max(0, Math.min(1, this.dirt + dt * (feel.mud * pace * .17 + (feel.trail - feel.sand) * pace * .0022 - (feel.water > .12 ? .20 * pace : 0) - this.wetness * .012)));
+    } else if (this.dirt) this.dirt = Math.max(0, this.dirt - dt * (.002 + this.wetness * .02));
+    const baseGrip = feel ? feel.grip : surface === "concrete" ? 0.86 : surface === "grass" ? 0.62 : 1;
+    const fitted = tyreGrip[k.tyre ?? "road"], ground = feel ? (feel.mud > .4 || feel.sand > .5 ? "mud" : "loose") : surface === "grass" || this.map === "snow" || this.map === "dunes" && surface !== "asphalt" ? "loose" : "tarmac";
     // A slick has no grooves to clear water, a knobbly tyre cuts through it.
     const soaked = this.wetness * (surface === "concrete" ? .32 : .24) * (k.tyre === "slick" ? 1.9 : k.tyre === "terrain" || k.tyre === "mud" ? .8 : 1);
     const grip = baseGrip * fitted[ground] * (this.map==="snow"?.73:1) * (1-.22*this.storm) * (1 - soaked);
     const rollingResistance =
-      surface === "concrete" ? 0.18 : surface === "grass" ? 0.48 : 0.12;
+      feel ? feel.drag / Math.sqrt(fitted[ground]) : surface === "concrete" ? 0.18 : surface === "grass" ? 0.48 : 0.12;
     // Blend parking lock into the angle needed for a grip-limited turn.
     // Keep a small margin for full-lock cornering and intentional sliding.
     // Crosswind acts on the chassis in world space, then projects onto the
@@ -1569,7 +1616,7 @@ export class Drive {
     // Project grade onto the heading, including reversing and cross-slope turns.
     const height=this.map==="snow"?snowY:this.map==="alpine"?passY:this.map==="dunes"?duneY:undefined;
     const grade=height?(height(this.z-1)-height(this.z+1))*.5*cos:
-      this.map==="kaido"?Math.max(-.6,Math.min(.6,(openGround(this.x-sin*1.5,this.z-cos*1.5)-openGround(this.x+sin*1.5,this.z+cos*1.5))/3)):0;
+      this.map==="wilds"?Math.max(-.6,Math.min(.6,(wildGround(this.x-sin*1.5,this.z-cos*1.5)-wildGround(this.x+sin*1.5,this.z+cos*1.5))/3)):this.map==="kaido"?Math.max(-.6,Math.min(.6,(openGround(this.x-sin*1.5,this.z-cos*1.5)-openGround(this.x+sin*1.5,this.z+cos*1.5))/3)):0;
     const normal=1/Math.hypot(1,grade);
     const mu = h.mu * grip * normal * (1 - .6 * Math.min(1, this.stun * 2)) * (1 + speed * speed * .000028);
     const capFront = mu * this.loadFront, capRear = mu * this.loadRear;
@@ -1578,8 +1625,11 @@ export class Drive {
     const way = ask < 0 || f < -.3 ? -1 : 1;
     // Full lock and full power together would only push the nose wide.
     const eased = 1 - .38 * Math.abs(input) * smooth(speed, 8, 20) * (1 - this.drift);
+    // In a tall gear the engine has less leverage. At the limiter it stops pulling.
+    const reach = k.manual && this.gear > 1 ? Math.max(.2, Math.min(1, 1.75 * shiftSpeeds[1] / shiftSpeeds[this.gear])) : 1;
+    const free = k.manual && this.gear > 0 && this.speed > shiftSpeeds[this.gear] * 1.03 ? 0 : 1;
     const drive = this.throttle * this.shiftCut(dt) * (this.nitroActive ? 1.45 : 1) *
-      (way < 0 ? 4.8 * Math.max(0, 1 + f / 12) : Math.min(h.pull, h.power * .88 * powerCurve(this.rpm / redline[car]) / Math.max(4, speed))) * eased;
+      (way < 0 ? 4.8 * Math.max(0, 1 + f / 12) : Math.min(h.pull * reach, h.power * .88 * powerCurve(this.rpm / redline[car]) / Math.max(4, speed)) * free) * eased;
     // Traction control holds the tyres at their limit until a slide is wanted.
     const allowed = this.drift > .15 ? 1.7 : speed < 7 ? 1.04 : .94;
     const toFront = Math.min(drive * h.frontDrive, capFront * .9);
@@ -1696,7 +1746,10 @@ export class Drive {
     this.speed = Math.min(MAX_SPEED_KMH, Math.hypot(this.vx, this.vz) * 3.6);
     // Shift up at the top of a gear and down only after a clear drop, so the
     // box never hunts between two gears.
-    if(f<-.3)this.gear=-1;
+    if(k.manual){
+      // The box only looks after itself at a standstill and when rolling backwards.
+      if(f<-.3)this.gear=-1;else if(this.gear<0&&(f>.6||ask>0))this.gear=1;
+    }else if(f<-.3)this.gear=-1;
     else{
       let gear=Math.max(1,this.gear);
       while(gear<6&&this.speed>=shiftSpeeds[gear]){gear++;this.shiftTime=.16}

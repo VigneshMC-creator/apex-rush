@@ -1,7 +1,7 @@
 import type {RoadMap} from "./physics";
 import type {Settings} from "./settings";
 
-const openAirMaps:readonly RoadMap[]=["kaido","valley","alpine","dunes","snow"];
+const openAirMaps:readonly RoadMap[]=["kaido","wilds","valley","alpine","dunes","snow"];
 /** Maps with long views, scenic lighting and an exterior start camera. */
 export const openAir=(map:RoadMap)=>openAirMaps.includes(map);
 
@@ -10,7 +10,7 @@ export const trafficLamps=(time:Settings["time"],weather:Settings["weather"])=>t
 
 /** One place decides light, haze and view distance for every map. */
 export function atmosphere(map:RoadMap,time:Settings["time"],weather:Settings["weather"]){
-  const open=openAir(map),clear=weather==="clear",storm=map==="dunes"&&weather==="sandstorm",kaido=map==="kaido";
+  const open=openAir(map),clear=weather==="clear",storm=map==="dunes"&&weather==="sandstorm",kaido=map==="kaido"||map==="wilds";
   const day=time==="day",evening=time==="evening",night=time==="night";
   const fog=storm?(night?"#251b13":"#b79a70"):!clear&&!night?"#a0b1bf":night?(open?"#131c2c":"#000000"):evening?(open?"#f8b48c":"#c79b79"):"#a9c8e6";
   let near=map==="snow"?35:map==="alpine"?14:clear?map==="valley"?90:38:32;

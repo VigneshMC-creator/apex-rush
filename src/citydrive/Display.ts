@@ -43,7 +43,7 @@ export function createDisplay(){
     // Where the car's picture sits on the screen, and how much of its image is used.
     heroAt:{value:new T.Vector4()},heroUse:{value:new T.Vector2(1,1)},range:{value:new T.Vector2(.1,100)},
     // Nothing comes between the driver and the cabin; a cabin drawn small is sharpened.
-    within:{value:0},crisp:{value:0},heroTexel:{value:new T.Vector2()},
+    within:{value:0},crisp:{value:0},lean:{value:0},heroTexel:{value:new T.Vector2()},
   };
   let target:T.WebGLRenderTarget|undefined,hero:T.WebGLRenderTarget|undefined,beat=0;
   const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0;const inverse1=new T.Matrix4();
@@ -61,7 +61,7 @@ export function createDisplay(){
       // Reading a fixed level lets the graphics chip truly skip the branches below.
       #define look(s,p) textureLod(s,p,0.)
       uniform sampler2D source;uniform vec2 texels;uniform float sharp,strength,rush,glow,shade;uniform mat4 travel;uniform sampler2D near,wide;
-      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom;
+      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean;
       float metres(float d){return range.x*range.y/(range.y-d*(range.y-range.x));}
       // Bright lamps are held back while filtering, so they never ring.
       vec3 tap(vec2 p){vec3 c=look(source,p).rgb;return c/(1.+.5*max(c.r,max(c.g,c.b)));}
@@ -83,7 +83,7 @@ export function createDisplay(){
         // Slanted edges would show the small image's steps. Find which way an edge
         // runs and smooth along it, which removes the steps and keeps it crisp.
         // Flat areas such as sky and open road have no edges to look for.
-        vec3 room_=high-low;if(max(room_.r,max(room_.g,room_.b))<.035*(max(high.r,max(high.g,high.b))+.02))return open_(col);
+        vec3 room_=high-low;if(lean>.5||max(room_.r,max(room_.g,room_.b))<.035*(max(high.r,max(high.g,high.b))+.02))return open_(col);
         vec3 g=vec3(.30,.59,.11);vec2 s=.5*step_;
         float a0=dot(tap(uv+vec2(-s.x,s.y)),g),b0=dot(tap(uv+s),g),c0=dot(tap(uv-s),g),d0=dot(tap(uv+vec2(s.x,-s.y)),g);
         float most=max(max(a0,b0),max(c0,d0)),least=min(min(a0,b0),min(c0,d0)),edge=smoothstep(.10,.32,(most-least)/max(most,.04));
@@ -226,7 +226,7 @@ export function createDisplay(){
     const {x,y,z:w,w:h}=frame(rig,camera,inside);u.heroAt.value.set(0,0,0,0);if(w<8||h<8)return;
     // Full size as long as the car takes up part of the view. A cabin or a very
     // close car fills all of it, so its pixels are counted, and rise with the world's.
-    const room=(quality==="low"?.55e6:inside?.95e6:tight?1.0e6:1.6e6)*T.MathUtils.clamp((scale/.6)**2,1,2.4)*(sharp2k?1.75:1),k=Math.min(1,Math.sqrt(room/(w*h))),pw=Math.round(w*k),ph=Math.round(h*k);
+    const room=(quality==="low"?.55e6:inside?(tight?.72e6:.95e6):tight?.78e6:1.5e6)*T.MathUtils.clamp((scale/.6)**2,1,2.4)*(sharp2k&&!tight?1.5:1),k=Math.min(1,Math.sqrt(room/(w*h))),pw=Math.round(w*k),ph=Math.round(h*k);
     // Sizes go up in blocks, so a moving camera does not keep making new images.
     const W=Math.ceil(pw/192)*192,H=Math.ceil(ph/192)*192,wanted=Math.min(quality==="low"||inside||tight?2:4,gl.capabilities.maxSamples);
     if(!hero||hero.width<W||hero.height<H||hero.width>W+576||hero.height>H+576||hero.samples!==wanted){
@@ -284,6 +284,8 @@ export function createDisplay(){
       kick+=(nitro-kick)*(1-Math.exp(-Math.min(apart,60)*.006));u.rush.value=kick*.055+(inside?0:.020*T.MathUtils.smoothstep(s?.speed??0,110,245));
       u.glow.value=c.quality==="low"?0:c.time==="night"?1:c.time==="evening"?.6:.22;
       if(u.glow.value)halo(gl);
+      // At 2K the screen has pixels enough that stepped edges barely show.
+      u.lean.value=tight&&size.x*size.y>2.6e6?1:0;
       u.sharp.value=.16+.22*(1-scale);
       u.shade.value=inside?.34:.16;
       quad.render(gl);

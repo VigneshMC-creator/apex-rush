@@ -3,6 +3,7 @@ import { useEffect, useMemo } from "react";
 import * as T from "three";
 import { groundHeight, roadSurface, vehicleSpecs, type Car, type Drive } from "./physics";
 import type { Controls } from "./DriveScene";
+import { wildFeel } from "./WildMap";
 import { overCar } from "./Display";
 
 const segmentLimit = 420;
@@ -50,7 +51,12 @@ const fragmentShader = `
       + sin(12.0*p.y - 2.0*p.x) * 0.07;
     // Thin out downwards, or the road would cut each puff off in a straight line.
     float alpha = abs(opacity) * (1.0 - smoothstep(0.06, 0.95, cloud)) * (1.0 - smoothstep(-0.30, 0.42, p.y));
-    gl_FragColor = vec4(opacity < 0. ? vec3(.007,.008,.009) : light * mix(vec3(1.), vec3(.66, .50, .34), dusty) * (.86 - .22 * p.y), alpha);
+    // Mud and water fly as torn clots and drops, not as smoke.
+    if (dusty > 1.5) {
+      vec2 g = p * 3.2 + dusty * 7.; float drops = fract(sin(dot(floor(g), vec2(12.99, 78.23))) * 43758.5);
+      alpha = abs(opacity) * (1. - smoothstep(.55, 1., length(p))) * smoothstep(.45, .62, drops + .25 * (1. - length(p))) * (1. - smoothstep(.25, .5, length(fract(g) - .5)));
+    }
+    gl_FragColor = vec4(opacity < 0. ? vec3(.007,.008,.009) : light * (dusty > 2.5 ? vec3(1.12, 1.2, 1.24) : dusty > 1.5 ? vec3(.20, .135, .085) : mix(vec3(1.), vec3(.66, .50, .34), dusty)) * (.86 - .22 * p.y), alpha);
     #include <colorspace_fragment>
     gl_FragColor.rgb *= alpha;
   }`;
@@ -154,6 +160,8 @@ export function TireEffects({
         opacity: 0,
         vx: 0,
         vz: 0,
+        /** Upward speed of a flying clot. Zero for smoke and dust, which drift. */
+        vy: 0,
       })),
       contact: [-1, 1].map(() => ({ x: 0, z: 0, valid: false })),
       nextMark: 0,
@@ -194,7 +202,7 @@ export function TireEffects({
     const spray = s.wetness * T.MathUtils.smoothstep(s.speed, 14, 75);
     const emit = now >= e.nextEmission;
     // Loose ground is thrown up by speed alone.
-    const dirt = roadSurface(s.map, s.x, s.z) === "grass" && s.map !== "snow" ? T.MathUtils.smoothstep(s.speed, 12, 70) : 0;
+    const dirt = roadSurface(s.map, s.x, s.z) === "grass" && s.map !== "snow" ? T.MathUtils.smoothstep(s.speed, s.map === "wilds" ? 4 : 12, s.map === "wilds" ? 45 : 70) : 0;
     if (slip > 0.1 || spray > 0.1 || dirt > 0.05) {
       const x = T.MathUtils.lerp(s.previousX, s.x, s.alpha);
       const z = T.MathUtils.lerp(s.previousZ, s.z, s.alpha);
@@ -240,6 +248,8 @@ export function TireEffects({
           );
           const burn = paved ? (spray > 0.1 ? 0 : s.drift) : .55;
           e.earth.setX(slot, paved ? 0 : 1);
+          puff.vy = 0;
+          const feel = s.map === "wilds" ? wildFeel(tireX, tireZ) : null, wet = !!feel && feel.water > .035, sticky = !wet && !!feel && feel.mud > .3;
           e.earth.needsUpdate = true;
           puff.exhaust = false;
           puff.grow = 1.08 + burn * 1.5;
@@ -249,6 +259,19 @@ export function TireEffects({
           puff.opacity = paved ? puff.opacity * (1 + burn * .8) : .10 + dirt * .34;
           puff.vx = s.vx * (0.095 + burn * .12) + (Math.random() - 0.5) * (0.28 + burn * 1.5);
           puff.vz = s.vz * (0.095 + burn * .12) + (Math.random() - 0.5) * (0.28 + burn * 1.5);
+          if (feel && !wet && !sticky) puff.opacity *= feel.sand > .4 ? .8 : 1;
+          if (wet || sticky) {
+            // A sheet of drops leaves each wheel, outwards and up, and falls again.
+            const force = Math.min(1, s.speed / 55), many = c.quality === "low" ? 2 : 4;
+            for (let q = 0; q < many; q++) {
+              const k = q ? e.nextPuff++ % puffLimit : slot, b = e.puffs[k], out = (side ? 1 : -1) * (.8 + Math.random() * 2.6) * force, back = Math.random() * 2.2;
+              const front = wet && q % 2 ? -2.5 : 0;
+              e.puffPosition.setXYZ(k, tireX + front * sin, groundHeight(s.map, tireX, tireZ) + .12 + (wet ? feel!.water : 0), tireZ + front * cos);
+              e.earth.setX(k, wet ? 3 : 2);
+              b.exhaust = false; b.grow = wet ? 1.5 : .85; b.duration = b.life = .55 + Math.random() * .45; b.opacity = (wet ? .75 : .95) * (.35 + .65 * force);
+              b.vx = s.vx * .42 + cos * out + sin * back; b.vz = s.vz * .42 - sin * out + cos * back; b.vy = (1.6 + Math.random() * 3.4) * (.35 + .65 * force);
+            }
+          }
         }
       }
       if (emit) e.nextEmission = now + (c.quality === "low" ? 0.15 : 0.067 - .037 * s.drift);
@@ -289,6 +312,7 @@ export function TireEffects({
         const pz = z + rear * cos - offset * sin;
         e.puffPosition.setXYZ(slot,px,groundHeight(s.map,px,pz) + pipes.y - .02,pz);
         puff.exhaust = true;
+        puff.vy = 0;
         e.earth.setX(slot, 0);
         puff.duration = (c.car==="bmw-e30"?1.38:.95) - .58 * Math.min(1, s.speed / 90);
         puff.life = puff.duration;
@@ -310,7 +334,7 @@ export function TireEffects({
         e.puffPosition.setXYZ(
           i,
           e.puffPosition.getX(i) + puff.vx * dt,
-          e.puffPosition.getY(i) + dt * (puff.exhaust ? .11 + age * .72 : .43),
+          e.puffPosition.getY(i) + dt * (puff.vy ? (puff.vy -= 9.2 * dt) : puff.exhaust ? .11 + age * .72 : .43),
           e.puffPosition.getZ(i) + puff.vz * dt,
         );
         visible ||= puff.life > 0;

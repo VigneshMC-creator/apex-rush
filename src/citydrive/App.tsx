@@ -50,7 +50,7 @@ import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import {PhoneWheel} from "./PhoneWheel";
 import {PhoneWheelPanel} from "./PhoneWheelPanel";
-import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings } from "./settings";
+import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings ,storedGearbox,storeGearbox} from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 function ResolutionStatus({controls}:{controls:{current:Controls}}){
   const [resolution,setResolution]=useState(controls.current.renderResolution);
@@ -364,6 +364,8 @@ export function App() {
       c.right = !c.right;
       c.left = false;
     }
+    if (key === "KeyT") setGearbox(!c.manual);
+    if (key === "Period" || key === "Comma") { if (!c.manual) setGearbox(true); c.shift = key === "Period" ? 1 : -1; }
     if (key === "KeyK") c.stationRefuel=true;
     if (key === "KeyL") setLights((c.lights = !c.lights));
     if (key === "KeyJ") {
@@ -379,6 +381,9 @@ export function App() {
     if (key === "KeyU") setDoorNeon((c.doorNeon = !c.doorNeon));
     if (key === "KeyH") horn(channelVolume(soundRef.current,"effects"));
   };
+  const [manual,setManual]=useState(storedGearbox);controls.current.manual=manual;
+  const setGearbox=(on:boolean)=>{controls.current.manual=on;setManual(on);storeGearbox(on)};
+  useEffect(()=>{phoneWheel.onShift=way=>{if(!controls.current.manual)setGearbox(true);controls.current.shift=way};return ()=>{phoneWheel.onShift=undefined}},[phoneWheel]);
   const chosenPaint=useRef(storedGarage().paint);
   const fitWheels=(change:Partial<WheelSet>)=>{
     const c=controls.current,next={...originalWheels,...c.wheels?.[c.car],...change};
@@ -687,6 +692,8 @@ export function App() {
             <Group title="Region" wide>
               <button className="region-main" aria-pressed={map==="kaido"} disabled={sceneLocked} onClick={()=>{if(map!=="kaido")controls.current.travel?.("kaido");setMenu(false)}}>
                 <strong>Kaido Open World</strong><span>25 km of connected roads · forest, city, mountains and coast</span></button>
+              <button className="region-main" aria-pressed={map==="wilds"} disabled={sceneLocked} onClick={()=>{if(map!=="wilds")controls.current.travel?.("wilds");setMenu(false)}}>
+                <strong>Wild Coast Off-road</strong><span>8 km of trails · deep mud, river ford, forest, lakes and a pink-sky beach</span></button>
               <div className="region-cards" role="group" aria-label="Classic regions">{(["city","alpine","snow","dunes","highway","country","valley"] as RoadMap[]).map(id=>
                 <button key={id} aria-pressed={map===id} disabled={sceneLocked} onClick={()=>{controls.current.travel?.(id);setMenu(false)}}>{mapTitle[id]}</button>)}</div>
             </Group>
@@ -704,6 +711,10 @@ export function App() {
             <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Resolution adapts to keep driving smooth.</p></Group>
           </>}
           {tab==="controls"&&<>
+            <Group title="Gearbox" wide>
+              <Segment label="Transmission" value={manual?"manual":"auto"} options={[["auto","Automatic"],["manual","Manual"]]} onChange={v=>setGearbox(v==="manual")}/>
+              <p className="menu-hint">{manual?"Shift up with . and down with , or use the bumpers on a controller and the gear buttons on the phone wheel.":"The car changes gear for you."}</p>
+            </Group>
             <Group title="Steering">
               <Slider label="Steering sensitivity" value={steering} min={20} max={100} step={5} onChange={setSteering}/>
               <Toggle label="Tilt steering" on={gyro} onChange={()=>void toggleGyro()}/>

@@ -1,8 +1,8 @@
 /** Xbox-style controllers: left stick steers, the triggers are real pedals. */
 export type Pad={steer:number;gas:number;drift:boolean;boost:boolean;connected:boolean};
 const pad:Pad={steer:0,gas:0,drift:false,boost:false,connected:false},held:boolean[]=[];
-// Buttons that act like a key: Y camera, Start engine, B reset, up headlights.
-const keys:Record<number,string>={3:"KeyC",9:"KeyB",1:"KeyR",12:"KeyL",8:"Escape"};
+// Buttons that act like a key: the bumpers shift gear, Y camera, Start engine, B reset, up headlights.
+const keys:Record<number,string>={5:"Period",4:"Comma",3:"KeyC",9:"KeyB",1:"KeyR",12:"KeyL",8:"Escape"};
 /** Past a small dead zone the stick is gentle near its centre. */
 export const stick=(x:number)=>{const a=Math.abs(x);return a<.09?0:Math.sign(x)*Math.pow(Math.min(1,(a-.09)/.87),1.45)};
 export function readPad():Pad{

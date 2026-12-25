@@ -211,6 +211,8 @@ export function PlayerVehicle({
 }) {
   const { scene } = usePorscheFile(`./garage/${id}.glb`);
   const car = useMemo(() => { const made = prepareCar(scene, id); for (const m of new Set(made.reflective)) mirrorCoat(m);
+    // The whole car reads the same live picture, which is both truer and cheaper.
+    if (!remote) made.root.traverse(o => { if (o instanceof T.Mesh) for (const m of [o.material].flat()) if (m instanceof T.MeshStandardMaterial) mirrorCoat(m); });
     // New wheels are fitted to the hub, at the size of the ones they replace.
     made.root.updateMatrixWorld(true);
     const own = made.wheels.map(w => sortWheel(w.spin)), size = new T.Vector3(), box = new T.Box3(), hub = new T.Vector3();
@@ -221,7 +223,7 @@ export function PlayerVehicle({
     }), own);
     const calipers = new Map<T.MeshStandardMaterial, T.Color>();
     made.root.traverse(o => { if (o instanceof T.Mesh && o.material instanceof T.MeshStandardMaterial && /^(caliper|tex_caliper|tex_brembo|brakes?)$/i.test(o.material.name)) calipers.set(o.material, o.material.color.clone()); });
-    return { ...made, custom, calipers }; }, [scene, id]);
+    return { ...made, custom, calipers }; }, [scene, id, remote]);
   const contact = useMemo(() => new T.Vector3(), []);
   const up = useMemo(() => new T.Vector3(), []);
   const shadow = useShadow();
@@ -257,7 +259,7 @@ export function PlayerVehicle({
     for (const { mesh, cabin, tinted } of car.glazing)
       mesh.material = tinted;
     car.root.updateWorldMatrix(true, false);
-    car.scratches.update(car.root,drive.scratches);
+    car.scratches.update(car.root,drive.scratches,drive.dirt);
     car.cabin?.update(controls.current,drive,clock.elapsedTime,gl,scene,!exterior);
     up.setFromMatrixColumn(car.root.matrixWorld, 1).normalize();
     for (const { axle, spin, radius, height, front } of car.wheels) {

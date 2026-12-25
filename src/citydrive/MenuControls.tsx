@@ -38,6 +38,6 @@ export const paints=[
   ["#4b1f7a","Ultra violet"],["#d97aa0","Rose metallic"],["#8a5a2b","Copper bronze"],["#b69a63","Champagne gold"],["#5a5a42","Army olive"],
 ] as const;
 export const keyHelp=[
-  ["W A S D","Drive and steer"],["Space","Handbrake"],["Shift","Nitro"],["B","Start / stop engine"],["C","Change camera"],["R","Back to road"],
+  ["W A S D","Drive and steer"],["Space","Handbrake"],["Shift","Nitro"],["B","Start / stop engine"],["C","Change camera"],["R","Back to road"],["T","Automatic / manual"],[". / ,","Gear up / down"],
   ["L","Headlights"],["Q / E","Indicators"],["J","Wipers"],["H","Horn"],["M","Music"],["Esc","Menu"],
 ] as const;

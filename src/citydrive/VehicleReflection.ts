@@ -6,10 +6,11 @@ import {shadersWarming,startShaders} from "./ShaderWarmup";
  * so one can fade into the next, and each remembers where it was taken. */
 const mirror={mirrorA:{value:null as T.CubeTexture|null},mirrorB:{value:null as T.CubeTexture|null},mirrorMix:{value:0},mirrorOn:{value:0},
   mirrorFromA:{value:new T.Vector3()},mirrorFromB:{value:new T.Vector3()}};
+const coated=new WeakSet<T.Material>();
 /** A sharp mirror for the outermost surface. Reflections slide along the panels
  * as the car passes the scenery, instead of being painted onto them. */
 export function mirrorCoat(material:T.MeshStandardMaterial){
-  if(material.userData.mirrored)return;material.userData.mirrored=true;
+  if(coated.has(material))return;coated.add(material);
   const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
   material.customProgramCacheKey=()=>key+"/mirror";
   material.onBeforeCompile=(s,gl)=>{
@@ -19,23 +20,35 @@ export function mirrorCoat(material:T.MeshStandardMaterial){
       vec3 mirrored(samplerCube map,vec3 r,vec3 from){
         // Trees and barriers stand near the car, the sky does not.
         float near_=mix(11.,160.,smoothstep(.10,.55,abs(r.y)));vec3 d=r*near_+from;
-        return textureCube(map,normalize(d)).rgb;
-      }`).replace("#include <lights_fragment_maps>",`#include <lights_fragment_maps>
+        vec3 c=textureCube(map,normalize(d)).rgb;
+        // One bad pixel in the scene must never blacken the paint.
+        return c.x>=0.&&c.y>=0.&&c.z>=0.?min(c,vec3(24.)):vec3(.2);
+      }
+      vec3 sharp(vec3 r){
+        if(mirrorMix<.004)return mirrored(mirrorA,r,mirrorFromA);if(mirrorMix>.996)return mirrored(mirrorB,r,mirrorFromB);
+        return mix(mirrored(mirrorA,r,mirrorFromA),mirrored(mirrorB,r,mirrorFromB),mirrorMix);
+      }
+      vec3 soft(vec3 r,float level){vec3 c=mirrorMix>.5?textureLod(mirrorB,r,level).rgb:textureLod(mirrorA,r,level).rgb;return c.x>=0.&&c.y>=0.&&c.z>=0.?min(c,vec3(8.)):vec3(.2);}`).replace("#include <lights_fragment_maps>",`
       #if defined(USE_ENVMAP) && defined(RE_IndirectSpecular)
       if(mirrorOn>.5){
+        // Everything the car reflects comes straight from the live picture: one read
+        // for the light around, one for the base and one for the lacquer. The usual
+        // way reads and blends a dozen texels for each and costs far more.
+        vec3 out_=inverseTransformDirection(geometryNormal,viewMatrix);
+        iblIrradiance+=PI*soft(out_,6.6)*envMapIntensity;
+        float rough_=clamp(material.roughness,.02,1.);
+        vec3 lobe_=inverseTransformDirection(normalize(mix(reflect(-geometryViewDir,geometryNormal),geometryNormal,rough_*rough_)),viewMatrix);
         #ifdef USE_CLEARCOAT
-          vec3 coat_=geometryClearcoatNormal;
+          radiance+=soft(lobe_,clamp(8.6+2.*log2(rough_),2.5,7.))*envMapIntensity;
+          clearcoatRadiance+=sharp(inverseTransformDirection(reflect(-geometryViewDir,geometryClearcoatNormal),viewMatrix))*envMapIntensity;
         #else
-          vec3 coat_=geometryNormal;
+          radiance+=(rough_<.14?sharp(lobe_):soft(lobe_,clamp(8.6+2.*log2(rough_),0.,7.)))*envMapIntensity;
         #endif
-        vec3 bounce_=inverseTransformDirection(reflect(-geometryViewDir,coat_),viewMatrix);
-        vec3 seen_=min(mix(mirrored(mirrorA,bounce_,mirrorFromA),mirrored(mirrorB,bounce_,mirrorFromB),mirrorMix),vec3(24.))*envMapIntensity;
-        #ifdef USE_CLEARCOAT
-          clearcoatRadiance=seen_;
-        #else
-          radiance=mix(radiance,seen_,1.-smoothstep(.04,.16,material.roughness));
-        #endif
+      }else{
+      #include <lights_fragment_maps>
       }
+      #else
+      #include <lights_fragment_maps>
       #endif`);
   };
   material.needsUpdate=true;
@@ -95,9 +108,9 @@ export function createVehicleReflection() {
         warm = null;
         mirror.mirrorOn.value = 0;
       }
-      // Reserve extra render passes for wet asphalt and lower-end devices.
-      if (controls.weather !== "clear" || controls.quality === "low") return;
-      const desiredResolution = controls.quality === "high" ? 384 : 256;
+      // The lightest setting keeps to the plain sky.
+      if (controls.quality === "low") return;
+      const desiredResolution = controls.quality === "high" ? 320 : 256;
       if (!configured || resolution !== desiredResolution) {
         const type = gl.extensions.has("EXT_color_buffer_float") ? T.HalfFloatType : T.UnsignedByteType;
         targets.forEach(target => target.dispose());
@@ -120,7 +133,7 @@ export function createVehicleReflection() {
       const moved = (position.x - probe.position.x) ** 2 + (position.z - probe.position.z) ** 2;
       if (moved > 1e12 || (face === 6 && fps >= 16 &&
         now >= nextCapture && moved > 6 ** 2)) {
-        nextCapture = now + (fps < 32 ? 1.8 : fps < 45 ? 1.1 : controls.quality === "high" ? .6 : .9);
+        nextCapture = now + (fps < 40 ? 1.9 : 1.1);
         probe.position.copy(position);
         probe.position.y += height * 0.32;
         if (probe.coordinateSystem !== gl.coordinateSystem) {
@@ -153,16 +166,11 @@ export function createVehicleReflection() {
         gl.setRenderTarget(target, face);
         gl.render(scene, probe.children[face] as T.Camera);
         if (face === 5) {
-          target.texture.needsPMREMUpdate = true;
-          for (const material of materials) {
-            if (!material.envMap) material.needsUpdate = true;
-            material.envMap = target.texture;
-          }
           taken[buffer].copy(probe.position); fadeFrom = mirror.mirrorOn.value ? now : now - 1; mirror.mirrorOn.value = 1;
           buffer = 1 - buffer;
         }
         face++;
-        nextFace = now + (fps < 32 ? 0.10 : fps < 45 ? 0.05 : 0.022);
+        nextFace = now + (fps < 40 ? .13 : .07);
       } finally {
         gl.setRenderTarget(previousTarget, previousFace, previousMip);
         gl.shadowMap.autoUpdate = auto;

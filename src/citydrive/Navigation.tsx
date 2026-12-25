@@ -1,3 +1,5 @@
+import {WildNavigation} from "./WildNavigation";
+import {nearestTrail,wildRegion,wildRoute,wildTrails} from "./WildMap";
 import {railwaySpec} from "./Railway";
 import { useEffect, useMemo, useState } from "react";
 import {openPlaces,openRegion,openRoads,openRoute,snapToRoad} from "./OpenWorldMap";
@@ -57,7 +59,7 @@ export const places: Point[] = [
 ];
 const returns = [{ x: 0, z: -183, name: "Return to V City" }];
 export const mapTitle:Record<RoadMap,string>={
-  kaido:"Kaido Open World",
+  kaido:"Kaido Open World",wilds:"Wild Coast",
   city:"V City",highway:"Highway",country:"Country road",valley:"Ember Valley",alpine:"Alpine Pass",dunes:"Sand Dunes",snow:"Frost Summit"
 };
 export function scenicPin(map:RoadMap,z:number):Point{
@@ -84,6 +86,7 @@ function scenicStops(map:RoadMap):Point[]{
 }
 export function routeForMap(map:RoadMap,start:Point,end:Point,range=Infinity):Point[]{
   if(map==="kaido")return openRoute(start,end,range);
+  if(map==="wilds")return wildRoute(start,end,range);
   if(scenicLength(map))return scenicPath(map,start,end,range);
   if(map==="valley")return valleyRoute(start,end);
   if(map==="city")return route(start,end);
@@ -230,7 +233,10 @@ export function drawMap(
   ctx.lineWidth = city ? Math.max(3, zoom * 6) : 20;
   ctx.strokeStyle = "#31455a";
   ctx.beginPath();
-  if(c.map==="kaido"){
+  if(c.map==="wilds"){
+    for(const t of wildTrails){ctx.lineWidth=Math.max(4,zoom*6);ctx.beginPath();let on=false;for(let i=0;i<t.x.length;i++){const near=Math.abs(t.x[i]-s.x)<210&&Math.abs(t.z[i]-s.z)<160;if(near){if(on)ctx.lineTo(X(t.x[i]),Z(t.z[i]));else ctx.moveTo(X(t.x[i]),Z(t.z[i]))}on=near}ctx.stroke()}
+    ctx.beginPath();
+  } else if(c.map==="kaido"){
     for(const road of openRoads){
       ctx.lineWidth=Math.max(4,zoom*road.half*2);ctx.beginPath();let drawing=false;
       for(let i=0;i<road.x.length;i+=2){
@@ -264,7 +270,7 @@ export function drawMap(
     ? street(s)
     : c.map === "highway"
       ? "Highway"
-      : c.map==="kaido"?openRegion(s.x,s.z): c.map==="snow"?"Frost Summit · "+Math.max(0,30+s.z/1000).toFixed(1)+" km": c.map==="dunes"?"Sand Dunes · "+(12+s.z/1000).toFixed(1)+" km": c.map==="valley" ? "Ember Valley" : c.map==="alpine"?"Alpine Pass · "+Math.max(0,32+s.z/1000).toFixed(1)+" km" : "Country road";
+      : c.map==="kaido"?openRegion(s.x,s.z): c.map==="wilds"?wildRegion(s.x,s.z): c.map==="snow"?"Frost Summit · "+Math.max(0,30+s.z/1000).toFixed(1)+" km": c.map==="dunes"?"Sand Dunes · "+(12+s.z/1000).toFixed(1)+" km": c.map==="valley" ? "Ember Valley" : c.map==="alpine"?"Alpine Pass · "+Math.max(0,32+s.z/1000).toFixed(1)+" km" : "Country road";
   if (target) {
     const points = routeForMap(c.map,s,target,330);
     ctx.strokeStyle = "#ffbd57";
@@ -400,6 +406,8 @@ export function Navigation({
   };
   if(c.map==="kaido")return <KaidoNavigation c={c} here={here} set={set} route={c.destination?routeForMap(c.map,here,c.destination):[]}
     travel={p=>{const at=snapToRoad(p.x,p.z);c.spawn={x:at.x-Math.cos(at.yaw)*2.4,z:at.z+Math.sin(at.yaw)*2.4,yaw:at.yaw,speed:0};c.destination=undefined;c.reset++;close()}}/>;
+  if(c.map==="wilds")return <WildNavigation c={c} here={here} set={set} route={c.destination?routeForMap(c.map,here,c.destination):[]}
+    travel={p=>{const at=nearestTrail(p.x,p.z);c.spawn={x:at.x,z:at.z,yaw:at.yaw,speed:0};c.destination=undefined;c.reset++;close()}}/>;
   if(world)return <WorldNavigation c={c} close={close} refresh={()=>refresh(t=>t+1)} local={()=>setWorld(false)}/>;
   if(scenicLength(c.map))return <ScenicNavigation key={c.map} c={c} here={here} close={close} set={set} world={()=>setWorld(true)}/>;
   return (

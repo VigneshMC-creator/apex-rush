@@ -13,7 +13,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
   useLayoutEffect(()=>{raycaster.layers.enable(heroLayer)},[raycaster]);
   const display=useMemo(createDisplay,[]);
   const state=useMemo(()=>({
-    pending:0,signature:"",scale:.75,
+    pending:0,dpr:0,signature:"",scale:.75,eased:false,strained:0,choice:"",
     start:0,elapsed:0,cpu:0,frames:0,gpu:0,samples:[] as number[],
     query:null as WebGLQuery|null,active:false,
     look:"",things:0,warm:null as ReturnType<typeof startShaders>|null,known:-1,calm:0,began:0,settled:0,
@@ -41,13 +41,17 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     const c=controls.current,{width,height}=size,native=window.devicePixelRatio||1;
     const signature=[c.quality,c.twoK,c.weather==="rain-4k",width,height,native].join("/");
     if(width>0&&height>0&&signature!==state.signature){
-      state.signature=signature;
+      state.signature=signature;state.strained=0;
+      // The choice between 2K and sixty frames is made once, not at every change of window size.
+      const choice=c.quality+c.twoK;if(choice!==state.choice){state.choice=choice;state.eased=false}
       const limit=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
-      state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK);
+      state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK,state.eased);
       state.scale=startScale(c.quality,width*height*state.pending**2);
       state.frames=state.elapsed=state.cpu=state.samples.length=0;state.gpu=0;
     }
-    if(state.pending){setDpr(state.pending);state.pending=0}
+    if(state.pending){state.dpr=state.pending;state.pending=0}
+    // The page hands the canvas its first size again whenever it redraws. Ours stands.
+    if(state.dpr&&Math.abs(gl.getPixelRatio()-state.dpr)>.001)setDpr(state.dpr);
     state.start=performance.now();
     gl.info.reset();
     // DriveScene requests a shadow update when the scenery around the car changes.
@@ -104,8 +108,16 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       dpr:gl.getPixelRatio(),scale:state.scale,drawn:[image.width,image.height],...gl.info.render,...gl.info.memory,
     }});
     // Give up the finest edge smoothing before any sharpness, and take it back late.
-    const [least,most]=scaleRange(c.quality),load=state.gpu>0?state.gpu/gpuBudget[c.quality]:fps<45?1.2:.8;
-    if(load>1.12&&state.scale<least+(most-least)*.35)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
+    const [least,most]=scaleRange(c.quality),load=state.gpu>0?state.gpu/gpuBudget[c.quality]:fps<52?1.2:.8;
+    if(load>1.06)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
+    // Twice in a row over budget at the smallest size: stop drawing pixels the screen
+    // cannot show, and keep the drive at sixty.
+    state.strained=c.twoK&&!state.eased&&load>1.05&&state.scale<least+.04?state.strained+1:0;
+    if(state.strained>1){
+      state.eased=true;const {width,height}=size,native=window.devicePixelRatio||1;
+      state.pending=Math.min(state.dpr||9,renderDpr(c.quality,width,height,native,8192,c.weather==="rain-4k",c.twoK,true));
+      state.scale=startScale(c.quality,width*height*state.pending**2);state.gpu=0;state.frames=state.elapsed=state.cpu=state.samples.length=0;return;
+    }
     state.scale=scaleForBudget(c.quality,state.scale,state.gpu,fps,scaleRange(c.quality));
     state.frames=state.elapsed=state.cpu=state.samples.length=0;
   },1);

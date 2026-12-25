@@ -1,5 +1,6 @@
 import type Peer from "peerjs";
 import type {DataConnection} from "peerjs";
+import {Relay} from "./Relay.ts";
 
 /** A phone fixed to a steering wheel. The phone measures how far the wheel is
  * turned and sends it straight to the game on the computer. */
@@ -49,41 +50,59 @@ export function readWheelMessage(value:unknown):WheelInput|undefined{
   return {turn:between(m.t,-1,1),gas:between(m.g,0,1),brake:between(m.b,0,1),drift:m.d===1,boost:m.n===1};
 }
 
+/** Services that tell a device its own public address, and one that can carry the data. */
+export const iceServers=[{urls:["stun:stun.l.google.com:19302","stun:stun.cloudflare.com:3478"]},{urls:["turn:eu-0.turn.peerjs.com:3478","turn:us-0.turn.peerjs.com:3478"],username:"peerjs",credential:"peerjsp"}];
+
 /** The game's side: waits for one phone that knows the code. */
 export class PhoneWheel{
   status:"off"|"opening"|"waiting"|"connected"|"error"="off";
   code="";
   message="";
   onChange?:()=>void;
-  private peer?:Peer;private link?:DataConnection;private input=rest;private at=0;private round=0;private buzzed=0;
+  /** Called when a gear button on the phone is pressed: 1 up, -1 down. */
+  onShift?:(way:1|-1)=>void;
+  /** Direct is quickest. The relay works on networks that keep devices apart. */
+  route:"direct"|"relay"|""="";
+  private peer?:Peer;private link?:DataConnection;private input=rest;private at=0;private round=0;private buzzed=0;private relay?:Relay;private watch=0;
+  private paddle(data:unknown){const m=data as {k?:string;s?:number};if(m?.k!=="s")return false;if(m.s===1||m.s===-1)this.onShift?.(m.s);return true}
   private change(status:PhoneWheel["status"],message=""){this.status=status;this.message=message;this.onChange?.()}
   async open(){
     this.close();const round=++this.round,random=crypto.getRandomValues(new Uint8Array(6));
     this.code=Array.from(random,n=>letters[n%letters.length]).join("");this.change("opening");
+    // Both routes open at once, and either alone is enough to drive.
+    const relay=this.relay=new Relay("game",this.code);
+    relay.onOpen=()=>{if(round===this.round&&this.status==="opening")this.change("waiting")};
+    relay.onMessage=data=>{
+      if(round!==this.round)return;const m=data as {k?:string};if(this.paddle(data))return;
+      if(m?.k==="hi"){relay.send({k:"ok"});if(!this.link?.open){this.at=performance.now();this.route="relay";if(this.status!=="connected")this.change("connected")}return}
+      const input=readWheelMessage(data);if(input&&!this.link?.open){this.input=input;this.at=performance.now();if(this.status!=="connected"){this.route="relay";this.change("connected")}}
+    };
+    clearInterval(this.watch);
+    this.watch=setInterval(()=>{if(this.route==="relay"&&!this.link&&this.status==="connected"&&performance.now()-this.at>5000){this.input=rest;this.route="";this.change("waiting","The phone went quiet. Open the link on it again.")}},1000) as unknown as number;
     let PeerClient:typeof Peer;
-    try{PeerClient=(await import("peerjs")).default}catch{if(round===this.round)this.change("error","Could not load the connection. Check your internet and try again.");return}
+    try{PeerClient=(await import("peerjs")).default}catch{if(round===this.round&&!relay.open)this.change("error","Could not load the connection. Check your internet and try again.");return}
     if(round!==this.round)return;
-    const peer=this.peer=new PeerClient(room+this.code,{secure:true}),current=()=>round===this.round;
-    peer.on("open",()=>{if(current()&&!this.link)this.change("waiting")});
+    const peer=this.peer=new PeerClient(room+this.code,{secure:true,config:{iceServers}}),current=()=>round===this.round;
+    peer.on("open",()=>{if(current()&&this.status==="opening")this.change("waiting")});
     peer.on("connection",link=>{
       if(!current()||link.metadata?.kind!=="apex-wheel"){link.close();return}
       // The newest phone wins, so reloading the page on the phone just works.
       const old=this.link;this.link=link;old?.close();
-      link.on("open",()=>{if(this.link===link)this.change("connected")});
-      link.on("data",data=>{const input=this.link===link?readWheelMessage(data):undefined;if(input){this.input=input;this.at=performance.now()}});
-      const gone=()=>{if(this.link!==link)return;this.link=undefined;this.input=rest;if(current())this.change("waiting","The phone disconnected. Open the link on it again.")};
+      link.on("open",()=>{if(this.link===link){this.route="direct";this.change("connected")}});
+      link.on("data",data=>{if(this.link===link&&this.paddle(data))return;const input=this.link===link?readWheelMessage(data):undefined;if(input){this.input=input;this.at=performance.now()}});
+      const gone=()=>{if(this.link!==link)return;this.link=undefined;this.route="";this.input=rest;if(current())this.change("waiting","The phone disconnected. Open the link on it again.")};
       link.on("close",gone);link.on("error",gone);
     });
     peer.on("disconnected",()=>{if(current()&&!peer.destroyed)try{peer.reconnect()}catch{/* The link to the phone does not need the server. */}});
-    peer.on("error",error=>{if(current()&&!this.link)this.change("error",error.type==="network"||error.type==="server-error"?"No connection to the pairing service. Check your internet and try again.":"Pairing failed. Try again.")});
+    peer.on("error",error=>{if(current()&&!this.link&&!relay.open&&this.status!=="connected")this.change("error",error.type==="network"||error.type==="server-error"?"No connection to the pairing service. Check your internet and try again.":"Pairing failed. Try again.")});
   }
-  close(){this.round++;this.link?.close();this.peer?.destroy();this.link=this.peer=undefined;this.input=rest;this.at=0;this.code="";this.change("off")}
+  close(){this.round++;clearInterval(this.watch);this.relay?.send({k:"bye"});this.relay?.close();this.relay=undefined;this.route="";this.link?.close();this.peer?.destroy();this.link=this.peer=undefined;this.input=rest;this.at=0;this.code="";this.change("off")}
   /** The latest input, or nothing when the phone has gone quiet. */
-  read(now=performance.now()):WheelInput|undefined{return this.status==="connected"&&now-this.at<600?this.input:undefined}
+  read(now=performance.now()):WheelInput|undefined{return this.status==="connected"&&now-this.at<(this.route==="relay"?1200:600)?this.input:undefined}
   /** Lets the wheel tremble with a crash or rough ground, on phones that can. */
   buzz(strength:number,now=performance.now()){
-    if(strength<.08||now-this.buzzed<140||!this.link?.open)return;this.buzzed=now;
-    try{this.link.send({k:"v",ms:Math.round(20+Math.min(1,strength)*110)})}catch{/* Not worth a retry. */}
+    if(strength<.08||now-this.buzzed<(this.link?.open?140:450)||this.status!=="connected")return;this.buzzed=now;
+    try{(this.link?.open?this.link:this.relay)?.send({k:"v",ms:Math.round(20+Math.min(1,strength)*110)})}catch{/* Not worth a retry. */}
   }
 }
 /** Opens the same page on a phone. A phone cannot reach "localhost", so a copy

@@ -15,7 +15,7 @@ export function PhoneWheelPanel({wheel}:{wheel:PhoneWheel}){
     <button className="action" onClick={()=>void wheel.open()}>Connect a phone</button>
     {wheel.message&&<p className="menu-hint" role="alert">{wheel.message}</p>}</>;
   if(wheel.status==="connected")return <>
-    <p className="menu-hint" role="status">Phone connected. Turn the wheel to check it.</p>
+    <p className="menu-hint" role="status">Phone connected. Turn the wheel to check it.{wheel.route==="relay"&&" It is using the internet relay. For the quickest steering, put the phone and this computer on the same Wi-Fi."}</p>
     <div className="wheel-meter" aria-hidden="true"><i style={{left:50-turn*50+"%"}}/></div>
     <button className="action" onClick={()=>wheel.close()}>Disconnect phone</button></>;
   return <div className="wheel-pair">

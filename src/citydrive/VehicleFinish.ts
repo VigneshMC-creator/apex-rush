@@ -18,8 +18,8 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     roughness: 0.24,
     metalness: source.vertexColors ? 0.34 : 0.56,
     clearcoat: 1,
-    clearcoatRoughness: 0.018,
-    envMapIntensity: 1.6,
+    clearcoatRoughness: 0.01,
+    envMapIntensity: 1.85,
   });
 }
 
@@ -55,7 +55,7 @@ export function paintDetail(material: T.MeshStandardMaterial, unitsPerMeter = 1)
           vec3 flakePoint = paintPoint * paintFlakeScale;
           float detail = 1. - smoothstep(.35, 1.2, length(fwidth(flakePoint)));
           float flake = fract(sin(dot(floor(flakePoint), vec3(12.9898,78.233,39.425))) * 43758.5453);
-          diffuseColor.rgb *= 1. + (flake - .5) * .05 * detail;
+          diffuseColor.rgb *= 1. + (flake - .5) * .022 * detail;
         }`);
   };
 }
@@ -183,19 +183,19 @@ export function rubberDetail(
 }
 
 export function scratchFinish(){
-  const damage={value:new T.Vector4()},carSpace={value:new T.Matrix4()};
+  const damage={value:new T.Vector4()},dirt={value:0},carSpace={value:new T.Matrix4()};
   return {
     apply(material:T.MeshStandardMaterial){
       const compile=material.onBeforeCompile,cacheKey=material.customProgramCacheKey();
       material.customProgramCacheKey=()=>cacheKey+"/surface-scratches";
       material.onBeforeCompile=(shader,renderer)=>{
         compile.call(material,shader,renderer);
-        shader.uniforms.scratchDamage=damage;shader.uniforms.scratchCarSpace=carSpace;
+        shader.uniforms.scratchDamage=damage;shader.uniforms.carDirt=dirt;shader.uniforms.scratchCarSpace=carSpace;
         shader.vertexShader=shader.vertexShader
           .replace("#include <common>","#include <common>\nuniform mat4 scratchCarSpace; varying vec3 scratchPoint;")
           .replace("#include <project_vertex>","scratchPoint=(scratchCarSpace*modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>");
         shader.fragmentShader=shader.fragmentShader
-          .replace("#include <common>","#include <common>\nuniform vec4 scratchDamage; varying vec3 scratchPoint;\nfloat scratchHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nfloat scratchNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(scratchHash(i),scratchHash(i+vec2(1.,0.)),f.x),mix(scratchHash(i+vec2(0.,1.)),scratchHash(i+vec2(1.)),f.x),f.y);}")
+          .replace("#include <common>","#include <common>\nuniform vec4 scratchDamage; uniform float carDirt; varying vec3 scratchPoint; float dirtCover=0.;\nfloat scratchHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nfloat scratchNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(scratchHash(i),scratchHash(i+vec2(1.,0.)),f.x),mix(scratchHash(i+vec2(0.,1.)),scratchHash(i+vec2(1.)),f.x),f.y);}")
           .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
             { vec3 p=scratchPoint;
             float sideDamage=p.x<0.?scratchDamage.x:scratchDamage.y;
@@ -213,11 +213,24 @@ export function scratchFinish(){
             float scuffMask=area*(.28+.45*thin+.5*wide),exposed=area*max(wide*.9,thin*.55)*step(.12,wear);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.17,.165),min(1.,scuffMask)*.7);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.54,.51),min(1.,exposed)*.85);
-            roughnessFactor=mix(roughnessFactor,.83,min(1.,scuffMask)); }
-          `);
+            roughnessFactor=mix(roughnessFactor,.83,min(1.,scuffMask));
+            // Mud: caked along the sills and behind the wheels, spattered higher up.
+            if(carDirt>.004){
+              float high=clamp((p.y+.70)/1.25,0.,1.),flank=mix(p.z,p.x,endMask);
+              float drops=scratchNoise(vec2(flank,p.y)*8.+p.x*2.)*.45+scratchNoise(vec2(flank,p.y)*27.)*.33+scratchNoise(vec2(flank,p.y)*3.1+9.)*.42;
+              float arch=max(1.-abs(abs(p.z)-1.35)*1.5,0.)*.22+smoothstep(1.6,2.3,p.z)*.20;
+              dirtCover=smoothstep(.02,.20,carDirt*1.30-high*1.02+arch*carDirt+(drops-.62)*.95);
+              vec3 clay=vec3(.092,.060,.036)*(.62+.75*scratchNoise(vec2(flank,p.y)*14.));
+              diffuseColor.rgb=mix(diffuseColor.rgb,clay,dirtCover*.95);roughnessFactor=mix(roughnessFactor,.90,dirtCover);
+            } }
+          `).replace("#include <metalnessmap_fragment>","#include <metalnessmap_fragment>\nmetalnessFactor*=1.-dirtCover;").replace("#include <lights_physical_fragment>",`#include <lights_physical_fragment>
+            #ifdef USE_CLEARCOAT
+              material.clearcoat*=1.-dirtCover*.96;
+            #endif`);
       };
     },
-    update(root:T.Object3D,values:readonly number[]){
+    update(root:T.Object3D,values:readonly number[],mud=0){
+      dirt.value=mud;
       damage.value.set(values[0]??0,values[1]??0,values[2]??0,values[3]??0);
       const rig=root.parent;
       if(rig){rig.updateWorldMatrix(true,false);carSpace.value.copy(rig.matrixWorld).invert()}

@@ -1,18 +1,20 @@
 export type GraphicsQuality="low"|"medium"|"high";
 
-export function renderDpr(quality:GraphicsQuality,width:number,height:number,nativeDpr:number,maxBuffer=8192,rain4k=false,twoK=false){
+export function renderDpr(quality:GraphicsQuality,width:number,height:number,nativeDpr:number,maxBuffer=8192,rain4k=false,twoK=false,eased=false){
   const pixels=Math.max(1,width*height);
   const budget=rain4k?8294400:quality==="high"?4500000:quality==="medium"?2200000:1100000;
   const cap=rain4k?Math.max(nativeDpr,2):quality==="high"?nativeDpr:quality==="medium"?Math.min(nativeDpr,1.75):Math.min(nativeDpr,1);
   // 2K draws 2560 by 1440 pixels, or as many in the shape of this window, on any screen.
+  // If the graphics chip cannot hold sixty frames that way, it draws what the screen can show.
+  if(twoK&&eased&&!rain4k)twoK=false;
   if(twoK&&!rain4k)return Math.max(.35,Math.min(Math.sqrt(twoKPixels/pixels),maxBuffer/Math.max(1,width),maxBuffer/Math.max(1,height)));
   return Math.max(.35,Math.min(cap,Math.sqrt(budget/pixels),maxBuffer/Math.max(1,width),maxBuffer/Math.max(1,height)));
 }
 export const twoKPixels=2560*1440;
 /** How large the world is drawn compared with the screen, lowest and highest. */
-export const scaleRange=(quality:GraphicsQuality):[number,number]=>quality==="high"?[.60,1]:quality==="medium"?[.56,.90]:[.45,.80];
+export const scaleRange=(quality:GraphicsQuality):[number,number]=>quality==="high"?[.46,1]:quality==="medium"?[.44,.90]:[.38,.80];
 /** Milliseconds of graphics work per frame that leave room for a steady drive. */
-export const gpuBudget={low:13,medium:15.5,high:17.5} as const;
+export const gpuBudget={low:11.5,medium:12.8,high:13.4} as const;
 /** A first guess from the number of pixels on screen. The timer corrects it. */
 export function startScale(quality:GraphicsQuality,pixels:number){
   const [low,high]=scaleRange(quality),aim=quality==="high"?1150000:quality==="medium"?950000:560000;
@@ -23,7 +25,7 @@ export function startScale(quality:GraphicsQuality,pixels:number){
 export function scaleForBudget(quality:GraphicsQuality,scale:number,gpu:number,fps:number,[low,high]:[number,number]){
   const budget=gpuBudget[quality];
   // Without a timer, only the frame rate can tell.
-  const load=gpu>0?gpu/budget:fps<38?1.25:fps>56?.85:1;
+  const load=gpu>0?gpu/budget:fps<52?1.25:fps>58?.85:1;
   if(load>.90&&load<1.08)return scale;
   const next=scale*Math.pow(1/load,load>1?.55:.32);
   return Math.min(high,Math.max(low,scale+Math.max(-.10,Math.min(.05,next-scale))));

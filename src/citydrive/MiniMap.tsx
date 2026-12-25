@@ -1,3 +1,4 @@
+import {wildCoast,wildLakes,wildTrails} from "./WildMap";
 import { useEffect, useRef } from "react";
 import type { Controls } from "./DriveScene";
 import type { Drive } from "./physics";
@@ -27,6 +28,11 @@ export function MiniMap({ controls }: {controls:{current:Controls}}) {
       if(map==="kaido"){
         ctx.strokeStyle="#0b141bcc";for(const r of roadPaths()){ctx.lineWidth=r.width+5;ctx.stroke(r.path)}
         ctx.strokeStyle="#d5dde0";for(const r of roadPaths()){ctx.lineWidth=r.width;ctx.stroke(r.path)}
+      } else if(map==="wilds"){
+        ctx.fillStyle="#2f6f86cc";ctx.beginPath();ctx.moveTo(-1100,-1300);for(let i=-1100;i<=1100;i+=40)ctx.lineTo(i,wildCoast(i));ctx.lineTo(1100,-1300);ctx.fill();
+        for(const l of wildLakes){ctx.beginPath();ctx.ellipse(l.x,l.z,l.halfX,l.halfZ,0,0,7);ctx.fill()}
+        for(const [color,wide] of [["#0b141bcc",9],["#d9c3a0",5]] as const){ctx.strokeStyle=color;ctx.lineWidth=wide;for(const t of wildTrails){ctx.beginPath();for(let i=0;i<t.x.length;i+=2)ctx.lineTo(t.x[i],t.z[i]);ctx.stroke()}}
+        ctx.beginPath();
       } else if(map==="alpine"||map==="dunes"||map==="snow"){for(let i=z-140;i<z+140;i+=2)ctx.lineTo((map==="snow"?snowX:map==="dunes"?duneX:passX)(i),i)} else if (map === "valley") {
         ctx.fillStyle="#296679";ctx.fillRect(-1300,-100,2400,200);
         for(const p of valleyLoop) ctx.lineTo(p.x,p.z);

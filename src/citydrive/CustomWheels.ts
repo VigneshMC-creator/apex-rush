@@ -1,5 +1,6 @@
 import * as T from "three";
 import {rubberDetail} from "./VehicleFinish";
+import {mirrorCoat} from "./VehicleReflection";
 import type {TyreId,WheelSet} from "./WheelSets";
 
 const {cos,sin,PI,hypot,pow,abs,min,max}=Math;
@@ -108,7 +109,7 @@ export function customWheels(places:Place[],own:OwnWheel[]){
       const key=JSON.stringify(set);if(key===applied)return;applied=key;clear();
       const all=set.rim!=="factory"||set.size>0,rubberOnly=!all&&set.tyre!=="road",change=all||rubberOnly;
       const color=set.color||bodyColor,shine=T.MathUtils.clamp(new T.Color(color).getHSL({h:0,s:0,l:0}).l*1.6,0,1);
-      const make=(m:T.Material)=>{owned.push(m);return m};
+      const make=(m:T.Material)=>{owned.push(m);if(m instanceof T.MeshStandardMaterial)mirrorCoat(m);return m};
       const face=make(new T.MeshStandardMaterial({color,metalness:.55+.4*shine,roughness:.26-.10*shine,envMapIntensity:1.25}));
       const lip=make(new T.MeshStandardMaterial({color:"#dfe3e6",metalness:1,roughness:.11,envMapIntensity:1.3})),dark=make(new T.MeshStandardMaterial({color:new T.Color(color).multiplyScalar(.30),metalness:.6,roughness:.42}));
       const steel=make(new T.MeshStandardMaterial({color:"#b9bec3",metalness:.95,roughness:.28})),lug=make(new T.MeshStandardMaterial({color:"#0b0c0c",metalness:0,roughness:.93,envMapIntensity:.4})),disc=make(new T.MeshStandardMaterial({color:"#6f7276",metalness:.95,roughness:.36,side:T.DoubleSide}));

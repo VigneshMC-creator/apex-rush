@@ -6,7 +6,11 @@ Settings → Car also fits alloy wheels (seven designs, nine colours, three size
 
 ## Phone as a steering wheel
 
-Open Settings → Controls → Connect a phone, scan the code with the phone and tap Connect. Fix the phone flat to any steering wheel with its screen facing you, hold the wheel straight and tap Set centre. Turns sets how far the wheel goes from lock to lock. The phone page needs HTTPS for its motion sensor, so it opens the published game even when the computer runs a local copy. Both devices need internet to pair.
+Open Settings → Controls → Connect a phone, scan the code with the phone and tap Connect. Fix the phone flat to any steering wheel with its screen facing you, hold the wheel straight and tap Set centre. Turns sets how far the wheel goes from lock to lock. The phone page needs HTTPS for its motion sensor, so it opens the published game even when the computer runs a local copy. Both devices need internet to pair. The phone connects straight to the computer where the network allows it. Where it does not, as on many office and mobile networks, the steering passes through a public message service (EMQX or HiveMQ) instead. Only the wheel angle, pedals and gear buttons are sent, sealed with the pairing code, and the code itself is never sent.
+
+## Gearbox, weather and off-road
+
+Press T for an automatic or manual gearbox. In manual, shift with . and , or with the bumpers of a controller or the gear buttons on the phone. Rain brings thunder and lightning. Wild Coast, under Settings → World, is an off-road region with mud, a river ford, forest trails, two lakes and a beach. Mud slows the car and sticks to it, water washes it off, and all-terrain or mud tyres help.
 
 ## Run and check
 

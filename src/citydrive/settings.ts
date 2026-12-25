@@ -26,6 +26,8 @@ const chaseKey="apex.chase.size";
 /** How large the car appears from behind, in percent. */
 export function storedChaseSize(){try{const v=Number(localStorage.getItem(chaseKey));if(v>=80&&v<=140)return v}catch{}return 100}
 export function storeChaseSize(v:number){try{localStorage.setItem(chaseKey,String(v))}catch{/* Session only */}}
+export function storedGearbox(){try{return localStorage.getItem("apex.gearbox")==="manual"}catch{return false}}
+export function storeGearbox(manual:boolean){try{localStorage.setItem("apex.gearbox",manual?"manual":"auto")}catch{/* Session only */}}
 export function storedTwoK(){try{return localStorage.getItem(twoKKey)==="on"}catch{return false}}
 export function storeTwoK(on:boolean){try{localStorage.setItem(twoKKey,on?"on":"off")}catch{/* Session only */}}
 export function restore(low: boolean): Settings {
@@ -48,7 +50,7 @@ export function restore(low: boolean): Settings {
       quality: ["low", "medium", "high"],
       car: cars as readonly string[],
       weather: Object.keys(weatherOptions),
-      map: ["kaido", "city", "country", "highway", "valley", "alpine","dunes","snow"],
+      map: ["kaido", "wilds", "city", "country", "highway", "valley", "alpine","dunes","snow"],
       time: ["day", "evening", "night"],
       neonColor: Object.keys(neonColors),
     })) {

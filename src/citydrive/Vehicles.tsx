@@ -256,6 +256,7 @@ export function Exterior({
     }
 
     for (const m of new Set(reflective)) mirrorCoat(m);
+    if (!remote) body.traverse(o => { if (o instanceof T.Mesh) for (const m of [o.material].flat()) if (m instanceof T.MeshStandardMaterial) mirrorCoat(m); });
     const own = wheels.map(w => sortWheel(w.roll)), box = new T.Box3(), size = new T.Vector3();
     const custom = customWheels(wheels.map((w, i) => {
       box.makeEmpty(); for (const o of own[i].tyre) box.expandByObject(o);
@@ -297,7 +298,7 @@ export function Exterior({
     if (!active) return;
     const s = sim.current;
     car.body.updateWorldMatrix(true, false);
-    car.scratches.update(car.body,s.scratches);
+    car.scratches.update(car.body,s.scratches,s.dirt);
     car.bodyUp.setFromMatrixColumn(car.body.matrixWorld, 1).normalize();
     for (const wheel of car.wheels) {
       const offset = wheel.pivot.z;

@@ -40,13 +40,14 @@ function build(map:RoadMap,shadow:T.Texture){
       float core=exp(-r*r*46.)*3.2,halo=pow(1.-r,3.)*.26,streak=exp(-abs(q.y)*34.)*pow(1.-abs(q.x),3.)*.30;gl_FragColor=vec4(vTint*(core+halo+streak),1.);}`});
   const flare=new T.Points(glare,shine);flare.frustumCulled=false;flare.renderOrder=905;flare.name="Traffic lamps";
   flare.onBeforeRender=gl=>{shine.uniforms.tall.value=gl.getCurrentViewport(port).w};group.add(flare);trash.push(glare,shine);
-  // Light on the road: a pair of beams ahead, drawn on the asphalt itself.
-  const pool=new T.InstancedMesh(new T.PlaneGeometry(1,1,1,1).rotateX(-Math.PI/2),new T.ShaderMaterial({uniforms:{power:night},transparent:true,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+  // Light on the road: a pair of beams ahead. It brightens the asphalt that is there,
+  // grain, paint and all, instead of laying a flat colour over it.
+  const pool=new T.InstancedMesh(new T.PlaneGeometry(1,1,1,1).rotateX(-Math.PI/2),new T.ShaderMaterial({uniforms:{power:night},transparent:true,depthWrite:false,blending:T.CustomBlending,blendSrc:T.DstColorFactor,blendDst:T.OneFactor,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
     vertexShader:"varying vec2 v;varying float vFar;void main(){v=uv;vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);vFar=-p.z;gl_Position=projectionMatrix*p;}",
     fragmentShader:`varying vec2 v;varying float vFar;uniform float power;void main(){float t=1.-v.y,x=(v.x-.5)*2.;
       float w=.16+.62*t,a=exp(-pow((x-.17)/w,2.)*2.2)+exp(-pow((x+.17)/w,2.)*2.2);
       float along=smoothstep(0.,.10,t)*pow(1.-t,1.5)*(1.+1.4*exp(-t*7.));
-      gl_FragColor=vec4(vec3(1.,.93,.78)*a*along*.17*power*(1.-smoothstep(120.,200.,vFar)),1.);}`}),total);
+      gl_FragColor=vec4(vec3(1.,.93,.78)*a*along*3.4*power*(1.-smoothstep(120.,200.,vFar))*smoothstep(2.,13.,vFar),1.);}`}),total);
   pool.instanceMatrix.setUsage(T.DynamicDrawUsage);pool.frustumCulled=false;pool.count=0;pool.renderOrder=904;pool.name="Traffic beams";group.add(pool);trash.push(pool,pool.geometry,pool.material as T.Material);
   const paint=kinds.map((k,i)=>new T.Color(fleet[k].paints[(i*5+(i>>3))%fleet[k].paints.length]));
   const state=kinds.map(()=>({x:NaN,z:0,yaw:0,turn:0,lean:0,roll:0,brake:0,front:0,wait:0}));

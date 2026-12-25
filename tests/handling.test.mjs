@@ -202,3 +202,24 @@ test("every car has its model, and the six new ones a cabin too", () => {
   for (const car of ["huracan-lp", "bmw-m4", "evo-ix", "raptor", "challenger", "mustang"]) assert.ok(existsSync(`public/garage/${car}-cabin.glb`), car + " cabin");
   for (const [car, s] of Object.entries(vehicleSpecs)) assert.ok(Math.abs(s.front - s.rear - s.wheelbase) < .03, car + " axles match its wheelbase");
 });
+
+import { packet, packets, seal } from "../src/citydrive/Relay.ts";
+test("the relay reads back what it writes, in pieces of any size", () => {
+  const bodies = [[1, 2, 3], Array.from({ length: 200 }, (_, i) => i % 256), []], all = bodies.flatMap((b, i) => [...packet(0x30 + i, b)]);
+  for (const cut of [1, 3, 50, 1000]) {
+    const got = []; let rest = new Uint8Array(0);
+    for (let i = 0; i < all.length; i += cut) { const piece = all.slice(i, i + cut); rest = packets(Uint8Array.from([...rest, ...piece]), (t, b) => got.push([t, [...b]])); }
+    assert.deepEqual(got, bodies.map((b, i) => [0x30 + i, b])); assert.equal(rest.length, 0);
+  }
+  assert.equal(seal("k", "5{}"), seal("k", "5{}")); assert.notEqual(seal("k", "5{}"), seal("k", "6{}")); assert.notEqual(seal("k", "5{}"), seal("j", "5{}"));
+});
+
+test("the manual box obeys the driver, protects the engine and pulls less in a tall gear", () => {
+  const run = (gear, seconds) => { const d = new Drive("country"); d.closedCourse = true; const k = { gas: 1, turn: 0, boost: false, drift: false, manual: true };
+    for (let i = 0; i < 20; i++) d.step(k, "bmw-m2", 1 / 120); while (d.gear < gear) d.shiftGear(1); for (let i = 0; i < seconds * 120; i++) d.step(k, "bmw-m2", 1 / 120); return d; };
+  const first = run(1, 6), third = run(3, 2), low = run(1, 2);
+  assert.equal(first.gear, 1, "it never changes up on its own"); assert.ok(first.speed < 66, `the limiter holds first gear at ${first.speed.toFixed(0)}`);
+  assert.ok(low.speed > third.speed * 1.25, "third is slow away from rest");
+  const fast = run(4, 9); assert.ok(fast.speed > 100); fast.shiftGear(-1); fast.shiftGear(-1); fast.shiftGear(-1); assert.ok(fast.gear > 1, "no shift that would over-rev");
+  const auto = new Drive("country"); auto.closedCourse = true; for (let i = 0; i < 720; i++) auto.step({ gas: 1, turn: 0, boost: false, drift: false }, "bmw-m2", 1 / 120); assert.ok(auto.gear > 2);
+});

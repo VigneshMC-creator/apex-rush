@@ -235,7 +235,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
           normal=normalize(normal+(viewMatrix*vec4(w.x,0.,w.y,0.)).xyz*(.03+.15*seaFar)*${calm.toFixed(2)});`)
         .replace("#include <opaque_fragment>",`{
           vec3 look_=normalize(vViewPosition),up_=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz),back_=reflect(-look_,normal);
-          float rise=dot(back_,up_),shine_=.03+.97*pow(1.-max(0.,dot(normal,look_)),5.);
+          float rise=dot(back_,up_),shine_=.03+.97*pow(clamp(1.-dot(normal,look_),0.,1.),5.);
           float trees_=(1.-smoothstep(.07,.17,rise+.05*(landNoise(seaPoint.xz*vec2(.35,.06))-.5)))*${wooded.toFixed(2)};
           outgoingLight=mix(outgoingLight,bankTone,trees_*shine_*.85);diffuseColor.a=max(diffuseColor.a,shine_*smoothstep(.0,.2,deep));
         }

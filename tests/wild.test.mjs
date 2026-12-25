@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { Drive } from "../src/citydrive/physics.ts";
+import { beachGlow, nearestTrail, wildCoast, wildDepth, wildFeel, wildGround, wildLakes, wildPlaces, wildRadius, wildRoute, wildScenery, wildSpawn, wildTrails } from "../src/citydrive/WildMap.ts";
+
+const go = { gas: 1, turn: 0, boost: false, drift: false, tyre: "mud" };
+test("every trail can be driven: gentle banks, shallow fords and nothing in the way", () => {
+  const { woods, palms, rocks } = wildScenery();
+  assert.ok(woods.length > 6000 && palms.length > 100 && rocks.length > 150);
+  for (const t of wildTrails)
+    for (let i = 1; i < t.x.length; i++) {
+      const slope = Math.abs(wildGround(t.x[i], t.z[i]) - wildGround(t.x[i - 1], t.z[i - 1])) / Math.hypot(t.x[i] - t.x[i - 1], t.z[i] - t.z[i - 1]);
+      assert.ok(slope < 0.34, `${t.name} rises ${slope.toFixed(2)} at ${t.s[i].toFixed(0)} m`);
+      assert.ok(wildDepth(t.x[i], t.z[i]) < 0.62, `${t.name} is flooded at ${t.s[i].toFixed(0)} m`);
+    }
+  for (const o of [...woods, ...palms, ...rocks]) if (wildRadius(o)) assert.ok(nearestTrail(o.x, o.z).distance > wildRadius(o) + 1.6, "a trail is blocked");
+});
+test("mud, sand, water and the pink sky are where they belong", () => {
+  const at = (name) => wildPlaces.find((p) => p.name === name), feel = (name) => wildFeel(at(name).x, at(name).z);
+  assert.ok(feel("Bog Forest").mud > 0.8 && feel("Bog Forest").grip < feel("Base Camp").grip);
+  assert.ok(feel("Sunset Beach").sand > 0.8 && feel("River Ford").water > 0.2);
+  for (const l of wildLakes) assert.ok(wildDepth(l.x, l.z) > 3);
+  assert.ok(beachGlow(0, wildCoast(0) + 20) === 1 && beachGlow(150, 20) === 0);
+});
+test("routes reach every place along the trails", () => {
+  for (const p of wildPlaces) {
+    const r = wildRoute(wildSpawn, p), end = r.at(-1);
+    assert.ok(r.length > 1 && Math.hypot(end.x - p.x, end.z - p.z) < 1, p.name);
+    for (let i = 2; i < r.length - 1; i++) assert.ok(Math.hypot(r[i].x - r[i - 1].x, r[i].z - r[i - 1].z) < 16, p.name + " jumps between trails");
+  }
+});
+test("a pickup drives out of the mud, collects dirt, and deep water turns it back", () => {
+  const d = new Drive("wilds"), p = wildPlaces.find((q) => q.name === "Bog Forest"), t = nearestTrail(p.x, p.z);
+  d.x = d.previousX = t.x; d.z = d.previousZ = t.z; d.yaw = d.previousYaw = t.yaw;
+  let far = 0; for (let i = 0; i < 600; i++) { d.step(go, "raptor", 1 / 120); far = Math.max(far, d.speed); }
+  assert.ok(far > 14, `only ${far.toFixed(0)} km/h in mud`); assert.ok(d.dirt > 0.05); assert.ok(Number.isFinite(d.y ?? d.rideHeight));
+  const l = wildLakes[0], w = new Drive("wilds"); w.x = w.previousX = l.x - l.halfX * 1.25; w.z = w.previousZ = l.z; w.yaw = w.previousYaw = -Math.PI / 2; w.vx = 12;
+  for (let i = 0; i < 900; i++) w.step(go, "raptor", 1 / 120);
+  assert.ok(wildDepth(w.x, w.z) < 1.6, `it sits ${wildDepth(w.x, w.z).toFixed(1)} m deep`);
+  w.reset(); assert.ok(nearestTrail(w.x, w.z).distance < 1);
+});

@@ -210,6 +210,10 @@ export function Ridge({ dusk }: { dusk: boolean }) {
     </group>
   );
 }
+/** How far the pink evening glow of the open beach has taken over the sky, 0 to 1. */
+export const skyGlow={value:0};
+/** Brightness of a lightning flash at this moment, 0 to 1. */
+export const lightning={value:0};
 export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { night:boolean; sunset: boolean; overcast?: boolean;dusty?:boolean }) {
   const clouds = useMemo(() => {
     const size = 128;
@@ -233,7 +237,7 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
       moonMap:{value:moonMap},
       night: {value:false}, evening: { value: false },
       overcast: { value: false },dusty:{value:false},lightDirection:{value:new T.Vector3()},
-      noiseMap: { value: clouds },
+      noiseMap: { value: clouds },glow:skyGlow,flash:lightning,
     }),
     [clouds,moonMap],
   );
@@ -257,6 +261,7 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
         fragmentShader={`
           varying vec3 direction;
           uniform bool night, evening;
+          uniform float glow,flash;
           uniform sampler2D moonMap;
           uniform sampler2D noiseMap;
           uniform bool overcast,dusty;
@@ -270,7 +275,7 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
               vec2 uv=vec2(dot(d,right),dot(d,cross(right,center)))/.052;
               float r=length(uv);
               vec3 disc=texture2D(moonMap,vec2(.5,.515)+uv*vec2(.387,.421)).rgb;
-              vec3 glow=vec3(.055,.065,.085)*exp(-3.*abs(r-1.));
+              vec3 halo_=vec3(.055,.065,.085)*exp(-3.*abs(r-1.));
               vec3 dark=mix(vec3(.058,.074,.108),vec3(.018,.026,.05),sqrt(y));
               if(!overcast){
                 vec3 grid=d*170.,id=floor(grid);
@@ -278,7 +283,8 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
                 dark+=vec3(.75,.82,1.)*step(.9965,pick)*fract(pick*7919.)*(1.-smoothstep(.10,.34,length(fract(grid)-.5)))*smoothstep(.02,.22,y);
               }
               float face=(1.-smoothstep(.994,1.012,r))*step(0.,dot(d,center));
-              gl_FragColor=vec4(mix(dark,max(disc,dark),face)+glow*step(0.,dot(d,center)),1.);
+              float bank=texture2D(noiseMap,d.xz/(y+.3)*.09).r*.7+texture2D(noiseMap,d.xz/(y+.3)*.31).r*.3;
+              gl_FragColor=vec4(mix(dark,max(disc,dark),face)+halo_*step(0.,dot(d,center))+vec3(.62,.70,1.05)*flash*(.35+1.1*bank),1.);
               return;
             }
             vec3 sun = lightDirection;
@@ -330,9 +336,22 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
               col += vec3(1.,.84,.57) * (glow + shafts * 1.48) * (1. - cover * .72);
               col += vec3(5.,4.3,3.1) * (1. - smoothstep(.018,.022,dist));
             }
+            if (glow > .001) {
+              // Beach sky: rose at the horizon through coral to violet, with lit clouds.
+              vec3 rose = evening
+                ? mix(mix(vec3(1.55, .52, .42), vec3(1.05, .30, .50), smoothstep(.0, .17, y)), vec3(.23, .13, .40), smoothstep(.12, .62, y))
+                : mix(mix(vec3(1.05, .60, .62), vec3(.80, .42, .62), smoothstep(.0, .22, y)), vec3(.24, .29, .62), smoothstep(.16, .75, y));
+              rose += (evening ? vec3(1.1, .36, .34) : vec3(.42, .26, .28)) * cover * (1. - .45 * y);
+              rose += vec3(1.5, .70, .38) * exp(-dist * 5.) + (evening ? vec3(8., 4.6, 2.) * (1. - smoothstep(.033, .035, dist)) : vec3(5., 3.8, 3.) * (1. - smoothstep(.018, .022, dist)));
+              col = mix(col, rose, glow);
+            }
             if (overcast) {
               vec3 low = mix(vec3(.32, .42, .52), vec3(.67, .76, .82), 1. - y);
-              col = low * (.76 + .36 * smoothstep(.22, .73, cloud));
+              // Storm cloud: heavy, uneven and darker overhead, lit from within by a flash.
+              float bank = texture2D(noiseMap, d.xz / (y + .30) * .075 + .4).r * .62 + texture2D(noiseMap, d.xz / (y + .30) * .23).r * .27 + texture2D(noiseMap, d.xz / (y + .30) * .71).r * .11;
+              low *= mix(1., .42 + .62 * smoothstep(.30, .72, bank), smoothstep(.0, .22, y));
+              col = low * (.70 + .30 * smoothstep(.22, .73, cloud)) * (evening ? vec3(.92, .74, .68) : vec3(1.));
+              col += vec3(.95, 1.02, 1.3) * flash * (.35 + 1.25 * bank * bank);
             }
             if(dusty)col=mix(vec3(.38,.24,.11),vec3(.83,.66,.44),(.42+.5*y)*(.8+.2*cloud));
             gl_FragColor = vec4(col, 1.);
