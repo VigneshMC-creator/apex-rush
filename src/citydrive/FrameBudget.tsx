@@ -13,7 +13,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
   useLayoutEffect(()=>{raycaster.layers.enable(heroLayer)},[raycaster]);
   const display=useMemo(createDisplay,[]);
   const state=useMemo(()=>({
-    pending:0,dpr:0,signature:"",scale:.75,eased:false,strained:0,choice:"",
+    pending:0,dpr:0,signature:"",scale:.75,eased:false,lean:0,easy:0,strained:0,choice:"",
     start:0,elapsed:0,cpu:0,frames:0,gpu:0,samples:[] as number[],
     query:null as WebGLQuery|null,active:false,
     look:"",things:0,warm:null as ReturnType<typeof startShaders>|null,known:-1,calm:0,began:0,settled:0,
@@ -43,9 +43,9 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     if(width>0&&height>0&&signature!==state.signature){
       state.signature=signature;state.strained=0;
       // The choice between 2K and sixty frames is made once, not at every change of window size.
-      const choice=c.quality+c.twoK;if(choice!==state.choice){state.choice=choice;state.eased=false}
+      const choice=c.quality+c.twoK;if(choice!==state.choice){state.choice=choice;state.eased=false;state.lean=0}
       const limit=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
-      state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK,state.eased);
+      state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean);
       state.scale=startScale(c.quality,width*height*state.pending**2);
       state.frames=state.elapsed=state.cpu=state.samples.length=0;state.gpu=0;
     }
@@ -110,13 +110,18 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // Give up the finest edge smoothing before any sharpness, and take it back late.
     const [least,most]=scaleRange(c.quality),load=state.gpu>0?state.gpu/gpuBudget[c.quality]:fps<52?1.2:.8;
     if(load>1.06)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
-    // Twice in a row over budget at the smallest size: stop drawing pixels the screen
-    // cannot show, and keep the drive at sixty.
-    state.strained=c.twoK&&!state.eased&&load>1.05&&state.scale<least+.04?state.strained+1:0;
+    // Twice in a row over budget at the smallest drawing size: first stop drawing more
+    // pixels than the screen has, then give up a little output sharpness, step by step.
+    // The filter that enlarges the picture hides most of it. A dropped frame it cannot hide.
+    // Something else may only have borrowed the graphics chip. Take the sharpness back later.
+    state.easy=state.lean>0&&load<.72&&state.scale>least+(most-least)*.6?state.easy+1:0;
+    if(state.easy>5){state.easy=0;state.lean--;const {width,height}=size;state.pending=renderDpr(c.quality,width,height,window.devicePixelRatio||1,8192,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean)}
+    state.strained=load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased||state.lean<3)?state.strained+1:0;
     if(state.strained>1){
-      state.eased=true;const {width,height}=size,native=window.devicePixelRatio||1;
-      state.pending=Math.min(state.dpr||9,renderDpr(c.quality,width,height,native,8192,c.weather==="rain-4k",c.twoK,true));
-      state.scale=startScale(c.quality,width*height*state.pending**2);state.gpu=0;state.frames=state.elapsed=state.cpu=state.samples.length=0;return;
+      if(c.twoK&&!state.eased)state.eased=true;else state.lean++;
+      const {width,height}=size,native=window.devicePixelRatio||1,full=renderDpr(c.quality,width,height,native,8192,c.weather==="rain-4k",c.twoK,state.eased);
+      state.pending=Math.max(Math.min(1,full),full*(1-.11*state.lean));state.strained=0;
+      state.scale=Math.min(1,state.scale*(state.dpr||full)/state.pending);state.gpu=0;state.frames=state.elapsed=state.cpu=state.samples.length=0;return;
     }
     state.scale=scaleForBudget(c.quality,state.scale,state.gpu,fps,scaleRange(c.quality));
     state.frames=state.elapsed=state.cpu=state.samples.length=0;

@@ -59,7 +59,7 @@ export function terrainTextures(){
   const height=new T.DataTexture(data,n,n,T.RedFormat,T.FloatType);height.needsUpdate=true;
   const m=768,cover=new Uint8Array(m*m*4),step=worldHalf*2/m;
   for(let j=0;j<m;j++)for(let i=0;i<m;i++){
-    const x=(i+.5)*step-worldHalf,z=(j+.5)*step-worldHalf,k=(j*m+i)*4,city=cityMask(x,z),field=fieldMask(x,z);
+    const x=(i+.5)*step-worldHalf,z=(j+.5)*step-worldHalf,k=(j*m+i)*4;if(z>1800||x<-2540){cover[k+3]=255;continue}const city=cityMask(x,z),field=fieldMask(x,z);
     cover[k]=255*smoothstep(fbm(x/170+40,z/170,3),.36,.54)*(1-field)*(1-city);
     cover[k+1]=255*field;cover[k+2]=255*city;cover[k+3]=255;
   }

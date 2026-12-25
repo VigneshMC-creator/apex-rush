@@ -101,7 +101,10 @@ export function prepareWild(ms:number){
 }
 function* bake():Generator<void,Wild>{
   const n=wildGrid,height=new Float32Array(n*n),cover=new Uint8Array(n*n*4),water=new Float32Array(n*n).fill(-99),X=(i:number)=>i*wildCell-wildHalf+wildX,Z=(i:number)=>i*wildCell-wildHalf;
-  for(let j=0;j<n;j++){for(let i=0;i<n;i++){const x=X(i),z=Z(j);height[j*n+i]=lakes(x,z,wildInland(x,z))}yield}
+  // Relief is worked out every 4 m and filled in between. The shores of the lakes stay exact.
+  for(let j=0;j<n;j+=2){for(let i=0;i<n;i+=2)height[j*n+i]=wildInland(X(i),Z(j));for(let i=1;i<n;i+=2)height[j*n+i]=(height[j*n+i-1]+height[j*n+i+1])/2;yield}
+  for(let j=1;j<n;j+=2)for(let i=0;i<n;i++)height[j*n+i]=(height[(j-1)*n+i]+height[(j+1)*n+i])/2;
+  for(let j=0;j<n;j++){for(let i=0;i<n;i++)height[j*n+i]=lakes(X(i),Z(j),height[j*n+i]);if(j%64===0)yield}
   const near=(x:number,z:number,r:number,visit:(k:number,d:number,dx:number,dz:number)=>void)=>{
     const a0=max(0,floor((x-wildX-r+wildHalf)/wildCell)),a1=min(n-1,Math.ceil((x-wildX+r+wildHalf)/wildCell)),b0=max(0,floor((z-r+wildHalf)/wildCell)),b1=min(n-1,Math.ceil((z+r+wildHalf)/wildCell));
     for(let b=b0;b<=b1;b++)for(let a=a0;a<=a1;a++){const dx=X(a)-x,dz=Z(b)-z,d=hypot(dx,dz);if(d<=r)visit(b*n+a,d,dx,dz)}

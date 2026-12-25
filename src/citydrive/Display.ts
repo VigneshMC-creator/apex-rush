@@ -285,7 +285,7 @@ export function createDisplay(){
       u.glow.value=c.quality==="low"?0:c.time==="night"?1:c.time==="evening"?.6:.22;
       if(u.glow.value)halo(gl);
       // At 2K the screen has pixels enough that stepped edges barely show.
-      u.lean.value=tight&&size.x*size.y>2.6e6?1:0;
+      u.lean.value=tight&&size.x*size.y>1.5e6?1:0;
       u.sharp.value=.16+.22*(1-scale);
       u.shade.value=inside?.34:.16;
       quad.render(gl);

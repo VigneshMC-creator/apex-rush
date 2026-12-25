@@ -198,10 +198,12 @@ export function scratchFinish(){
           .replace("#include <common>","#include <common>\nuniform vec4 scratchDamage; uniform float carDirt; varying vec3 scratchPoint; float dirtCover=0.;\nfloat scratchHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nfloat scratchNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(scratchHash(i),scratchHash(i+vec2(1.,0.)),f.x),mix(scratchHash(i+vec2(0.,1.)),scratchHash(i+vec2(1.)),f.x),f.y);}")
           .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
             { vec3 p=scratchPoint;
+            float endMask=smoothstep(1.75,2.06,abs(p.z));
+            // An undamaged car skips all of this.
+            if(dot(scratchDamage,vec4(1.))>.002){
             float sideDamage=p.x<0.?scratchDamage.x:scratchDamage.y;
             float endDamage=p.z<0.?scratchDamage.z:scratchDamage.w;
             float sideMask=smoothstep(.55,.8,abs(p.x))*(1.-smoothstep(1.65,2.22,abs(p.z)));
-            float endMask=smoothstep(1.75,2.06,abs(p.z));
             float panelHeight=smoothstep(-.64,-.42,p.y)*(1.-smoothstep(.08,.37,p.y));
             float across=mix(p.z,p.x,endMask);
             float wear=max(sideDamage*sideMask,endDamage*endMask);
@@ -214,6 +216,7 @@ export function scratchFinish(){
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.17,.165),min(1.,scuffMask)*.7);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.54,.51),min(1.,exposed)*.85);
             roughnessFactor=mix(roughnessFactor,.83,min(1.,scuffMask));
+            }
             // Mud: caked along the sills and behind the wheels, spattered higher up.
             if(carDirt>.004){
               float high=clamp((p.y+.70)/1.25,0.,1.),flank=mix(p.z,p.x,endMask);

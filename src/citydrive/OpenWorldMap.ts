@@ -59,6 +59,16 @@ export function lakeShore(x:number,z:number){
 /** Height of open water at a point: the lake here, the sea elsewhere. */
 export const waterLevel=(x:number,z:number)=>lakeShore(x,z)<1.25?lake.level:0;
 function naturalHeight(x:number,z:number,withMound=true){
+  // Open sea, and what lies hidden under the off-road square, need no working out.
+  if(z>1815)return -13;
+  if(x<-2535&&abs(z)>wildHalf+262)return -13;
+  if(x<wildX+wildHalf-26&&abs(z)<wildHalf-26)return -20;
+  const snow=snowMask(x,z),desert=desertMask(x,z),valley=valleyMask(x,z);
+  const h=snow>=1||desert>=1||valley>=1?0:homeland(x,z);
+  return finishLand(x,z,h,snow,desert,valley)+(withMound?mound(x,z):0);
+}
+/** The first country: hills, the plain, the city plateau and its coast. */
+function homeland(x:number,z:number){
   const low=lowland(x,z);
   const plain=13+7*fbm(x/420+3,z/420,3)+2.4*fbm(x/90,z/90,2);
   const ridge=1-abs(2*fbm(x/760+11,z/760-4,4)-1);
@@ -66,7 +76,9 @@ function naturalHeight(x:number,z:number,withMound=true){
   let h=mix(hills,plain,low);
   h=mix(h,plain,.94*fieldMask(x,z));
   h=mix(h,cityArea.height,cityMask(x,z));
-  const snow=snowMask(x,z),desert=desertMask(x,z),valley=valleyMask(x,z);
+  return h;
+}
+function finishLand(x:number,z:number,h:number,snow:number,desert:number,valley:number){
   if(snow>0){
     // Summits rise towards the north and stand as sharp ridges.
     const peak=1-abs(2*fbm(x/640-3,z/640+9,4)-1);h=mix(h,60+120*smoothstep(-z,2150,3250)+210*peak*peak+14*fbm(x/90,z/90,3),snow);
@@ -99,7 +111,7 @@ function naturalHeight(x:number,z:number,withMound=true){
     h=mix(max(h,lake.level+1.1+.5*fbm(x/40,z/40,2)),h,smoothstep(q,1.25,1.9));
     h=mix(lake.level-6.5*smoothstep(1-q,0,.42)-.25,h,smoothstep(q,.985,1.10));
   }
-  return h+(withMound?mound(x,z):0);
+  return h;
 }
 
 const halfWidth:Record<RoadKind,number>={expressway:11.4,main:7.3,lane:5.8,avenue:10.6,street:7.2};

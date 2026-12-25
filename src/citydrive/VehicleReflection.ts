@@ -133,7 +133,7 @@ export function createVehicleReflection() {
       const moved = (position.x - probe.position.x) ** 2 + (position.z - probe.position.z) ** 2;
       if (moved > 1e12 || (face === 6 && fps >= 16 &&
         now >= nextCapture && moved > 6 ** 2)) {
-        nextCapture = now + (fps < 40 ? 1.9 : 1.1);
+        nextCapture = now + (fps < 57 ? 2.4 : 1.4);
         probe.position.copy(position);
         probe.position.y += height * 0.32;
         if (probe.coordinateSystem !== gl.coordinateSystem) {
@@ -170,7 +170,7 @@ export function createVehicleReflection() {
           buffer = 1 - buffer;
         }
         face++;
-        nextFace = now + (fps < 40 ? .13 : .07);
+        nextFace = now + (fps < 57 ? .21 : .11);
       } finally {
         gl.setRenderTarget(previousTarget, previousFace, previousMip);
         gl.shadowMap.autoUpdate = auto;
