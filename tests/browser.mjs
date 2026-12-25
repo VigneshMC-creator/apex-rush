@@ -94,7 +94,7 @@ const parts = {
   },
   async menu() {
     const page = await open({ viewport: { width: 1280, height: 720 } });
-    for (const name of ["map", "car", "world", "graphics", "controls", "sound", "cabin", "credits"]) {
+    for (const name of ["map", "car", "world", "graphics", "controls", "sound", "credits", "cabin"]) {
       await tab(page, name);
       await page.waitForTimeout(250);
       assert.equal(await page.locator("#tab-" + name).getAttribute("aria-selected"), "true");

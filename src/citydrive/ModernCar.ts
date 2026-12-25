@@ -245,8 +245,9 @@ export function prepareModernCar(scene:T.Group,id:ModernCar){
       const up=slope.z>0?slope:slope.negate(),side=up.clone().cross(out).normalize();mesh.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(side,up,out));root.add(mesh);
     }
   }
-  // Seen from the driver's seat, these make way for the detailed cabin.
-  const hideInside:T.Object3D[]=[];root.traverse(o=>{if(o instanceof T.Mesh&&/^(interior|leather|tex_cabin|glass)$/.test((o.material as T.Material).name))hideInside.push(o)});
+  // Seen from the driver's seat, these make way for the detailed cabin. The X5 M's black
+  // parts hold a plain copy of its cockpit, which would flicker through the real one.
+  const hideInside:T.Object3D[]=[];root.traverse(o=>{if(o instanceof T.Mesh&&(id==="bmw-x5m"?/^(interior|leather|glass|black|satin)$/:/^(interior|leather|tex_cabin|glass)$/).test((o.material as T.Material).name))hideInside.push(o)});
   if(filler)hideInside.push(filler.mesh);
   return {root,cabin:null,hideInside,livery,wheels,finishes,scratches,indicator,bmwLight:{value:new T.Vector2()},bmwPaint:{value:new T.Color()},lamps,glazing:[] as {mesh:T.Mesh;cabin:T.MeshStandardMaterial;tinted:T.MeshStandardMaterial}[],owned,reflective};
 }

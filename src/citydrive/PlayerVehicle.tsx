@@ -283,7 +283,8 @@ export function PlayerVehicle({
         rear && drive.braking
           ? 4
           : Number(controls.current.lights) * (rear ? 1.6 : 3.4) + (rear ? .06 : 0));
-    if (exterior && shade.current)
+    // From the driver's seat the mirrors look into the same live picture.
+    if ((exterior || hasOwnCabin(id)) && shade.current)
       reflection?.update(gl, scene, clock.elapsedTime, controls.current, car.root, shade.current, car.reflective, vehicleSpecs[id].height);
   });
   const { halfWidth, halfLength } = vehicleSpecs[id];
