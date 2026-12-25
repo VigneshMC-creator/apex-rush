@@ -1,3 +1,4 @@
+import {addMover} from "./Movers";
 import {useEffect,useMemo} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
@@ -87,6 +88,7 @@ function build(map:RoadMap,shadow:T.Texture){
         o.position.set(pose.x,a-(a-b)*front/(front-rear),pose.z);o.rotation.set(-nose,pose.yaw,0);o.scale.set(kind.halfWidth*2.75,1,kind.halfLength*2.45);
         o.position.y+=.022;o.updateMatrix();shade.setMatrixAt(shades++,o.matrix);
         o.position.y-=.022;o.scale.setScalar(1);o.rotation.z=s.lean;o.updateMatrix();
+        addMover(i,pose.x,o.position.y,pose.z,pose.yaw,kind.halfLength,d);
         // Lamps burn after dark, and brake lights at any hour.
         const places=lamps.get(k)!,dead=wreck&&wreck.force>.45;
         if(on||s.brake>.3)for(const [list,rear] of [[places.front,false],[places.rear,true]] as const)for(let n=0;n<list.length;n++){

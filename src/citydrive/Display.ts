@@ -1,5 +1,6 @@
 import {badGlsl} from "./SafeShading";
 import {skyDirection} from "./SkyDirection";
+import {mostMovers,movers,settleMovers} from "./Movers";
 import * as T from "three";
 import {FullScreenQuad} from "three/examples/jsm/postprocessing/Pass.js";
 import type {Controls} from "./DriveScene";
@@ -167,11 +168,11 @@ export function createDisplay(){
   // slowly fills in to a full-size one with clean edges.
   const nudge=new T.Vector2(),history:T.WebGLRenderTarget[]=[];let turn=0,step=0,primed=false;
   const gatherUp=new T.ShaderMaterial({
-    uniforms:{source:u.source,depth:u.depth,hero:u.hero,heroAt:u.heroAt,heroUse:u.heroUse,heroFrom:u.heroFrom,range:u.range,past:{value:null as T.Texture|null},texels:u.texels,outTexel:u.outTexel,nudge:{value:nudge},travel:u.travel,fresh:{value:1},fleeting:{value:0},moment:{value:0},corners:{value:null as T.Texture|null},cornerTexel:{value:new T.Vector2()}},
+    uniforms:{source:u.source,depth:u.depth,hero:u.hero,heroAt:u.heroAt,heroUse:u.heroUse,heroFrom:u.heroFrom,range:u.range,past:{value:null as T.Texture|null},texels:u.texels,outTexel:u.outTexel,nudge:{value:nudge},travel:u.travel,fresh:{value:1},fleeting:{value:0},moment:{value:0},movers:movers.count,moverAt:movers.at,moverWay:movers.way,moverBox:movers.box,moverFrom:movers.from,back:{value:new T.Matrix4()},before:{value:new T.Matrix4()},corners:{value:null as T.Texture|null},cornerTexel:{value:new T.Vector2()}},
     depthWrite:false,depthTest:false,vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader:`varying vec2 v;
       #define look(s,p) textureLod(s,p,0.)
-      uniform sampler2D source,depth,past,hero,corners;uniform vec2 cornerTexel;uniform vec2 texels,outTexel,nudge,heroUse,range;uniform vec4 heroAt;uniform mat4 travel;uniform float fresh,fleeting,heroFrom,moment;
+      uniform sampler2D source,depth,past,hero,corners;uniform vec2 cornerTexel;uniform int movers;uniform vec4 moverAt[${mostMovers}],moverWay[${mostMovers}],moverBox[${mostMovers}];uniform float moverFrom[${mostMovers}];uniform mat4 back,before;uniform vec2 texels,outTexel,nudge,heroUse,range;uniform vec4 heroAt;uniform mat4 travel;uniform float fresh,fleeting,heroFrom,moment;
       // Kept as square roots, which suits the eye, with a grain finer than one step so that slow changes are never lost.
       vec4 pack_(vec3 c){float n=fract(52.9829189*fract(dot(gl_FragCoord.xy+moment*5.588238,vec2(.06711056,.00583715))));return vec4(sqrt(clamp(c*.5,0.,1.))+(n-.5)/1023.,1.);}
       float covered(vec2 p){vec2 h=(p-heroAt.xy)/max(heroAt.zw,vec2(1e-4));return heroAt.z<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.?0.:look(hero,h*heroUse).a;}
@@ -197,7 +198,14 @@ export function createDisplay(){
         // Where this point was. An edge belongs to whatever is nearest, so look around for it.
         vec2 s=1./texels;vec3 span=high-low;float most=max(span.r,max(span.g,span.b)),lit=max(high.r,max(high.g,high.b));bool flat_=most<.10*(lit+.04);
         float z=reach(uv);if(!flat_)z=min(z,min(min(reach(uv+s),reach(uv-s)),min(reach(uv+vec2(s.x,-s.y)),reach(uv+vec2(-s.x,s.y)))));
-        vec4 was=travel*vec4(vec3(v,z)*2.-1.,1.);vec2 q=was.xy/was.w*.5+.5;
+        vec4 screen_=vec4(vec3(v,z)*2.-1.,1.),was=travel*screen_;
+        // A car that drives was elsewhere by its own speed as well.
+        bool mine=false;if(movers>0&&z<.9985){vec4 h=back*screen_;vec3 spot=h.xyz/h.w;for(int i=0;i<movers;i++){
+          vec3 r=spot-moverAt[i].xyz;if(r.y<.05||r.y>4.4)continue;float s_=sin(moverAt[i].w),c_=cos(moverAt[i].w);
+          if(abs(r.x*s_+r.z*c_)<moverWay[i].w+.3&&abs(r.x*c_-r.z*s_)<1.5){was-=h.w*(before*vec4(moverWay[i].xyz,0.));mine=true;break;}}}
+        vec2 q=was.xy/was.w*.5+.5;float left_=0.;
+        // Road and trees that such a car hid a moment ago are seen afresh.
+        if(!mine)for(int i=0;i<movers;i++)if(was.w>moverFrom[i]+.4&&q.x>moverBox[i].x-.006&&q.y>moverBox[i].y-.01&&q.x<moverBox[i].z+.006&&q.y<moverBox[i].w+.01){left_=1.;break;}
         // A pixel close to a point seen just now trusts it more than one in between.
         vec2 o=fract(uv*texels)-.5;float trust=mix(.035,.13,exp(-5.*dot(o,o)));
         // Road that comes out from under the car has not been seen before.
@@ -213,7 +221,7 @@ export function createDisplay(){
         // What cannot be there any more, such as the place a car has just left, is let go.
         vec3 wide=(high-low)*.30+.006,kept=clamp(old,low-wide,high+wide);
         float gone=dot(abs(old-kept),vec3(.3,.59,.11))/(dot(high-low,vec3(.3,.59,.11))+.03);
-        gl_FragColor=pack_(mix(kept,now,clamp(trust+gone*.45+fleeting,0.,.9)));
+        gl_FragColor=pack_(mix(kept,now,max(clamp(trust+gone*.45+fleeting,0.,.9),left_)));
       }`,
   }),gatherUpQuad=new FullScreenQuad(gatherUp);
   // Light that cannot reach a corner. From every point, short rays are followed through
@@ -416,7 +424,7 @@ export function createDisplay(){
       now.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse);eye.setFromMatrixPosition(lens.matrixWorld);
       // A cut to another place or view is not movement.
       const cut_=fresh||apart>120||eye.distanceTo(seen)>9;fresh=false;seen.copy(eye);
-      u.travel.value.copy(last).multiply(inverse1.copy(now).invert());last.copy(now);
+      settleMovers(last);gatherUp.uniforms.before.value.copy(last);u.travel.value.copy(last).multiply(inverse1.copy(now).invert());gatherUp.uniforms.back.value.copy(inverse1);last.copy(now);
       const pace=T.MathUtils.smoothstep(s?.speed??0,18,120),nitro=s?.nitroActive&&!inside?1:0;
       // The shutter stays open for the same time at any frame rate.
       const blur=c.motionBlur??"edges";u.film.value=blur==="film"?1:0;

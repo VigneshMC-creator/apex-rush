@@ -147,3 +147,14 @@
 .credit-links{display:flex;flex-wrap:wrap;gap:4px 14px}
 .credits a,.menu-foot .link{color:#8fd0ff;text-decoration:underline;text-underline-offset:3px}
 .menu-foot .link{background:none;border:0;padding:8px 0;font:inherit;cursor:pointer}
+@media(orientation:landscape) and (max-height:560px){
+.phone-wheel section{gap:8px}
+.phone-wheel svg{width:min(38vh,220px)}
+.phone-wheel:not([data-stage=driving]) section{grid-template-columns:auto minmax(0,24em);column-gap:32px;justify-content:center}
+.phone-wheel:not([data-stage=driving]) svg{grid-column:1;grid-row:1/span 7;align-self:center;width:min(56vh,220px)}
+.phone-wheel:not([data-stage=driving]) output{display:none}
+.phone-wheel:not([data-stage=driving]) section>:not(svg){grid-column:2}
+.phone-wheel p{font-size:14px}
+.phone-wheel[data-stage=driving] output{font-size:20px}
+.phone-wheel[data-stage=driving] .row{gap:8px}
+}

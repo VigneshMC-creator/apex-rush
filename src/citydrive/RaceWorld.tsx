@@ -1,3 +1,4 @@
+import {addMover} from "./Movers";
 import {RoomVideo} from "./RoomVideo";
 import {RoomAudio,RoomChat,RoomNotification} from "./RoomChat";
 import {nicknameLimit,defaultNickname} from "./Nickname";
@@ -38,7 +39,7 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
   const remoteSim=useMemo(()=>({current:new Drive()}),[]);
   const target=useMemo(()=>new T.Vector3(),[]);
   const contact=useMemo(()=>({height:0,pitch:0,roll:0}),[]);
-  useFrame((_,dt)=>{
+  useFrame(({camera},dt)=>{
     const c=controls.current,race=c.race,net=c.friends;
     const remote=net?.sampleRemote();
     if(friend&&remote&&(remote.nickname??defaultNickname)!==activeName.current){activeName.current=remote.nickname??defaultNickname;setRemoteName(activeName.current)}
@@ -62,6 +63,7 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
       car.rotation.y+=Math.atan2(Math.sin(yaw-car.rotation.y),Math.cos(yaw-car.rotation.y))*(1-Math.exp(-dt*15));
     }
     car.rotation.set(contact.pitch,car.rotation.y,contact.roll,"YXZ");
+    addMover(friend?-1:-2,car.position.x,car.position.y,car.position.z,car.rotation.y,2.4,car.position.distanceTo(camera.position));
     if(friend&&remote){
       const rc=remoteControls.current,rs=remoteSim.current;
       rc.car=remote.car;rc.map=remote.map;rc.time=remote.time;rc.weather=remote.weather;
