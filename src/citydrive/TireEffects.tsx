@@ -3,7 +3,7 @@ import { useEffect, useMemo } from "react";
 import * as T from "three";
 import { groundHeight, roadSurface, vehicleSpecs, type Car, type Drive } from "./physics";
 import type { Controls } from "./DriveScene";
-import { wildFeel } from "./WildMap";
+import { inWild, wildFeel } from "./WildMap";
 import { overCar } from "./Display";
 
 const segmentLimit = 420;
@@ -202,7 +202,7 @@ export function TireEffects({
     const spray = s.wetness * T.MathUtils.smoothstep(s.speed, 14, 75);
     const emit = now >= e.nextEmission;
     // Loose ground is thrown up by speed alone.
-    const dirt = roadSurface(s.map, s.x, s.z) === "grass" && s.map !== "snow" ? T.MathUtils.smoothstep(s.speed, s.map === "wilds" ? 4 : 12, s.map === "wilds" ? 45 : 70) : 0;
+    const dirt = roadSurface(s.map, s.x, s.z) === "grass" && s.map !== "snow" ? T.MathUtils.smoothstep(s.speed, inWild(s.x, s.z) && s.map === "kaido" ? 4 : 12, inWild(s.x, s.z) && s.map === "kaido" ? 45 : 70) : 0;
     if (slip > 0.1 || spray > 0.1 || dirt > 0.05) {
       const x = T.MathUtils.lerp(s.previousX, s.x, s.alpha);
       const z = T.MathUtils.lerp(s.previousZ, s.z, s.alpha);
@@ -249,7 +249,7 @@ export function TireEffects({
           const burn = paved ? (spray > 0.1 ? 0 : s.drift) : .55;
           e.earth.setX(slot, paved ? 0 : 1);
           puff.vy = 0;
-          const feel = s.map === "wilds" ? wildFeel(tireX, tireZ) : null, wet = !!feel && feel.water > .035, sticky = !wet && !!feel && feel.mud > .3;
+          const feel = s.map === "kaido" && inWild(tireX, tireZ) ? wildFeel(tireX, tireZ) : null, wet = !!feel && feel.water > .035, sticky = !wet && !!feel && feel.mud > .3;
           e.earth.needsUpdate = true;
           puff.exhaust = false;
           puff.grow = 1.08 + burn * 1.5;

@@ -9,13 +9,17 @@ const palette=new Map<string,readonly number[]>();
 const rgb=(name:string)=>{let c=palette.get(name);if(!c)palette.set(name,c=new T.Color(name).toArray());return c};
 /** Collects simple solids into one vertex-coloured mesh per 512 m square. */
 export class Merge{
-  position:number[]=[];normal:number[]=[];color:number[]=[];
+  // Written straight into growing buffers: this runs a million times while loading.
+  private p=new Float32Array(9216);private n=new Float32Array(9216);private k=new Float32Array(9216);private at=0;
   private c:readonly number[]=[1,1,1];
+  private grow(){for(const f of ["p","n","k"] as const){const next=new Float32Array(this[f].length*2);next.set(this[f]);this[f]=next}}
   tri(a:number[],b:number[],c:number[]){
+    if(this.at+9>this.p.length)this.grow();
     const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
-    let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.sqrt(x*x+y*y+z*z)||1,[r,g,k]=this.c;x/=l;y/=l;z/=l;
-    this.position.push(a[0],a[1],a[2],b[0],b[1],b[2],c[0],c[1],c[2]);
-    this.normal.push(x,y,z,x,y,z,x,y,z);this.color.push(r,g,k,r,g,k,r,g,k);
+    let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.sqrt(x*x+y*y+z*z)||1,q=this.c;x/=l;y/=l;z/=l;
+    const {p,n,k}=this;let i=this.at;
+    for(const v of [a,b,c]){p[i]=v[0];p[i+1]=v[1];p[i+2]=v[2];n[i]=x;n[i+1]=y;n[i+2]=z;k[i]=q[0];k[i+1]=q[1];k[i+2]=q[2];i+=3}
+    this.at=i;
   }
   face(a:number[],b:number[],c:number[],d:number[]){this.tri(a,b,c);this.tri(a,c,d)}
   quad(a:number[],b:number[],c:number[],d:number[],color:string){this.c=rgb(color);this.face(a,b,c,d)}
@@ -32,9 +36,9 @@ export class Merge{
   }
   geometry(){
     const g=new T.BufferGeometry();
-    g.setAttribute("position",new T.Float32BufferAttribute(this.position,3));
-    g.setAttribute("normal",new T.Float32BufferAttribute(this.normal,3));
-    g.setAttribute("color",new T.Float32BufferAttribute(this.color,3));
+    g.setAttribute("position",new T.BufferAttribute(this.p.slice(0,this.at),3));
+    g.setAttribute("normal",new T.BufferAttribute(this.n.slice(0,this.at),3));
+    g.setAttribute("color",new T.BufferAttribute(this.k.slice(0,this.at),3));
     g.computeBoundingSphere();return g;
   }
 }
@@ -50,13 +54,10 @@ export class Cells{
 
 /** Heights and slopes for the vertex shader, ground cover for the fragment shader. */
 export function terrainTextures(){
-  const n=worldGrid,data=new Float32Array(n*n*4),h=terrainHeights;
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const k=j*n+i,l=i?h[k-1]:h[k],r=i<n-1?h[k+1]:h[k],u=j?h[k-n]:h[k],d=j<n-1?h[k+n]:h[k];
-    data[k*4]=h[k];data[k*4+1]=(l-r)/(2*worldCell);data[k*4+2]=(u-d)/(2*worldCell);data[k*4+3]=terrainMask[k];
-  }
-  const height=new T.DataTexture(data,n,n,T.RGBAFormat,T.FloatType);height.needsUpdate=true;
-  const m=512,cover=new Uint8Array(m*m*4),step=worldHalf*2/m;
+  const n=worldGrid,data=new Float32Array(n*n);
+  for(let k=0;k<data.length;k++)data[k]=terrainHeights[k]+terrainMask[k]*1e4;
+  const height=new T.DataTexture(data,n,n,T.RedFormat,T.FloatType);height.needsUpdate=true;
+  const m=768,cover=new Uint8Array(m*m*4),step=worldHalf*2/m;
   for(let j=0;j<m;j++)for(let i=0;i<m;i++){
     const x=(i+.5)*step-worldHalf,z=(j+.5)*step-worldHalf,k=(j*m+i)*4,city=cityMask(x,z),field=fieldMask(x,z);
     cover[k]=255*smoothstep(fbm(x/170+40,z/170,3),.36,.54)*(1-field)*(1-city);
@@ -124,8 +125,8 @@ export function roadsideGeometry(){
     for(const side of [-1,1]){
       const at=(f:typeof a,out:number,up:number)=>[f.x+f.nx*side*(road.half+railOffset+out),f.y+up,f.z+f.nz*side*(road.half+railOffset+out)];
       // Folded W-beam seen from the road and from behind.
-      const profile=[[.07,.40],[0,.47],[0,.53],[.07,.59],[0,.65],[0,.71],[.07,.78]];
-      for(let k=0;k<6;k++){
+      const profile=[[.07,.40],[0,.50],[.07,.59],[0,.68],[.07,.78]];
+      for(let k=0;k<4;k++){
         const [o,y]=profile[k],[p,v]=profile[k+1],q=[at(a,o,y),at(b,o,y),at(b,p,v),at(a,p,v)];
         if(side<0)m.quad(q[0],q[1],q[2],q[3],k%2?zinc:zincDark);else m.quad(q[1],q[0],q[3],q[2],k%2?zinc:zincDark);
       }
@@ -309,7 +310,7 @@ export function backdropGeometry(){
     position.push(x,j===0?h-.5:h*land-40*(1-land),z);snow.push(0);
   }
   for(let j=0;j<steps.length-1;j++)for(let i=0;i<count;i++){const k=j*(count+1)+i;index.push(k,k+1,k+count+1,k+1,k+count+2,k+count+1)}
-  const base=position.length/3,rings=22,arms=96,fx=8200,fz=-2300,R=5600,H=2150;
+  const base=position.length/3,rings=22,arms=96,fx=12600,fz=-3600,R=5600,H=2150;
   for(let j=0;j<=rings;j++)for(let i=0;i<=arms;i++){
     const r=j/rings,a=i/arms*Math.PI*2,gully=.5+.5*Math.sin(a*17+Math.sin(a*5)*2);
     const y=H*(Math.pow(1-r,2.15)*.93+.07*(1-r))-(1-r)*r*gully*150-(j===0?45:0);
@@ -323,11 +324,13 @@ export function backdropGeometry(){
 
 /** Road signs drawn into one atlas. */
 export function signGeometry(){
-  const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=1024;
-  const ctx=canvas.getContext("2d")!,rows=8,rh=128;
+  const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=2048;
+  const ctx=canvas.getContext("2d")!,rows=16,rh=128;
   const texts:[string,string,string][]=[
     ["#0d6b42","Hoshina City  ↑","Minori Fields  ↖"],["#0d6b42","Kaido Expressway  ↑","Tanzawa Tunnel  8 km"],["#0d6b42","Kita Mountains  ↑","Takamine Pass  ←"],
     ["#1d4f9c","Shiokaze Coast  →","Sugi Avenue  ↑"],["#1d4f9c","Takamine Pass  ↑","Winding road  4 km"],["#f3f1e9","ひかり 珈琲","HIKARI COFFEE ROASTERS"],["#b9271f","APEX RUSH GP","KAIDO CIRCUIT LEGENDS"],["#13294b","星名 タワー","HOSHINA TOWER"],
+    ["#0d6b42","Frost Summit  ↑","Snow above 200 m"],["#a4471a","Red Dunes  ↑","Mesa Road  ↗"],["#0d6b42","Ember Valley  →","Cape Road  ↘"],["#1d4f9c","Wild Coast  ←","Off-road trails and beach"],
+    ["#c9960c","SLOW  徐行","Steep hairpins ahead"],["#f3f1e9","道の駅 SUMMIT","REST AREA  500 m"],["#13294b","KAIDO RADIO 98.6","MUSIC FOR THE LONG WAY ROUND"],["#b9271f","APEX TYRES","GRIP IN EVERY SEASON"]
   ];
   texts.forEach(([bg,a,b],i)=>{
     ctx.fillStyle=bg;ctx.fillRect(0,i*rh,1024,rh);const dark=bg==="#f3f1e9";
@@ -353,6 +356,10 @@ export function signGeometry(){
   place("Kaido Expressway",1500,2,1,11,6.6,true);place("Kaido Expressway",2900,2,1,11,6.6,true);place("Kaido Expressway",700,0,-1,11,6.6,true);
   place("Takamine Pass",90,4,1,5,2.4,false);place("Shiokaze Coast Road",160,3,-1,6,2.6,false);place("Minori Farm Road",700,3,1,5,2.4,false);
   place("Sugi Avenue",1560,5,1,8,3.2,false);place("Shiokaze Coast Road",1500,6,1,9,3,false);place("Kita Mountain Route",900,4,-1,5.4,2.4,false);
+  place("Frost Summit Climb",120,8,1,7,3.6,false);place("Kita Mountain Route",120,8,-1,7,3.6,false);place("Frost Summit Climb",1400,12,1,5,2.4,false);place("Snowline Road",300,13,1,6,2.8,false);place("Pine Hollow Road",80,8,1,5,2.4,false);
+  place("Red Dune Highway",160,9,1,11,6.6,true);place("Red Dune Highway",1500,9,1,11,6.6,true);place("Red Dune Highway",2900,8,1,11,6.6,true);place("Red Dune Highway",3300,10,-1,11,6.6,true);place("Kaido Expressway",3500,9,-1,11,6.6,true);place("Mesa Road",120,12,1,5,2.4,false);
+  place("Ember Valley Loop",140,10,1,7,3.4,false);place("Ember Valley Loop",2100,15,1,8,3.2,false);place("Cape Road",120,10,1,6,2.8,false);place("Shiokaze Coast Road",3000,10,1,6,2.8,false);place("Ember Valley Loop",4200,3,1,6,2.8,false);
+  place("Wild Coast Road",60,11,1,6,2.8,false);place("Kita Mountain Route",1250,11,-1,6,2.8,false);place("Orchard Road",1350,11,1,6,2.8,false);place("Sugi Avenue",1300,14,-1,8,3.2,false);place("Kaido Expressway",2300,15,-1,9,3.6,false);place("Red Dune Highway",2300,14,1,9,3.6,false);
   const g=new T.BufferGeometry();
   g.setAttribute("position",new T.Float32BufferAttribute(position,3));g.setAttribute("normal",new T.Float32BufferAttribute(normal,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
   return {signs:g,map,posts:posts.geometry()};

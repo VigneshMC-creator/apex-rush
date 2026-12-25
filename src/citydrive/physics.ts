@@ -1,9 +1,9 @@
 import {fleetMass,fleetOf,isBike} from "./Fleet.ts";
 import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre} from "./Handling.ts";
 import {tyreGrip,type TyreId} from "./WheelSets.ts";
-import {nearestTrail,wildFeel,wildGround,wildDepth,wildLimit,wildNear,wildRadius,wildSolids,wildSpawn} from "./WildMap.ts";
+import {inWild,nearestTrail,wildFeel,wildGround,wildDepth,wildNear,wildRadius,wildSolids} from "./WildMap.ts";
 import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
-import {driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel} from "./OpenWorldMap.ts";
+import {driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
 export const cars = [
   "porsche",
   "bmw-e30",
@@ -129,7 +129,7 @@ export const carMass: Record<Car, number> = { porsche: 1640, "bmw-e30": 1180, am
   "huracan-lp": 1553, "bmw-m4": 1790, "evo-ix": 1410, raptor: 2560, challenger: 2020, mustang: 1450 };
 /** Half the width of the country road, edge line to centre. */
 export const countryHalf = 6.3;
-export type RoadMap = "kaido" | "wilds" | "city" | "highway" | "country" | "valley" | "alpine" | "dunes" | "snow";
+export type RoadMap = "kaido" | "city" | "highway" | "country" | "valley" | "alpine" | "dunes" | "snow";
 export const duneX=(z:number)=>115*(1-Math.cos(z/340))+19*(1-Math.cos(z/95));
 const duneGrade=(z:number)=>34*(Math.cos(z/245)-1)+6*(1-Math.cos(z/98))+6*Math.sin(-z/450);
 export const duneY=(z:number)=>crossingGrade("dunes",z,duneGrade);
@@ -547,8 +547,7 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
 }
 
 export function roadSurface(map: RoadMap, x: number, z: number) {
-  if(map==="wilds")return "grass";
-  if(map==="kaido")return openSurface(x,z);
+  if(map==="kaido")return inWild(x,z)?"grass":openSurface(x,z);
   if(map==="snow")return Math.abs(snowOffset(x,z))<5.5*snowWidth(z)?"asphalt":"grass";
   if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)||desertStationPaved(x,z)?"asphalt":"grass";
   if(map==="alpine")return Math.abs(passOffset(x,z))<5.5*passWidth(z)?"asphalt":"grass";
@@ -563,8 +562,7 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
 }
 
 export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
-  if(map==="wilds")return wildGround(x,z);
-  if(map==="kaido")return openGround(x,z);
+  if(map==="kaido")return inWild(x,z)?wildGround(x,z):openGround(x,z);
   if(map==="snow")return snowY(z);
   if(map==="dunes")return duneY(z);
   if(map==="alpine")return passY(z);
@@ -710,7 +708,7 @@ export const parked = [
 ];
 const parkedEnd=16+parked.length;
 export const vehicles=openTraffic;
-export const trafficCount=(map:RoadMap)=>map==="wilds"?0:map==="kaido"?openTraffic:map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
+export const trafficCount=(map:RoadMap)=>map==="kaido"?openTraffic:map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
 const parkedTraffic=(map:RoadMap,i:number)=>map==="city"&&i>=16&&i<parkedEnd;
 const steeringRatio = 5;
 const sceneryCell = 12;
@@ -1017,7 +1015,6 @@ export class Drive {
   constructor(map: RoadMap = "city") {
     this.map = map;
     if(map==="kaido")this.place(openSpawn);
-    if(map==="wilds")this.place(wildSpawn);
     if(map==="alpine"||map==="dunes"||map==="snow"){this.previousX=this.x=2.4;this.previousZ=this.z=0;}
     if (map === "valley") {
       this.previousX = this.x = 2.4;
@@ -1034,12 +1031,12 @@ export class Drive {
   reset(map = this.map) {
     // Free roam puts the car back on the closest road instead of the start.
     const fresh=new Drive(map);
-    if(map==="kaido"&&this.map===map&&(this.x||this.z)){
+    if(map==="kaido"&&this.map===map&&(this.x||this.z)&&!inWild(this.x,this.z)){
       const p=snapToRoad(this.x,this.z);
       const back=Math.cos(this.yaw-p.yaw)<0,yaw=back?p.yaw+Math.PI:p.yaw,lane=laneOffset(p.road,true);
       fresh.place({x:p.x-Math.cos(yaw)*lane,z:p.z+Math.sin(yaw)*lane,yaw});
     }
-    if(map==="wilds"&&this.map===map&&(this.x||this.z)){
+    if(map==="kaido"&&this.map===map&&inWild(this.x,this.z)){
       const p=nearestTrail(this.x,this.z);fresh.place({x:p.x,z:p.z,yaw:Math.cos(this.yaw-p.yaw)<0?p.yaw+Math.PI:p.yaw});
     }
     fresh.dentSerial=this.dentSerial+1;
@@ -1300,8 +1297,7 @@ export class Drive {
         }
       }
     }
-    if(this.map==="kaido")this.openContacts(spec,s,c,dt);
-    if(this.map==="wilds")this.wildContacts(spec,s,c,dt);
+    if(this.map==="kaido"){if(inWild(this.x,this.z))this.wildContacts(spec,s,c,dt);else this.openContacts(spec,s,c,dt)}
     const cx = Math.floor(this.x / sceneryCell);
     const cz = Math.floor(this.z / sceneryCell);
     const extentX = Math.abs(c) * spec.halfWidth + Math.abs(s) * spec.halfLength;
@@ -1358,7 +1354,7 @@ export class Drive {
           this.strike(-nx,-nz);
         }
       }
-    } else if(this.map!=="kaido"&&this.map!=="wilds") {
+    } else if(this.map!=="kaido") {
       const edge =
         this.map === "city"
           ? cityBounds.east + 5
@@ -1442,8 +1438,7 @@ export class Drive {
       const into=this.vx*nx+this.vz*nz,hold=min(1,(deep-wade)*3.2);if(into<0){this.vx-=into*nx*hold;this.vz-=into*nz*hold}
       const drag=Math.exp(-(1.2+2*min(1,deep-wade))*dt);this.vx*=drag;this.vz*=drag;
     }
-    if(abs(this.x)>wildLimit){this.x=sign(this.x)*wildLimit;this.vx=0}
-    if(abs(this.z)>wildLimit){this.z=sign(this.z)*wildLimit;this.vz=0}
+    if(this.x<-driveLimit){this.x=-driveLimit;this.vx=0}
   }
   private openContacts(spec:(typeof vehicleSpecs)[Car],s:number,c:number,dt:number){
     const {abs,floor,sign,hypot}=Math;
@@ -1557,14 +1552,15 @@ export class Drive {
     let f = -sin * this.vx - cos * this.vz,
       l = cos * this.vx - sin * this.vz;
     const surface = roadSurface(this.map, this.x, this.z);
-    const feel = this.map === "wilds" ? wildFeel(this.x, this.z) : null;
+    const wildHere = this.map === "kaido" && inWild(this.x, this.z), feel = wildHere ? wildFeel(this.x, this.z) : null;
+    const cold = this.map === "kaido" && !wildHere ? snowMask(this.x, this.z) : 0;
     if (feel) {
       // Mud sticks to a moving car. Deep water and rain wash it off again.
       const pace = Math.min(1, Math.hypot(f, l) / 12);
       this.dirt = Math.max(0, Math.min(1, this.dirt + dt * (feel.mud * pace * .17 + (feel.trail - feel.sand) * pace * .0022 - (feel.water > .12 ? .20 * pace : 0) - this.wetness * .012)));
     } else if (this.dirt) this.dirt = Math.max(0, this.dirt - dt * (.002 + this.wetness * .02));
-    const baseGrip = feel ? feel.grip : surface === "concrete" ? 0.86 : surface === "grass" ? 0.62 : 1;
-    const fitted = tyreGrip[k.tyre ?? "road"], ground = feel ? (feel.mud > .4 || feel.sand > .5 ? "mud" : "loose") : surface === "grass" || this.map === "snow" || this.map === "dunes" && surface !== "asphalt" ? "loose" : "tarmac";
+    const baseGrip = feel ? feel.grip : surface === "concrete" ? 0.86 : (surface === "grass" ? 0.62 : 1) * (1 - .20 * cold);
+    const fitted = tyreGrip[k.tyre ?? "road"], ground = feel ? (feel.mud > .4 || feel.sand > .5 ? "mud" : "loose") : surface === "grass" || cold > .5 || this.map === "snow" || this.map === "dunes" && surface !== "asphalt" ? "loose" : "tarmac";
     // A slick has no grooves to clear water, a knobbly tyre cuts through it.
     const soaked = this.wetness * (surface === "concrete" ? .32 : .24) * (k.tyre === "slick" ? 1.9 : k.tyre === "terrain" || k.tyre === "mud" ? .8 : 1);
     const grip = baseGrip * fitted[ground] * (this.map==="snow"?.73:1) * (1-.22*this.storm) * (1 - soaked);
@@ -1616,7 +1612,7 @@ export class Drive {
     // Project grade onto the heading, including reversing and cross-slope turns.
     const height=this.map==="snow"?snowY:this.map==="alpine"?passY:this.map==="dunes"?duneY:undefined;
     const grade=height?(height(this.z-1)-height(this.z+1))*.5*cos:
-      this.map==="wilds"?Math.max(-.6,Math.min(.6,(wildGround(this.x-sin*1.5,this.z-cos*1.5)-wildGround(this.x+sin*1.5,this.z+cos*1.5))/3)):this.map==="kaido"?Math.max(-.6,Math.min(.6,(openGround(this.x-sin*1.5,this.z-cos*1.5)-openGround(this.x+sin*1.5,this.z+cos*1.5))/3)):0;
+      this.map==="kaido"?Math.max(-.6,Math.min(.6,(groundHeight("kaido",this.x-sin*1.5,this.z-cos*1.5)-groundHeight("kaido",this.x+sin*1.5,this.z+cos*1.5))/3)):0;
     const normal=1/Math.hypot(1,grade);
     const mu = h.mu * grip * normal * (1 - .6 * Math.min(1, this.stun * 2)) * (1 + speed * speed * .000028);
     const capFront = mu * this.loadFront, capRear = mu * this.loadRear;

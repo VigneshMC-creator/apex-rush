@@ -5,6 +5,8 @@ import {prepareStartupAssets,startupSnapshot,markSceneReady} from "./AssetProgre
 import {FullscreenButton} from "./FullscreenButton";
 import {touchControls,DrivingIcon} from "./DrivingIcons";
 import {renderDpr} from "./GraphicsResolution";
+import {openPlaces} from "./OpenWorldMap";
+import {fastTravel} from "./Navigation";
 import { Friends } from "./Friends";
 import { Race, type Position } from "./Race";
 import { RacePanel } from "./RaceWorld";
@@ -689,13 +691,10 @@ export function App() {
             <Group title="Time of day" wide><Segment label="Time" value={time} disabled={sceneLocked} options={[["day","Day"],["evening","Sunset"],["night","Night"]]} onChange={changeTime}/></Group>
             <Group title="Weather" wide><Segment label="Weather" value={weather} disabled={sceneLocked}
               options={(Object.entries(weatherOptions) as [Settings["weather"],string][]).filter(([v])=>v!=="sandstorm"||map==="dunes")} onChange={changeWeather}/></Group>
-            <Group title="Region" wide>
-              <button className="region-main" aria-pressed={map==="kaido"} disabled={sceneLocked} onClick={()=>{if(map!=="kaido")controls.current.travel?.("kaido");setMenu(false)}}>
-                <strong>Kaido Open World</strong><span>25 km of connected roads · forest, city, mountains and coast</span></button>
-              <button className="region-main" aria-pressed={map==="wilds"} disabled={sceneLocked} onClick={()=>{if(map!=="wilds")controls.current.travel?.("wilds");setMenu(false)}}>
-                <strong>Wild Coast Off-road</strong><span>8 km of trails · deep mud, river ford, forest, lakes and a pink-sky beach</span></button>
-              <div className="region-cards" role="group" aria-label="Classic regions">{(["city","alpine","snow","dunes","highway","country","valley"] as RoadMap[]).map(id=>
-                <button key={id} aria-pressed={map===id} disabled={sceneLocked} onClick={()=>{controls.current.travel?.(id);setMenu(false)}}>{mapTitle[id]}</button>)}</div>
+            <Group title="Go to" wide>
+              <p className="menu-hint">One world, 64 square kilometres. Every place below is joined by road, so you can also simply drive there.</p>
+              <div className="region-cards places" role="group" aria-label="Places">{openPlaces.map(p=>
+                <button key={p.name} disabled={sceneLocked} onClick={()=>{if(controls.current.map!=="kaido")controls.current.travel?.("kaido");fastTravel(controls.current,p);setMenu(false)}}><strong>{p.name}</strong><small>{p.note}</small></button>)}</div>
             </Group>
           </>}
           {tab==="graphics"&&<>

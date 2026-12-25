@@ -10,7 +10,9 @@ Open Settings → Controls → Connect a phone, scan the code with the phone and
 
 ## Gearbox, weather and off-road
 
-Press T for an automatic or manual gearbox. In manual, shift with . and , or with the bumpers of a controller or the gear buttons on the phone. Rain brings thunder and lightning. Wild Coast, under Settings → World, is an off-road region with mud, a river ford, forest trails, two lakes and a beach. Mud slows the car and sticks to it, water washes it off, and all-terrain or mud tyres help.
+Press T for an automatic or manual gearbox. In manual, shift with . and , or with the bumpers of a controller or the gear buttons on the phone. Rain brings thunder and lightning.
+
+There is one world of 8 × 8 km with 50 km of road: the city, Kaido Expressway, Mizuho Lake and the southern coast, Frost Summit with its hairpins in the north, the Red Dunes in the east, Ember Valley and Cape Road in the south-east, and the off-road Wild Coast in the west with mud, a river ford, forest trails, two lakes and a beach. Settings → World travels to any of them at once. Mud slows the car and sticks to it, water washes it off, and all-terrain or mud tyres help.
 
 ## Run and check
 

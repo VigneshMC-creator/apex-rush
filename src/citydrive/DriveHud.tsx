@@ -1,4 +1,3 @@
-import {wildRegion} from "./WildMap";
 import {useEffect,useState,type RefObject} from "react";
 import type {Controls} from "./DriveScene";
 import {MAX_SPEED_KMH,redline,type Car} from "./physics";
@@ -32,7 +31,7 @@ export function RegionBanner({controls}:{controls:{current:Controls}}){
     let current="",pending="",since=0,hide=0;
     const timer=setInterval(()=>{
       const c=controls.current;if(!c.here)return;
-      const next=c.map==="kaido"?openRegion(c.here.x,c.here.z):c.map==="wilds"?wildRegion(c.here.x,c.here.z):mapTitle[c.map];
+      const next=c.map==="kaido"?openRegion(c.here.x,c.here.z):mapTitle[c.map];
       if(next!==pending){pending=next;since=performance.now()}
       // Ignore brief crossings along a border.
       if(pending!==current&&performance.now()-since>900){current=pending;setName(current);setShown(true);clearTimeout(hide);hide=window.setTimeout(()=>setShown(false),4600)}

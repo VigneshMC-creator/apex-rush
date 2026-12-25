@@ -132,18 +132,15 @@ const parts = {
   async regions() {
     const page = await open({ viewport: { width: 1280, height: 720 } });
     await tab(page, "world");
-    const cards = page.getByRole("group", { name: "Classic regions" }).getByRole("button"), names = await cards.allTextContents();
-    assert.equal(names.length, 7);
-    for (const name of [...names, "Kaido Open World"]) {
-      const card = page.getByRole("button", { name: new RegExp("^" + name) });
+    // One world: every region is a place in it, reached without loading another map.
+    const cards = page.getByRole("group", { name: "Places" }).getByRole("button"), names = await cards.locator("strong").allTextContents();
+    assert.ok(names.length >= 20, "places are listed");
+    for (const name of ["Frost Summit", "Red Dunes", "Ember Valley", "Hoshina City", "Shiokaze Coast", "Sunset Beach", "Bog Forest"]) {
       await tab(page, "world");
-      await card.first().click();
-      await page.waitForTimeout(600);
-      await page.waitForSelector(".loading-drive", { state: "hidden" });
-      await page.waitForTimeout(1300);
+      await cards.filter({ has: page.locator("strong", { hasText: new RegExp("^" + name + "$") }) }).click();
+      await page.waitForTimeout(3200);
+      assert.equal(await menuOpen(page), false);
       await shot(page, "region-" + name.toLowerCase().replace(/\W+/g, "-"));
-      await tab(page, "world");
-      assert.equal(await card.first().getAttribute("aria-pressed"), "true", name + " is the current region");
     }
     await page.close();
   },

@@ -97,7 +97,7 @@
 /* Open-world map */
 .kaido-map{display:grid;gap:16px}.kaido-map header{display:flex;justify-content:space-between;gap:20px}.kaido-map header div{display:grid;gap:2px}.kaido-map header small{color:var(--soft);font-size:14px}.kaido-map header strong{font-size:25px}.kaido-route{text-align:right}
 .kaido-map svg{display:block;width:100%;height:min(54vh,600px);border-radius:12px;background:#2c4632;cursor:crosshair}
-.kaido-map svg text{fill:#fff;font-size:78px;font-weight:650;paint-order:stroke;stroke:#0c1114e0;stroke-width:20px;stroke-linejoin:round}
+.kaido-map svg text{fill:#fff;font-size:118px;font-weight:650;paint-order:stroke;stroke:#0c1114e0;stroke-width:30px;stroke-linejoin:round}
 .kaido-place{cursor:pointer}
 .kaido-places{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:6px}
 .game aside .kaido-places button{display:grid;gap:1px;min-height:54px;padding:8px 13px;border:0;border-radius:8px;background:#ffffff12;color:#eef3f4;text-align:left}.kaido-places strong{font-size:15px;font-weight:600}.kaido-places small{color:var(--soft);font-size:13px}
@@ -130,3 +130,8 @@
 .phone-wheel .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:end}.phone-wheel .row label{font-size:13px;gap:2px}
 .phone-wheel .pedal{width:21vw;border:0;border-radius:0;font-size:20px}.phone-wheel .brake{background:#5a1b26}.phone-wheel .gas{background:#1c4a36}
 @media(orientation:portrait){.phone-wheel{flex-wrap:wrap}.phone-wheel section{flex:1 0 100%;order:-1;height:74vh}.phone-wheel .pedal{width:50vw;height:26vh}}
+
+.game aside .region-cards.places{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr))}
+.game aside .region-cards.places button{display:grid;justify-content:start;align-content:center;gap:2px;min-height:58px;padding:9px 14px;text-align:left}
+.region-cards.places small{color:var(--soft);font-size:13px;font-weight:400}
+.phone-wheel .row{flex-wrap:wrap}

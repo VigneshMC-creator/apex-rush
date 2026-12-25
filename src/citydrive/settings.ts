@@ -50,7 +50,8 @@ export function restore(low: boolean): Settings {
       quality: ["low", "medium", "high"],
       car: cars as readonly string[],
       weather: Object.keys(weatherOptions),
-      map: ["kaido", "wilds", "city", "country", "highway", "valley", "alpine","dunes","snow"],
+      // Everything now lies in one world. Older saves simply wake up in it.
+      map: ["kaido"],
       time: ["day", "evening", "night"],
       neonColor: Object.keys(neonColors),
     })) {

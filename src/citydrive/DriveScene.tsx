@@ -688,10 +688,9 @@ function DriveSceneImpl({
         <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
       </>:map==="kaido"?<>
         <OpenWorld sim={sim} controls={controls} onScenery={onScenery}/>
+        <Wilds sim={sim} controls={controls} onScenery={onScenery}/>
         <Roadside sim={sim} controls={controls} shake={onKnock}/>
         <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
-      </>:map==="wilds"?<>
-        <Wilds sim={sim} controls={controls} onScenery={onScenery}/>
       </>:map==="valley"?<>
         <Valley sim={sim} controls={controls} onScenery={onScenery}/>
         <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>

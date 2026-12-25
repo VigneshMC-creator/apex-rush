@@ -226,26 +226,31 @@ const hueGlsl=`
 const dissolve=`float treeNoise=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));`;
 
 /** Leafy trees, with palms in place of cedars, snow on the boughs and a breeze. */
-export type ForestOptions={palm?:boolean;snow?:boolean;time?:{value:number}};
+export type ForestOptions={palm?:boolean;snow?:boolean;/** Snow only where the world is cold. */north?:boolean;time?:{value:number}};
 const pictureUv="vec2((leaf.x+.5+(uv.x-.5)*.99*leaf.w)*.25,(leaf.z+uv.y)*.5)";
 /** Snow settles on whatever faces the sky, in the near models and the pictures. */
 const frosted=`#include <emissivemap_fragment>
   {float frost=smoothstep(.02,.80,inverseTransformDirection(normal,viewMatrix).y)*(.30+.70*smoothstep(.015,.075,dot(diffuseColor.rgb,vec3(.333))));
   diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.60,.66,.72),vec3(.66,.74,.83),frost*.90);}`;
 
-export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number},sun:{value:T.Vector3},{palm=false,snow=false,time={value:0}}:ForestOptions={}){
+const atlases=new WeakMap<object,T.DataTexture>();
+const icy=frosted.replace("frost*.90","frost*.90*treeCold").replace("diffuseColor.rgb*vec3(.60,.66,.72)","diffuseColor.rgb*mix(vec3(1.),vec3(.60,.66,.72),treeCold)");
+const coldGlsl=(at:string)=>`(smoothstep(2130.,2420.,-${at}.y)*(1.-smoothstep(2050.,2500.,${at}.x)))`;
+
+export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number},sun:{value:T.Vector3},{palm=false,snow=false,north=false,time={value:0}}:ForestOptions={}){
   /** Picture width relative to tree height, by kind. */
   const widths=[palm?.78:.5,.98,.74,1.5];
   const widthGlsl=`(leaf.x<.5?${widths[0].toFixed(2)}:leaf.x<1.5?${widths[1].toFixed(2)}:leaf.x<2.5?${widths[2].toFixed(2)}:${widths[3].toFixed(2)})`;
-  const key=()=>"forest"+(palm?"-palm":"")+(snow?"-snow":""),still=matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const atlas=foliageTexture(leafyBranches(scan),(x,y)=>x>.5?[44,58,28]:y>.5?[46,56,36]:[44,52,28]);
+  const key=()=>"forest"+(palm?"-palm":"")+(snow?"-snow":north?"-north":""),still=matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Every wood in the world shares these leaves, so they are drawn only once.
+  let atlas=atlases.get(scan);if(!atlas)atlases.set(scan,atlas=foliageTexture(leafyBranches(scan),(x,y)=>x>.5?[44,58,28]:y>.5?[46,56,36]:[44,52,28]));
   const kinds=([palm?4:0,1,2,3] as const).map(treeGeometry);
   const material=new T.MeshLambertMaterial({map:atlas,vertexColors:true,side:T.DoubleSide,alphaTest:.42,alphaToCoverage:true});
   material.onBeforeCompile=s=>{
     leafLighting(s);s.uniforms.treeHide=hide;s.uniforms.treeTime=time;
-    if(snow)s.fragmentShader=s.fragmentShader.replace("#include <emissivemap_fragment>",frosted);
-    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying float treeFar;uniform float treeTime;")
-      .replace("#include <begin_vertex>","#include <begin_vertex>\n#ifdef USE_INSTANCING\ntreeFar=distance(cameraPosition.xz,instanceMatrix[3].xz);\ntransformed.x+=position.y*position.y*"+(still?"0.":"(.0045*sin(treeTime*1.5+instanceMatrix[3].x*.13+instanceMatrix[3].z*.09)+.0016*sin(treeTime*4.1+position.z*30.))")+";\n#else\ntreeFar=0.;\n#endif");
+    if(snow||north)s.fragmentShader=s.fragmentShader.replace("#include <emissivemap_fragment>",north?icy:frosted).replace("#include <common>","#include <common>\nvarying float treeCold;");
+    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying float treeCold;varying float treeFar;uniform float treeTime;")
+      .replace("#include <begin_vertex>","#include <begin_vertex>\n#ifdef USE_INSTANCING\ntreeFar=distance(cameraPosition.xz,instanceMatrix[3].xz);\ntreeCold="+coldGlsl("instanceMatrix[3].xz")+";\ntransformed.x+=position.y*position.y*"+(still?"0.":"(.0045*sin(treeTime*1.5+instanceMatrix[3].x*.13+instanceMatrix[3].z*.09)+.0016*sin(treeTime*4.1+position.z*30.))")+";\n#else\ntreeFar=0.;treeCold=0.;\n#endif");
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying float treeFar;uniform float treeHide;")
       .replace("#include <clipping_planes_fragment>",`#include <clipping_planes_fragment>\n${dissolve}\nif(treeNoise<max(smoothstep(treeHide-6.,treeHide,treeFar),1.-smoothstep(2.2,6.,length(vViewPosition))))discard; // Leaves never block the camera.`);
   };
@@ -275,10 +280,10 @@ export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number}
   const cards=new T.MeshLambertMaterial({map:colour.texture,alphaTest:.4,alphaToCoverage:true});
   cards.customProgramCacheKey=key;
   cards.onBeforeCompile=s=>{
-    leafLighting(s);if(snow)s.fragmentShader=s.fragmentShader.replace("#include <emissivemap_fragment>",frosted);s.uniforms.treeHide=hide;s.uniforms.treeFacing={value:facing.texture};
-    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute vec4 tree,leaf;uniform float treeHide;varying float cardFar,cardMirror;varying vec3 cardTone;\n"+hueGlsl+"\nvarying vec3 cardRight,cardEye;")
+    leafLighting(s);if(snow||north)s.fragmentShader=s.fragmentShader.replace("#include <emissivemap_fragment>",north?icy:frosted).replace("#include <common>","#include <common>\nvarying float treeCold;");s.uniforms.treeHide=hide;s.uniforms.treeFacing={value:facing.texture};
+    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute vec4 tree,leaf;uniform float treeHide;varying float treeCold;varying float cardFar,cardMirror;varying vec3 cardTone;\n"+hueGlsl+"\nvarying vec3 cardRight,cardEye;")
       .replace("#include <uv_vertex>",`#include <uv_vertex>\nvMapUv=${pictureUv};cardTone=leafHue(leaf.y,leaf.x);cardMirror=leaf.w;`)
-      .replace("#include <beginnormal_vertex>",`vec2 toEye=cameraPosition.xz-tree.xz;cardFar=length(toEye);toEye/=max(cardFar,.01);
+      .replace("#include <beginnormal_vertex>",`treeCold=${coldGlsl("tree.xz")};vec2 toEye=cameraPosition.xz-tree.xz;cardFar=length(toEye);toEye/=max(cardFar,.01);
         cardRight=vec3(toEye.y,0.,-toEye.x);cardEye=vec3(toEye.x,0.,toEye.y);vec3 objectNormal=cardEye;`)
       .replace("#include <begin_vertex>",`vec3 transformed=tree.xyz+(cardRight*position.x*${widthGlsl}+vec3(0.,position.y,0.))*tree.w*step(treeHide-6.,cardFar);`);
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform sampler2D treeFacing;uniform float treeHide;varying float cardFar,cardMirror;varying vec3 cardTone,cardRight,cardEye;")

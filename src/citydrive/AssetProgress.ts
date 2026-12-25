@@ -73,7 +73,7 @@ export function prepareStartupAssets(car:Car,map:RoadMap){
   watching=true;
   plan("./near.glb");
   if(car==="porsche"){
-    if(["kaido","wilds","valley","alpine","dunes","snow"].includes(map)){
+    if(["kaido","valley","alpine","dunes","snow"].includes(map)){
       plan("./exterior.glb");plan("./porsche-front-grille.glb");
     }else plan("./porsche_911_with_interior.glb");
   }else plan("./garage/"+car+".glb");

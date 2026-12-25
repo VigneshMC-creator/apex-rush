@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef} from "react";
+import {useEffect,useMemo,useRef,useState} from "react";
 import {useFrame,useThree} from "@react-three/fiber";
 import * as T from "three";
 import type {Controls} from "./DriveScene";
@@ -10,21 +10,22 @@ import {grainGlsl} from "./NaturalGround";
 import {natureScans,useScans,type Scans} from "./Scans";
 import {noiseGlsl} from "./Townscape";
 import {createWoods} from "./Woods";
+import {shadersWarming} from "./ShaderWarmup";
 import {chunkLevels,terrainGrid} from "./OpenWorldBuild";
-import {fbm} from "./OpenWorldMap";
+import {fbm} from "./Noise";
 import {skyGlow} from "./Scenery";
-import {beachGlow,lakeEdge,wild,wildCell,wildCoast,wildFeel,wildGrid,wildGround,wildHalf,wildLakes,wildScenery} from "./WildMap";
-import {boulderList,boulderShapes,riverGeometry,wildBackdrop,wildProps,wildTextures} from "./WildBuild";
+import {beachGlow,lakeEdge,prepareWild,wild,wildCell,wildCoast,wildFeel,wildGrid,wildGround,wildHalf,wildLakes,wildScenery,wildX} from "./WildMap";
+import {boulderList,boulderShapes,riverGeometry,wildProps,wildTextures} from "./WildBuild";
 
 type Shader=Parameters<T.Material["onBeforeCompile"]>[0];
-const {floor,hypot,max,min}=Math,half=wildHalf.toFixed(1),span=(wildHalf*2+wildCell).toFixed(1);
+const {floor,hypot,max,min}=Math,half=wildHalf.toFixed(1),west=wildX.toFixed(1),span=(wildHalf*2+wildCell).toFixed(1);
 /** The terrain grid is 64 cells wide, which is 128 m at this region's finer spacing. */
 const cells=64,square=cells*wildCell,across=wildHalf*2/square;
 export const pinkDay=new T.Color("#e9b3c4"),pinkEvening=new T.Color("#ef8f9d");
 
 const groundFragment=`
   vec2 at=landPoint.xz;float away=length(vViewPosition);
-  vec4 cover=texture2D(landCover,(at+${half}+${(wildCell/2).toFixed(1)})/${span});
+  vec4 cover=texture2D(landCover,(at-vec2(${west},0.)+${half}+${(wildCell/2).toFixed(1)})/${span});
   float broad=landNoise(at*.021),patchy=landNoise(at*.11+7.),fine=landNoise(at*.9),grit=landNoise(at*6.3);
   float trail=cover.r,mud=cover.g,sand=cover.b*(1.-cover.g),off=(cover.a*255.-128.)/14.;
   float nearby=1.-smoothstep(38.,85.,away);
@@ -71,7 +72,7 @@ const groundFragment=`
 
 function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
   const world=new T.Group();world.name="Wild Coast";
-  const shared={time:{value:0},sun:{value:new T.Vector3()},haze:{value:new T.Color()},light:{value:new T.Color()},shade:{value:new T.Color()},car:{value:new T.Vector4()},glow:{value:0},rose:{value:new T.Color()}};
+  const shared={time:{value:0},sun:{value:new T.Vector3()},haze:{value:new T.Color()},car:{value:new T.Vector4()},glow:{value:0},rose:{value:new T.Color()}};
   const trash:{dispose():void}[]=[],keep=<V extends {dispose():void}>(v:V)=>{trash.push(v);return v};
   const maps=wildTextures();keep(maps.height);keep(maps.covers);
   const land=keep(new T.MeshStandardMaterial({roughness:.95,metalness:0,envMapIntensity:1}));
@@ -81,7 +82,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
       attribute vec2 landChunk;uniform highp sampler2D landHeight;varying vec3 landPoint;varying float landUp,landWet;`)
       .replace("#include <beginnormal_vertex>",`ivec2 landCell=clamp(ivec2(landChunk.xy+position.xz+.5),ivec2(0),ivec2(${wildGrid-1}));vec4 land_=texelFetch(landHeight,landCell,0);
         vec3 objectNormal=normalize(vec3(land_.y,1.,land_.z));landUp=objectNormal.y;landWet=land_.w<-90.?9.:land_.x-land_.w;`)
-      .replace("#include <begin_vertex>",`vec3 transformed=vec3(float(landCell.x)*${wildCell}.-${half},land_.x-position.y*7.,float(landCell.y)*${wildCell}.-${half});landPoint=transformed;`);
+      .replace("#include <begin_vertex>",`vec3 transformed=vec3(float(landCell.x)*${wildCell}.-${half}+${west},land_.x-position.y*7.,float(landCell.y)*${wildCell}.-${half});landPoint=transformed;`);
     s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>
       uniform sampler2D landCover,landForest,landLawn,landRock;uniform vec4 carSpot;varying vec3 landPoint;varying float landUp,landWet;${noiseGlsl}${grainGlsl}`)
       .replace("#include <color_fragment>",groundFragment)
@@ -97,7 +98,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
   const height=wild().height,squares=Array.from({length:across*across},(_,k)=>{
     const i=k%across,j=floor(k/across);let low=1e9,high=-1e9;
     for(let b=0;b<=cells;b+=4)for(let a=0;a<=cells;a+=4){const h=height[(j*cells+b)*wildGrid+i*cells+a];low=min(low,h);high=max(high,h)}
-    const x=(i+.5)*square-wildHalf,z=(j+.5)*square-wildHalf;return {i:i*cells,j:j*cells,x,z,sphere:new T.Sphere(new T.Vector3(x,(low+high)/2,z),hypot(square*.71,(high-low)/2+5))};
+    const x=(i+.5)*square-wildHalf+wildX,z=(j+.5)*square-wildHalf;return {i:i*cells,j:j*cells,x,z,sphere:new T.Sphere(new T.Vector3(x,(low+high)/2,z),hypot(square*.71,(high-low)/2+5))};
   });
   const lands=chunkLevels.map(stride=>{
     const grid=terrainGrid(stride),g=keep(new T.InstancedBufferGeometry());g.setAttribute("position",grid.position);g.setIndex(grid.index);
@@ -112,7 +113,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
       Object.assign(s.uniforms,{seaTime:shared.time,landHeight:{value:maps.height},glow:shared.glow,rose:shared.rose,carSpot:shared.car});
       s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 seaPoint;").replace("#include <begin_vertex>","#include <begin_vertex>\nseaPoint=(modelMatrix*vec4(position,1.)).xyz;");
       s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>\nuniform float seaTime,glow;uniform vec3 rose;uniform vec4 carSpot;uniform highp sampler2D landHeight;varying vec3 seaPoint;${noiseGlsl}
-        float bed(vec2 p){vec2 g=(p+${half})/${wildCell.toFixed(1)};if(min(g.x,g.y)<0.||max(g.x,g.y)>${(wildGrid-2).toFixed(1)})return -13.;ivec2 i=ivec2(g);vec2 f=g-vec2(i);
+        float bed(vec2 p){vec2 g=(p-vec2(${west},0.)+${half})/${wildCell.toFixed(1)};if(min(g.x,g.y)<0.||max(g.x,g.y)>${(wildGrid-2).toFixed(1)})return -13.;ivec2 i=ivec2(g);vec2 f=g-vec2(i);
           return mix(mix(texelFetch(landHeight,i,0).x,texelFetch(landHeight,i+ivec2(1,0),0).x,f.x),mix(texelFetch(landHeight,i+ivec2(0,1),0).x,texelFetch(landHeight,i+ivec2(1,1),0).x,f.x),f.y);}`)
         .replace("#include <color_fragment>",`#include <color_fragment>
           float deep=max(0.,seaPoint.y-bed(seaPoint.xz)),clear_=exp(-deep*${kind==="sea"?".42":".70"});
@@ -141,7 +142,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
     };
     m.customProgramCacheKey=()=>"wild-water-"+kind;return m;
   };
-  const sea=new T.Mesh(keep(new T.PlaneGeometry(15000,7000).rotateX(-Math.PI/2)),water("sea"));sea.position.set(0,0,-3500-430);sea.renderOrder=850;world.add(sea);
+  const sea=new T.Mesh(keep(new T.PlaneGeometry(10048,594).rotateX(-Math.PI/2)),water("sea"));sea.position.set(-2048-5024,0,-727);sea.renderOrder=850;world.add(sea);
   const still=water("lake"),ponds=wildLakes.map((l,i)=>{const m=new T.Mesh(keep(new T.PlaneGeometry(l.halfX*2.6,l.halfZ*2.6).rotateX(-Math.PI/2)),still);m.position.set(l.x,l.level,l.z);m.renderOrder=851+i;world.add(m);return m});
   const stream=new T.Mesh(keep(riverGeometry()),water("river"));stream.renderOrder=854;world.add(stream);
 
@@ -158,16 +159,6 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
   boulderShapes().forEach((g,k)=>{keep(g);const mine=list.filter((_,i)=>i%3===k),mesh=keep(new T.InstancedMesh(g,stone,mine.length));
     mine.forEach((r,i)=>mesh.setMatrixAt(i,frame.compose(new T.Vector3(r.x,r.y+r.r*.55,r.z),turn.setFromAxisAngle(up,r.turn),new T.Vector3(r.r,r.r*r.tall*1.25,r.r))));mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false;world.add(mesh)});
 
-  const hills=keep(new T.ShaderMaterial({uniforms:{sun:shared.sun,haze:shared.haze,light:shared.light,shade:shared.shade},
-    vertexShader:"varying vec3 vN,vP;void main(){vN=normal;vP=position;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}",
-    fragmentShader:`varying vec3 vN,vP;uniform vec3 sun,haze,light,shade;${noiseGlsl}
-      void main(){float n=landNoise(vP.xz*.03)*.6+landNoise(vP.xz*.11)*.4;vec3 c=mix(vec3(.050,.085,.030),vec3(.115,.150,.055),n);c=mix(c,vec3(.20,.19,.175),smoothstep(300.,620.,vP.y+n*90.));
-        float air=1.-exp(-distance(cameraPosition,vP)*.00030);gl_FragColor=vec4(mix(c*(shade+light*max(0.,dot(normalize(vN),sun))),haze,air),1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`}));
-  const far=new T.Mesh(keep(wildBackdrop()),hills);far.frustumCulled=false;far.renderOrder=860;world.add(far);
-
   const scenery=wildScenery(),woods=createWoods(gl,scans.foliage),palms=createWoods(gl,scans.foliage,{palm:true});trash.push(woods,palms);
   woods.plant("woods",scenery.woods);palms.plant("palms",scenery.palms);world.add(woods.group,palms.group);
   const grass=keep(createGrass(scans.grass,shared.time,shared.car,(x,z,tone,out)=>{
@@ -180,7 +171,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
   return {
     world,shared,woods,palms,
     update(camera:T.Camera,s:Drive,c:Controls,now:number){
-      const {x,z}=s,eye=camera.position;
+      const {x,z}=s,eye=camera.position,close=x<wildX+wildHalf+900;world.visible=close;if(!close)return false;
       camera.updateMatrixWorld();matrix.multiplyMatrices((camera as T.PerspectiveCamera).projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
       const count=[0,0,0,0];
       for(const q of squares){
@@ -198,19 +189,31 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
   };
 }
 
-export function Wilds({sim,controls,onScenery}:{sim:{current:Drive};controls:{current:Controls};onScenery:()=>void}){
+/** Prepares the coast in small slices while you drive elsewhere, and shows it once
+ * it is ready. Arriving there first, by fast travel, finishes the work at once. */
+export function Wilds(props:{sim:{current:Drive};controls:{current:Controls};onScenery:()=>void}){
+  const [ready,setReady]=useState(false),since=useRef(0);
+  useFrame(({clock})=>{
+    if(ready)return;const s=props.sim.current,now=clock.elapsedTime;if(shadersWarming())return;since.current||=now;
+    const near=s.x<wildX+wildHalf+700;
+    // Nothing for the first seconds, then a few milliseconds a frame. The last step waits for a calm moment.
+    if(!near&&now-since.current<9)return;
+    if(prepareWild(near?400:3)&&(near||s.speed<4||s.x<-900))setReady(true);
+  });
+  return ready?<WildCoast {...props}/>:null;
+}
+function WildCoast({sim,controls,onScenery}:{sim:{current:Drive};controls:{current:Controls};onScenery:()=>void}){
   const gl=useThree(state=>state.gl),scans=useScans(natureScans),scene=useMemo(()=>build(gl,scans),[gl,scans]);
   useEffect(()=>()=>{skyGlow.value=0;scene.dispose()},[scene]);
   const look=useRef(""),clearFog=useRef(new T.Color()),rosy=useRef(new T.Color());
   useFrame(({clock,camera,scene:root},dt)=>{
-    const c=controls.current,s=sim.current;if(s.map!=="wilds")return;
+    const c=controls.current,s=sim.current;if(s.map!=="kaido")return;
     const {shared}=scene,now=clock.elapsedTime;shared.time.value=now;
     shared.car.value.set(s.previousX+(s.x-s.previousX)*s.alpha,s.previousZ+(s.z-s.previousZ)*s.alpha,s.previousYaw+(s.yaw-s.previousYaw)*s.alpha,0);
     if(look.current!==c.time+c.weather){
-      look.current=c.time+c.weather;const air=atmosphere("wilds",c.time,c.weather);
+      look.current=c.time+c.weather;const air=atmosphere("kaido",c.time,c.weather);
       shared.sun.value.set(...skyDirection(c.time)).normalize();scene.woods.sun.value.copy(shared.sun.value);scene.palms.sun.value.copy(shared.sun.value);
       clearFog.current.set(air.fog);rosy.current.copy(c.time==="evening"?pinkEvening:pinkDay);
-      shared.light.value.set(air.sun).multiplyScalar(air.sunLevel*.32);shared.shade.value.set(air.sky).multiplyScalar(air.ambient*.34);
       shared.rose.value.copy(c.time==="evening"?new T.Color(1.15,.34,.42):new T.Color(.52,.20,.28));
     }
     // Close to the sea the whole sky warms to pink, and fades back inland.

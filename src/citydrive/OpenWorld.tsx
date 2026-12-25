@@ -14,7 +14,10 @@ import {createRoadReflection,roadFinish,roadVehicle} from "./WetRoad";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {frontMaterial,houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
 import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
-import {blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
+import {blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
+
+import {inWild} from "./WildMap";
+import {balloonGeometry,landmarkGeometry,roadSignGeometry,rotorGeometry,turbines} from "./Landmarks";
 
 type Shader=Parameters<T.Material["onBeforeCompile"]>[0];
 /** Distant trees are detailed pictures, so few full models are ever needed. */
@@ -70,11 +73,25 @@ const laneFragment=`
       vec3 blades=mix(texture2D(laneLawn,vLane.xy*.42).rgb,texture2D(laneLawn,vLane.xy*.11+.37).rgb,.4)/max(textureLod(laneLawn,vLane.xy,11.).rgb,vec3(.004));
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.113,.130,.047)*clamp(blades,vec3(.12),vec3(2.6)),turf);
     }
+    // Snow packed between the wheel tracks up north, and sand blown in from the dunes.
+    float cold_=snowAt(roadPoint.xz),dry_=desertAt(roadPoint.xz);
+    if(max(cold_,dry_)>.01){
+      float tracks=exp(-pow((abs(laneSide-laneHalf*.48)-.78)*2.1,2.)),rim_=smoothstep(laneHalf-2.2,laneHalf+.1,laneSide),blown=roadNoise(roadPoint.xz*.31)*.6+roadNoise(roadPoint.xz*1.9)*.4;
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.68,.74,.83)*(.92+.1*blown),cold_*max(turf,smoothstep(.36,.66,blown+.62*rim_-.34*tracks)*.88));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.50,.275,.14),dry_*max(turf,smoothstep(.62,.95,blown+.55*rim_-.25*tracks)*.75));
+    }
   }`;
 
 const terrainVertex=`
   ivec2 landCell=clamp(ivec2(landChunk.xy+position.xz+.5),ivec2(0),ivec2(${worldGrid-1}));
-  vec4 land=texelFetch(landHeight,landCell,0);`;
+  float land0=texelFetch(landHeight,landCell,0).x,mark_=floor((land0+5000.)*1e-4);
+  vec4 land=vec4(land0-mark_*1e4,(landY(landCell-ivec2(1,0))-landY(landCell+ivec2(1,0)))*.125,(landY(landCell-ivec2(0,1))-landY(landCell+ivec2(0,1)))*.125,mark_);`;
+/** Heights carry the road mark in steps of ten thousand, which keeps the big world in one small texture. */
+const landYGlsl=`float landY(ivec2 c){float v=texelFetch(landHeight,clamp(c,ivec2(0),ivec2(${worldGrid-1})),0).x;return v-1e4*floor((v+5000.)*1e-4);}`;
+/** The same regions as in the map data, close enough for colour. */
+const biomeGlsl=`
+  float snowAt(vec2 p){return smoothstep(2080.,2420.,-p.y+90.*(landNoise(p/260.+2.)-.5))*(1.-smoothstep(2050.,2500.,p.x));}
+  float desertAt(vec2 p){return smoothstep(2120.,2560.,p.x+160.*(landNoise(p/300.+7.)-.5))*(1.-smoothstep(60.,430.,p.y));}`;
 const terrainFragment=`
   if(landMouth>.004)discard;
   vec2 at=landPoint.xz;
@@ -97,6 +114,18 @@ const terrainFragment=`
   ground=mix(ground,vec3(.27,.265,.25)*(.9+.2*fine),smoothstep(.72,.97,cover.b));
   float rock=smoothstep(.80,.62,slopeUp+patchy*.12-.04)*.85;
   ground=mix(ground,mix(vec3(.17,.155,.13),vec3(.30,.28,.24),landNoise(vec2(landFace>0.?at.y:at.x,landPoint.y*1.7)*.23))*(.85+.4*patchy),rock);
+  float snow_=snowAt(at),desert_=desertAt(at);
+  if(desert_>.003){
+    // Wind ripples on the dunes, and cliffs in bands of red, ochre and cream.
+    float ripple=.5+.5*sin(dot(at,vec2(.44,.90))*2.1+4.*landNoise(at*.13)),band=landPoint.y*.34+1.6*landNoise(at*.03)+.5*landNoise(at*.21);
+    vec3 dune=mix(vec3(.46,.235,.115),vec3(.60,.355,.185),broad*.6+patchy*.4)*(.93+.10*ripple*(1.-smoothstep(40.,140.,distanceTo)));
+    vec3 cliff=mix(vec3(.37,.150,.080),vec3(.58,.33,.19),smoothstep(.25,.75,fract(band)))*(.72+.45*landNoise(vec2(at.x+at.y,landPoint.y*3.)*.6));
+    ground=mix(ground,mix(dune,cliff,smoothstep(.90,.72,landUp)),desert_);
+  }
+  if(snow_>.003){
+    float held=smoothstep(.56,.78,landUp+.16*(patchy-.5));
+    ground=mix(ground,vec3(.70,.76,.85)*(.90+.12*fine)*(1.-.16*cover.r*patchy),snow_*held);
+  }
   ground=mix(ground,vec3(.50,.43,.29)*(.92+.14*fine),(1.-smoothstep(3.6,5.2,landPoint.y+patchy))*(1.-cover.b));
   // Pebbles and wet sand along the lake.
   float lakeside=1.-smoothstep(1.12,1.32,length((at-vec2(${lake.x.toFixed(1)},${lake.z.toFixed(1)}))/vec2(${lake.halfX.toFixed(1)},${lake.halfZ.toFixed(1)})));
@@ -110,7 +139,7 @@ const terrainFragment=`
     if(woods<.99)grain+=(1.-woods)*landGrain(landLawn,at*.42,stepX*.42,stepY*.42);
     if(woods>.01)grain+=woods*landGrain(landForest,at*.29,stepX*.29,stepY*.29);
     if(stone>.01)grain=mix(grain,landGrain(landRock,wall*.13,wallX*.13,wallY*.13),stone);
-    ground*=mix(vec3(1.),clamp(pow(grain,vec3(1.4)),vec3(.10),vec3(2.8)),(1.-smoothstep(50.,260.,distanceTo)*.8)*(1.-smoothstep(300.,420.,distanceTo)));
+    ground*=mix(vec3(1.),clamp(pow(grain,vec3(1.4)),vec3(.10),vec3(2.8)),(1.-smoothstep(50.,260.,distanceTo)*.8)*(1.-smoothstep(300.,420.,distanceTo))*(1.-.86*max(snow_,desert_)));
   }
   if(close>0.)ground*=mix(1.,.80+.4*landNoise(at*3.7),close*.5);
   diffuseColor.rgb=ground;
@@ -131,11 +160,11 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   land.onBeforeCompile=(s:Shader)=>{
     Object.assign(s.uniforms,{landHeight:{value:maps.height},landCover:{value:maps.covers},carSpot:shared.car,landForest:{value:scan("forest-floor")},landLawn:{value:scan("lawn")},landRock:{value:scan("rock")}});
     s.vertexShader=s.vertexShader.replace("#include <common>",`#include <common>
-      attribute vec2 landChunk;uniform highp sampler2D landHeight;varying vec3 landPoint;varying float landUp,landMouth,landFace;`)
+      attribute vec2 landChunk;uniform highp sampler2D landHeight;varying vec3 landPoint;varying float landUp,landMouth,landFace;${landYGlsl}`)
       .replace("#include <beginnormal_vertex>",terrainVertex+"\nvec3 objectNormal=normalize(vec3(land.y,1.,land.z));landUp=objectNormal.y;landMouth=step(1.5,land.w);landFace=abs(land.y)-abs(land.z);")
       .replace("#include <begin_vertex>",`vec3 transformed=vec3(float(landCell.x)*${worldCell}.-${worldHalf}.,land.x-position.y*9.,float(landCell.y)*${worldCell}.-${worldHalf}.);landPoint=transformed;`);
     s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>
-      uniform sampler2D landCover,landForest,landLawn,landRock;uniform vec4 carSpot;varying vec3 landPoint;varying float landUp,landMouth,landFace;${noiseGlsl}${grainGlsl}`)
+      uniform sampler2D landCover,landForest,landLawn,landRock;uniform vec4 carSpot;varying vec3 landPoint;varying float landUp,landMouth,landFace;${noiseGlsl}${grainGlsl}${biomeGlsl}`)
       .replace("#include <color_fragment>",terrainFragment);
   };
   const across=worldHalf*2/chunk,total=across*across;
@@ -163,7 +192,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     finish(s);s.uniforms.laneLawn={value:scan("lawn")};s.uniforms.townNight=night;
     s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute vec4 lane;varying vec4 vLane;")
       .replace("#include <begin_vertex>","#include <begin_vertex>\nvLane=lane;transformed.y+=smoothstep(170.,900.,distance(cameraPosition.xz,position.xz))*1.9;");
-    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec4 vLane;uniform sampler2D laneLawn;uniform float townNight;"+laneGlsl+lampPools)
+    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec4 vLane;uniform sampler2D laneLawn;uniform float townNight;"+laneGlsl+lampPools+noiseGlsl+biomeGlsl)
       .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
         if(townNight>.01&&laneKind>2.5)totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.74,.46)*townNight*townLight(roadPoint.xz)*1.6;`)
       .replace("#include <roughnessmap_fragment>",laneFragment+"\n#include <roughnessmap_fragment>");
@@ -178,6 +207,16 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const signs=signGeometry();solid(signs.posts);keep(signs.map);keep(signs.signs);
   const signMaterial=keep(new T.MeshStandardMaterial({map:signs.map,roughness:.45,emissiveMap:signs.map,emissive:"#ffffff",emissiveIntensity:.06}));
   world.add(new T.Mesh(signs.signs,signMaterial));
+  landmarkGeometry().forEach(g=>solid(g));
+  const rules=roadSignGeometry();keep(rules.map);keep(rules.signs);rules.posts.forEach(g=>solid(g));
+  const ruleMaterial=keep(new T.MeshStandardMaterial({map:rules.map,roughness:.4,alphaTest:.5,emissiveMap:rules.map,emissive:"#ffffff",emissiveIntensity:.06}));world.add(new T.Mesh(rules.signs,ruleMaterial));
+  // Wind turbines turn, and balloons drift over the valley.
+  const mills=turbines(),rotors=keep(new T.InstancedMesh(keep(rotorGeometry()),keep(new T.MeshStandardMaterial({color:"#eef1f1",roughness:.45})),mills.length)),mill=new T.Object3D();rotors.frustumCulled=false;world.add(rotors);
+  const flights=[[2700,900,95],[3050,1150,130],[2350,700,80],[3350,700,150],[2000,1000,115],[-300,1050,120],[-520,1250,95]],balloons=keep(new T.InstancedMesh(keep(balloonGeometry()),keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.75,side:T.DoubleSide})),flights.length));balloons.frustumCulled=false;world.add(balloons);
+  const drift=(now:number)=>{
+    mills.forEach((m,i)=>{mill.position.set(m.x+Math.sin(m.yaw)*5.2,m.y,m.z+Math.cos(m.yaw)*5.2);mill.rotation.set(0,m.yaw,now*(.62+i%3*.07)+i,"YXZ");mill.scale.setScalar(1);mill.updateMatrix();rotors.setMatrixAt(i,mill.matrix)});rotors.instanceMatrix.needsUpdate=true;
+    flights.forEach(([x,z,h],i)=>{mill.position.set(x+90*Math.sin(now*.011+i*1.7),h+9*Math.sin(now*.05+i),z+70*Math.cos(now*.009+i*2.3));mill.rotation.set(0,now*.02+i,0,"YXZ");mill.scale.setScalar(1.5);mill.updateMatrix();balloons.setMatrixAt(i,mill.matrix)});balloons.instanceMatrix.needsUpdate=true;
+  };
   // The town: scanned walls, rooms behind shop glass and tiled roofs.
   const town=townGeometry(),homes=houseGeometry();
   const lampPosts=openPoles.filter(p=>p.kind==="lamp"),lampGlow=keep(new T.MeshBasicMaterial({color:"#f6f3e2"}));
@@ -219,9 +258,9 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     m.onBeforeCompile=(s:Shader)=>{
       s.uniforms.seaTime=shared.time;s.uniforms.landHeight={value:maps.height};s.uniforms.bankTone=bankTone;
       s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 seaPoint;").replace("#include <begin_vertex>","#include <begin_vertex>\nseaPoint=(modelMatrix*vec4(position,1.)).xyz;");
-      s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>\nuniform float seaTime;uniform vec3 bankTone;uniform highp sampler2D landHeight;varying vec3 seaPoint;${noiseGlsl}
+      s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>\nuniform float seaTime;uniform vec3 bankTone;uniform highp sampler2D landHeight;varying vec3 seaPoint;${noiseGlsl}${landYGlsl}
         float bed(vec2 p){vec2 g=(p+${worldHalf.toFixed(1)})/${worldCell.toFixed(1)};if(min(g.x,g.y)<0.||max(g.x,g.y)>${(worldGrid-2).toFixed(1)})return -30.;ivec2 i=ivec2(g);vec2 f=g-vec2(i);
-          return mix(mix(texelFetch(landHeight,i,0).x,texelFetch(landHeight,i+ivec2(1,0),0).x,f.x),mix(texelFetch(landHeight,i+ivec2(0,1),0).x,texelFetch(landHeight,i+ivec2(1,1),0).x,f.x),f.y);}`)
+          return mix(mix(landY(i),landY(i+ivec2(1,0)),f.x),mix(landY(i+ivec2(0,1)),landY(i+ivec2(1,1)),f.x),f.y);}`)
         .replace("#include <color_fragment>",`#include <color_fragment>
           float deep=max(0.,${level.toFixed(2)}-bed(seaPoint.xz)),clear_=exp(-deep*.62);
           diffuseColor.rgb=mix(vec3(.010,.052,.066),vec3(.085,.205,.165),clear_);
@@ -247,12 +286,14 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   };
   const bankTone={value:new T.Color(.03,.045,.02)};
   const bay=new T.Mesh(keep(new T.PlaneGeometry(15000,7000).rotateX(-Math.PI/2)),water(0,0,1));bay.position.set(0,0,5050);bay.renderOrder=850;world.add(bay);
+  // The western sea lies on three sides of the wild coast, which draws its own bay.
+  const west=([[10000,7976,-7096,-5012],[10000,526,-7096,1287],[8000,1454,-8096,297]] as const).map(([w,d,x,z])=>{const m=new T.Mesh(keep(new T.PlaneGeometry(w,d).rotateX(-Math.PI/2)),bay.material);m.position.set(x,0,z);m.renderOrder=850;world.add(m);return m});
   const pond=new T.Mesh(keep(new T.PlaneGeometry(lake.halfX*2.5,lake.halfZ*2.5).rotateX(-Math.PI/2)),water(lake.level,1,.24));pond.position.set(lake.x,lake.level,lake.z);pond.renderOrder=851;world.add(pond);
   /** The hills hide the sea from everywhere but the coast and the high passes. */
   const seaInSight=(camera:T.Camera)=>camera.position.z>1040||camera.position.y>terrainAt(camera.position.x,camera.position.z)+25||camera.position.y>95;
 
   // Trees: full models near the car, photographed impostors beyond.
-  const forest=keep(createForest(gl,scans.foliage.image as HTMLImageElement,shared.hide,shared.sun,{time:shared.time})),near=keep(nearTrees(forest,world));
+  const forest=keep(createForest(gl,scans.foliage.image as HTMLImageElement,shared.hide,shared.sun,{time:shared.time,north:true})),near=keep(nearTrees(forest,world));
   const groves=new Map<number,T.Mesh|null>();
   function grove(i:number,j:number){
     const list=[];for(let b=0;b<4;b++)for(let a=0;a<4;a++)list.push(...treesIn((i*256-worldHalf)/treeTile+a,(j*256-worldHalf)/treeTile+b));
@@ -262,7 +303,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
 
   const grass=keep(createGrass(scans.grass,shared.time,shared.car,(x,z,tone,out)=>{
     const hit=nearestRoad(x,z),edge=hit?.edge??40,block=blockAt(x,z);
-    if(edge<=1.15||block||cityMask(x,z)>=.8)return;
+    if(edge<=1.15||block||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
     if(fieldMask(x,z)>.5&&edge>7){out.tall=.5+.2*tone;out.tone=.15+tone*.3}
     else out.tall=(.34+.8*fbm(x/14,z/14,2)*(.45+.9*tone))*(edge<1.9?.62:1);
     const y=terrainAt(x,z);if(y<4.2||lakeShore(x,z)<1.07)out.tall=0;
@@ -273,10 +314,10 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   let nearX=1e9,nearZ=1e9,nearR=0,first=true;
   return {
-    world,road,shared,night,bankTone,lampGlow,lining,signMaterial,lands,
+    world,road,shared,night,bankTone,drift,ruleMaterial,lampGlow,lining,signMaterial,lands,
     /** Returns true when shadow casters moved. */
     update(camera:T.Camera,s:Drive,c:Controls){
-      const range=reach[c.quality],x=s.x,z=s.z;bay.visible=seaInSight(camera);pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
+      const range=reach[c.quality],x=s.x,z=s.z;bay.visible=seaInSight(camera);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
       for(const m of solids)if(m.material===props){const b=m.geometry.boundingSphere;if(b&&b.radius<450)m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<520}
       camera.updateMatrixWorld();matrix.multiplyMatrices((camera as T.PerspectiveCamera).projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
@@ -332,7 +373,7 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
   useFrame(({clock,camera,scene:root})=>{
     const c=controls.current,s=sim.current;if(s.map!=="kaido")return;
     const {shared,road}=scene;shared.time.value=clock.elapsedTime;
-    road.rear.update(s,c);road.wet.value=s.wetness;
+    scene.drift(clock.elapsedTime);road.rear.update(s,c);road.wet.value=s.wetness;
     const yaw=s.previousYaw+(s.yaw-s.previousYaw)*s.alpha;
     shared.car.value.set(road.rear.value.x,road.rear.value.y,yaw,0);
     if(c.quality==="high"&&(c.renderFps??60)>44)road.mirror.update(gl,root,camera,s,clock.elapsedTime);else road.mirror.enabled.value=0;
@@ -344,7 +385,7 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
       scene.bankTone.value.set(c.time==="night"?"#05080a":c.time==="evening"?"#241a12":"#26301a");
       scene.night.value=c.time==="night"?1.15:c.time==="evening"?.42:0;
       scene.lampGlow.color.setRGB(1,.80,.55).multiplyScalar(c.time==="night"?7:c.time==="evening"?3:.55);
-      scene.lining.emissiveIntensity=c.time==="night"?.12:.05;scene.signMaterial.emissiveIntensity=c.time==="night"?.5:.06;
+      scene.lining.emissiveIntensity=c.time==="night"?.12:.05;scene.signMaterial.emissiveIntensity=scene.ruleMaterial.emissiveIntensity=c.time==="night"?.5:.06;
     }
     if(scene.update(camera,s,c))onScenery();
   });

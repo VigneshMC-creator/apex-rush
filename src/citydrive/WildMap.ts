@@ -1,6 +1,6 @@
-// Wild Coast: a 2 x 2 km off-road region. Pure data and maths, so physics, the
-// picture, the map and the tests all read exactly the same ground.
-import {fbm,smoothstep} from "./OpenWorldMap.ts";
+// Wild Coast: the off-road square in the west of the world, 2 x 2 km. Pure data and
+// maths, so physics, the picture, the map and the tests all read the same ground.
+import {fbm,smoothstep} from "./Noise.ts";
 
 export type WildSpot={x:number;z:number;name:string;note:string};
 export type Trail={name:string;closed:boolean;half:number;x:Float32Array;z:Float32Array;s:Float32Array;mud:Float32Array};
@@ -8,16 +8,19 @@ const {abs,min,max,floor,hypot,sin,atan2}=Math;
 const clamp=(v:number,a:number,b:number)=>v<a?a:v>b?b:v,mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 const hash=(x:number,z:number)=>{let h=Math.imul(x|0,374761393)+Math.imul(z|0,668265263)|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296};
 
-export const wildHalf=1024,wildCell=2,wildGrid=wildHalf*2/wildCell+1,wildLimit=972;
+export const wildHalf=1024,wildCell=2,wildGrid=wildHalf*2/wildCell+1;
+/** Where the middle of the square lies in the world. */
+export const wildX=-3072;
+export const inWild=(x:number,z:number)=>x<wildX+wildHalf&&abs(z)<wildHalf;
 /** The shoreline. The sea lies to the north, where the sun goes down. */
-export const wildCoast=(x:number)=>-640+55*sin(x/240+.6)+24*sin(x/91+2);
+export const wildCoast=(x:number)=>-640+55*sin((x-wildX)/240+.6)+24*sin((x-wildX)/91+2);
 export const wildLakes=[
-  {name:"Heron Lake",x:-360,z:45,halfX:150,halfZ:112,level:13.5,deep:6},
-  {name:"Eagle Tarn",x:420,z:468,halfX:88,halfZ:70,level:43,deep:5},
+  {name:"Heron Lake",x:wildX-360,z:45,halfX:150,halfZ:112,level:13.5,deep:6},
+  {name:"Eagle Tarn",x:wildX+420,z:468,halfX:88,halfZ:70,level:43,deep:5},
 ] as const;
 type Lake=(typeof wildLakes)[number];
 /** 0 in the middle of a lake and 1 along its shore. */
-export function lakeEdge(l:Lake,x:number,z:number){const u=(x-l.x)/l.halfX,v=(z-l.z)/l.halfZ,a=atan2(v,u);return hypot(u,v)/(1+.09*sin(3*a+l.x)+.05*sin(5*a+1.3)+.025*sin(9*a))}
+export function lakeEdge(l:Lake,x:number,z:number){const u=(x-l.x)/l.halfX,v=(z-l.z)/l.halfZ,a=atan2(v,u);return hypot(u,v)/(1+.09*sin(3*a+l.x-wildX)+.05*sin(5*a+1.3)+.025*sin(9*a))}
 
 /** Smooth curve through the given points, sampled every few metres. */
 function curve(points:readonly (readonly [number,number])[],closed:boolean,step=3){
@@ -31,35 +34,42 @@ function curve(points:readonly (readonly [number,number])[],closed:boolean,step=
   for(let i=1;i<xs.length;i++){const l=hypot(xs[i]-xs[i-1],zs[i]-zs[i-1]);while(far+l>=due){const t=(due-far)/l;x.push(mix(xs[i-1],xs[i],t));z.push(mix(zs[i-1],zs[i],t));s.push(due);due+=step}far+=l}
   return {x:Float32Array.from(x),z:Float32Array.from(z),s:Float32Array.from(s)};
 }
-const beachLine=[270,180,90,0,-90,-180,-270,-360].map(x=>[x,wildCoast(x)+27] as const);
-const river=curve([[-318,-52],[-250,-130],[-190,-215],[-128,-318],[-70,-430],[-26,-545],[-6,-640],[0,-760]],false,3);
+// Points below are measured from the middle of the square.
+const coast=(x:number)=>wildCoast(x+wildX),place=(p:readonly (readonly [number,number])[])=>p.map(([x,z])=>[x+wildX,z] as const);
+const beachLine=[270,180,90,0,-90,-180,-270,-360].map(x=>[x,coast(x)+27] as const);
+const river=curve(place([[-318,-52],[-250,-130],[-190,-215],[-128,-318],[-70,-430],[-26,-545],[-6,-640],[0,-760]]),false,3);
 const riverLength=river.s[river.s.length-1];
 const riverLevel=(s:number)=>mix(wildLakes[0].level-.1,.05,smoothstep(s/riverLength,.02,.80));
 /** Trails: name, points, closed, and muddy stretches as shares of the length. */
 const plans:readonly [string,readonly (readonly [number,number])[],boolean,readonly (readonly [number,number,number])[]][]=[
   ["Mud Run",[[150,20],[172,-118],[92,-238],[-18,-305],[-122,-332],[-240,-326],[-400,-268],[-540,-150],[-592,20],[-540,184],[-402,254],[-240,226],[-118,152],[0,118],[90,96]],true,[[.075,.155,1],[.335,.43,1],[.52,.57,.8],[.70,.76,.9],[.86,.93,1]]],
   ["Ridge Trail",[[150,20],[288,62],[422,132],[560,244],[602,402],[530,560],[402,604],[290,545],[250,420],[182,300],[122,184],[90,96]],false,[[.72,.80,.8]]],
-  ["Beach Run",[[172,-118],[268,-222],[330,-360],[332,-500],...beachLine,[-455,wildCoast(-455)+70],[-492,-400],[-400,-268]],false,[]],
-  ["Dune Hop",[[332,-500],[452,wildCoast(452)+92],[590,-500],[690,-380],[662,-222],[520,-128],[392,-42],[288,62]],false,[[.86,.92,.7]]],
+  ["Beach Run",[[172,-118],[268,-222],[330,-360],[332,-500],...beachLine,[-455,coast(-455)+70],[-492,-400],[-400,-268]],false,[]],
+  ["Dune Hop",[[332,-500],[452,coast(452)+92],[590,-500],[690,-380],[662,-222],[520,-128],[392,-42],[288,62]],false,[[.86,.92,.7]]],
+  ["Coast Gate",[[1026,60],[930,34],[800,-44],[660,-76],[520,-128]],false,[]],
   ["Bog Forest",[[-540,184],[-642,330],[-566,500],[-384,584],[-182,562],[-62,442],[-4,284],[0,118]],false,[[.10,.22,1],[.36,.50,1],[.66,.78,1]]],
 ];
 export const wildRiver={...river,level:Float32Array.from(river.s,riverLevel),width:Float32Array.from(river.s,s=>5.2+4.4*smoothstep(s/riverLength,.1,.9)+1.2*sin(s*.05))};
 export const wildTrails:readonly Trail[]=plans.map(([name,points,closed,wet])=>{
-  const c=curve(points,closed),length=c.s[c.s.length-1],mud=c.s.map(s=>{const t=s/length;let m=0;for(const [a,b,k] of wet)m=max(m,k*smoothstep(t,a,a+.012)*(1-smoothstep(t,b-.012,b)));return m});
+  const c=curve(place(points),closed),length=c.s[c.s.length-1],mud=c.s.map(s=>{const t=s/length;let m=0;for(const [a,b,k] of wet)m=max(m,k*smoothstep(t,a,a+.012)*(1-smoothstep(t,b-.012,b)));return m});
   return {name,closed,half:3.3,...c,mud};
 });
 /** Table-top jumps on the dune trail: where, how high and how long. */
+export const gateHeight=92;
 const jumps=[[.30,1.25,17],[.42,1.5,19],[.55,1.1,16]] as const;
 
-function inland(x:number,z:number){
-  const d=z-wildCoast(x);
+/** Land before lakes, river and trails. Also gives the country around the square its edge. */
+export function wildInland(wx:number,z:number){
+  const d=z-wildCoast(wx),x=wx-wildX;
   if(d<0)return max(-13,d*.052-.05);
   const dunes=2.9*fbm(x/34+9,z/22,3)*smoothstep(d,46,84)*(1-smoothstep(d,120,215));
   const beach=min(d,95)*.034+dunes,rise=smoothstep(d,95,330);
   const rolling=9+30*(fbm(x/230+3,z/230-7,4)-.32)+5*(fbm(x/52,z/52,3)-.5);
   const ridge=1-abs(2*fbm(x/420-4,z/420+11,4)-1),hills=78*ridge*ridge*smoothstep(z,60,620)*(.35+.65*smoothstep(x,-300,360));
   const rim=smoothstep(max(abs(x),z),830,1010)*(70+55*fbm(x/120,z/120,3));
-  return beach+rise*(max(1.5,rolling)+hills)+rim*smoothstep(d,40,260);
+  const h=beach+rise*(max(1.5,rolling)+hills)+rim*smoothstep(d,40,260);
+  // A level saddle where the road from the east comes in.
+  return mix(h,gateHeight,1-smoothstep(hypot(x-1024,z-60),80,330));
 }
 function lakes(x:number,z:number,h:number){
   for(const l of wildLakes){
@@ -78,15 +88,23 @@ export type Wild={
   /** Water surface over each cell, or -99 where it is dry. */
   water:Float32Array;
 };
-let baked:Wild|undefined;
-/** The region is worked out once, the first time anything asks for it. */
+let baked:Wild|undefined,work:Generator<void,Wild>|undefined;
+/** The region is worked out once. Asking for it finishes the work at once. */
 export function wild():Wild{
-  if(baked)return baked;
-  const n=wildGrid,height=new Float32Array(n*n),cover=new Uint8Array(n*n*4),water=new Float32Array(n*n).fill(-99),X=(i:number)=>i*wildCell-wildHalf;
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=X(i),z=X(j);height[j*n+i]=lakes(x,z,inland(x,z))}
+  if(baked)return baked;work??=bake();for(;;){const step=work.next();if(step.done)return baked=step.value}
+}
+/** Does a little of that work, for at most `ms` milliseconds. True once it is all done. */
+export function prepareWild(ms:number){
+  if(baked)return true;work??=bake();const until=performance.now()+ms;
+  while(performance.now()<until){const step=work.next();if(step.done){baked=step.value;return true}}
+  return false;
+}
+function* bake():Generator<void,Wild>{
+  const n=wildGrid,height=new Float32Array(n*n),cover=new Uint8Array(n*n*4),water=new Float32Array(n*n).fill(-99),X=(i:number)=>i*wildCell-wildHalf+wildX,Z=(i:number)=>i*wildCell-wildHalf;
+  for(let j=0;j<n;j++){for(let i=0;i<n;i++){const x=X(i),z=Z(j);height[j*n+i]=lakes(x,z,wildInland(x,z))}yield}
   const near=(x:number,z:number,r:number,visit:(k:number,d:number,dx:number,dz:number)=>void)=>{
-    const a0=max(0,floor((x-r+wildHalf)/wildCell)),a1=min(n-1,Math.ceil((x+r+wildHalf)/wildCell)),b0=max(0,floor((z-r+wildHalf)/wildCell)),b1=min(n-1,Math.ceil((z+r+wildHalf)/wildCell));
-    for(let b=b0;b<=b1;b++)for(let a=a0;a<=a1;a++){const dx=X(a)-x,dz=X(b)-z,d=hypot(dx,dz);if(d<=r)visit(b*n+a,d,dx,dz)}
+    const a0=max(0,floor((x-wildX-r+wildHalf)/wildCell)),a1=min(n-1,Math.ceil((x-wildX+r+wildHalf)/wildCell)),b0=max(0,floor((z-r+wildHalf)/wildCell)),b1=min(n-1,Math.ceil((z+r+wildHalf)/wildCell));
+    for(let b=b0;b<=b1;b++)for(let a=a0;a<=a1;a++){const dx=X(a)-x,dz=Z(b)-z,d=hypot(dx,dz);if(d<=r)visit(b*n+a,d,dx,dz)}
   };
   // The river cuts its own valley: a bed below the surface and banks that slope to the land.
   const best=new Float32Array(n*n).fill(1e9),level=new Float32Array(n*n),flow=new Float32Array(n*n);
@@ -96,11 +114,12 @@ export function wild():Wild{
     const bed=level[k]-pool*(1-min(1,(d/w)**2))-.02,bank=max(level[k]+.35+(d-w)*.10,mix(level[k]+.4,height[k],smoothstep(d,w,30)));
     height[k]=d<w?bed:mix(bed,min(max(height[k],level[k]+.3),bank),smoothstep(d,w,w+5));
   }
-  const lookup=(field:Float32Array,x:number,z:number)=>{const u=clamp((x+wildHalf)/wildCell,0,n-1.001),v=clamp((z+wildHalf)/wildCell,0,n-1.001),a=floor(u),b=floor(v),s=u-a,t=v-b,k=b*n+a;return mix(mix(field[k],field[k+1],s),mix(field[k+n],field[k+n+1],s),t)};
+  const lookup=(field:Float32Array,x:number,z:number)=>{const u=clamp((x-wildX+wildHalf)/wildCell,0,n-1.001),v=clamp((z+wildHalf)/wildCell,0,n-1.001),a=floor(u),b=floor(v),s=u-a,t=v-b,k=b*n+a;return mix(mix(field[k],field[k+1],s),mix(field[k+n],field[k+n+1],s),t)};
+  yield;
   // Trails follow the land, but evenly: every bump longer than a car is worn away.
   const weight=new Float32Array(n*n),target=new Float32Array(n*n),closest=new Float32Array(n*n).fill(1e9);
   for(const t of wildTrails){
-    const m=t.x.length;let y=Float32Array.from(t.x,(x,i)=>lookup(height,x,t.z[i]));
+    yield;const m=t.x.length;let y=Float32Array.from(t.x,(x,i)=>lookup(height,x,t.z[i]));
     const wrap=(i:number)=>t.closed?((i%(m-1))+(m-1))%(m-1):clamp(i,0,m-1);
     for(const r of [9,6,3]){const next=new Float32Array(m);for(let i=0;i<m;i++){let sum=0,all=0;for(let q=-r;q<=r;q++){const w=r+1-abs(q);sum+=y[wrap(i+q)]*w;all+=w}next[i]=sum/all}y=next}
     const length=t.s[m-1];
@@ -123,16 +142,17 @@ export function wild():Wild{
     }
   }
   for(let k=0;k<n*n;k++){
+    if(k%8192===0)yield;
     if(weight[k]){const d=closest[k],t=wildTrails[0].half;height[k]=mix(target[k]/weight[k],height[k],smoothstep(d,t+.4,t+8.5));cover[k*4]=Math.round(255*(1-smoothstep(d,t-.9,t+1.5)))}
-    const x=X(k%n),z=X(floor(k/n)),d=z-wildCoast(x);
+    const x=X(k%n),z=Z(floor(k/n)),d=z-wildCoast(x);
     cover[k*4+2]=Math.round(255*(1-smoothstep(d+10*(fbm(x/19,z/19,2)-.5),96,150)));
     if(d<60)water[k]=0;
     for(const l of wildLakes)if(abs(x-l.x)<l.halfX*1.3&&abs(z-l.z)<l.halfZ*1.3&&lakeEdge(l,x,z)<1.14)water[k]=l.level;
     if(best[k]<13&&water[k]<level[k])water[k]=level[k];
   }
-  return baked={height,cover,water};
+  return {height,cover,water};
 }
-const cellAt=(x:number,z:number)=>{const u=clamp((x+wildHalf)/wildCell,0,wildGrid-1.001),v=clamp((z+wildHalf)/wildCell,0,wildGrid-1.001),a=floor(u),b=floor(v);return {k:b*wildGrid+a,s:u-a,t:v-b}};
+const cellAt=(x:number,z:number)=>{const u=clamp((x-wildX+wildHalf)/wildCell,0,wildGrid-1.001),v=clamp((z+wildHalf)/wildCell,0,wildGrid-1.001),a=floor(u),b=floor(v);return {k:b*wildGrid+a,s:u-a,t:v-b}};
 export function wildGround(x:number,z:number){
   const {height}=wild(),{k,s,t}=cellAt(x,z);
   // The same diagonal as the drawn ground, so wheels and earth always agree.
@@ -154,11 +174,11 @@ export function wildFeel(x:number,z:number):Feel{
 export type WildTree={x:number;z:number;y:number;height:number;kind:0|1|2|3;turn:number;tone:number};
 export type Boulder={x:number;z:number;y:number;r:number;turn:number;tall:number;tone:number};
 export type WildSolid={x:number;z:number;halfX:number;halfZ:number};
-export const wildCamp={x:196,z:52};
+export const wildCamp={x:wildX+196,z:52};
 /** Buildings and large things a car cannot pass. */
-export const wildSolids:readonly WildSolid[]=[{x:214,z:66,halfX:5.4,halfZ:4.2},{x:178,z:74,halfX:2.2,halfZ:1.6},{x:-60,z:wildCoast(-60)+72,halfX:4.4,halfZ:3.4},{x:150,z:wildCoast(150)+60,halfX:1.5,halfZ:1.5},{x:560,z:206,halfX:2.4,halfZ:2.4}];
+export const wildSolids:readonly WildSolid[]=[{x:214,z:66,halfX:5.4,halfZ:4.2},{x:178,z:74,halfX:2.2,halfZ:1.6},{x:-60,z:coast(-60)+72,halfX:4.4,halfZ:3.4},{x:150,z:coast(150)+60,halfX:1.5,halfZ:1.5},{x:560,z:206,halfX:2.4,halfZ:2.4}].map(o=>({...o,x:o.x+wildX}));
 let planted:{woods:WildTree[];palms:WildTree[];rocks:Boulder[];cells:Map<number,(WildTree|Boulder)[]>}|undefined;
-const bucket=32,cellKey=(a:number,b:number)=>(a+64)*256+b+64;
+const bucket=32,cellKey=(a:number,b:number)=>(a+256)*1024+b+256;
 export function wildScenery(){
   if(planted)return planted;
   const {cover}=wild(),woods:WildTree[]=[],palms:WildTree[]=[],rocks:Boulder[]=[],cells=new Map<number,(WildTree|Boulder)[]>();
@@ -168,7 +188,7 @@ export function wildScenery(){
   const steep=(x:number,z:number)=>hypot(wildGround(x+2,z)-wildGround(x-2,z),wildGround(x,z+2)-wildGround(x,z-2))/4;
   const step=8.4,count=floor(2000/step);
   for(let b=0;b<count;b++)for(let a=0;a<count;a++){
-    const id=hash(a*31+7,b*17+3),x=-1000+(a+.1+.8*id)*step,z=-1000+(b+.1+.8*hash(a*13,b*29+5))*step,d=z-wildCoast(x);if(d<48)continue;
+    const id=hash(a*31+7,b*17+3),x=wildX-1000+(a+.1+.8*id)*step,z=-1000+(b+.1+.8*hash(a*13,b*29+5))*step,d=z-wildCoast(x);if(d<48)continue;
     const thick=smoothstep(fbm(x/150+30,z/150-12,3),.40,.60),palmy=d<150;
     const density=palmy?(d>62?.075:.02):mix(.05,.50,thick)*(1-.5*smoothstep(z,500,900)*0);
     if(hash(a*7+1,b*11+9)>density)continue;
@@ -180,7 +200,7 @@ export function wildScenery(){
     put(tree);
   }
   for(let i=0;i<620;i++){
-    const x=-950+1900*hash(i,901),z=-560+1500*hash(i,407),r=.45+1.5*hash(i,55)**2.4,wet=wildDepth(x,z);
+    const x=wildX-950+1900*hash(i,901),z=-560+1500*hash(i,407),r=.45+1.5*hash(i,55)**2.4,wet=wildDepth(x,z);
     if(wet>.8||z-wildCoast(x)<8||!clear(x,z,r+2.4))continue;const hilly=steep(x,z);if(hilly<.10&&hash(i,3)>.28)continue;
     const rock:Boulder={x,z,y:wildGround(x,z)-r*.28,r,turn:hash(i,8)*6.28,tall:.62+.5*hash(i,12),tone:hash(i,21)};rocks.push(rock);if(r>.7)put(rock);
   }
@@ -203,26 +223,27 @@ export function nearestTrail(x:number,z:number):TrailHit{
 /** A point part of the way along a trail. */
 function along(trail:number,share:number){const t=wildTrails[trail],i=Math.round((t.x.length-1)*share);return {x:t.x[i],z:t.z[i]}}
 export const wildPlaces:readonly WildSpot[]=[
-  {name:"Base Camp",x:150,z:20,note:"Where every trail begins"},
-  {name:"River Ford",x:-122,z:-332,note:"Drive through the water"},
-  {name:"Sunset Beach",x:-90,z:wildCoast(-90)+27,note:"Sand, palms and the pink sky"},
+  {name:"Base Camp",x:wildX+150,z:20,note:"Where every trail begins"},
+  {name:"River Ford",x:wildX-122,z:-332,note:"Drive through the water"},
+  {name:"Sunset Beach",x:wildX-90,z:coast(-90)+27,note:"Sand, palms and the pink sky"},
   {name:"Heron Lake",...along(0,.405),note:"Mud on one side, water on the other"},
-  {name:"Ridge Lookout",x:560,z:244,note:"The whole coast from above"},
-  {name:"Eagle Tarn",x:402,z:604,note:"A quiet lake in the hills"},
-  {name:"Bog Forest",...along(4,.17),note:"The deepest mud"},
+  {name:"Ridge Lookout",x:wildX+560,z:244,note:"The whole coast from above"},
+  {name:"Eagle Tarn",x:wildX+402,z:604,note:"A quiet lake in the hills"},
+  {name:"Bog Forest",...along(5,.17),note:"The deepest mud"},
   {name:"Dune Jumps",...along(3,.27),note:"Three table-tops in the sand"},
 ];
 export const wildSpawn=(()=>{const t=wildTrails[0],i=6,dx=t.x[i+1]-t.x[i],dz=t.z[i+1]-t.z[i];return {x:t.x[i],z:t.z[i],yaw:atan2(-dx,-dz)}})();
-export function wildRegion(x:number,z:number){
-  if(z-wildCoast(x)<120)return "Sunset Beach";
-  if(lakeEdge(wildLakes[0],x,z)<1.5)return "Heron Lake";
-  if(lakeEdge(wildLakes[1],x,z)<1.7)return "Eagle Tarn";
+export function wildRegion(wx:number,z:number){
+  const x=wx-wildX;
+  if(z-wildCoast(wx)<120)return "Sunset Beach";
+  if(lakeEdge(wildLakes[0],wx,z)<1.5)return "Heron Lake";
+  if(lakeEdge(wildLakes[1],wx,z)<1.7)return "Eagle Tarn";
   if(x>380&&z<-80)return "Dune Country";
   if(z>220)return x<60?"Bog Forest":"Ridge Trail";
   return x>90&&z<120?"Base Camp":"Mud Run";
 }
 /** 1 on the open beach, 0 inland: how strongly the evening glow takes over the sky. */
-export const beachGlow=(x:number,z:number)=>1-smoothstep(z-wildCoast(x),110,330);
+export const beachGlow=(x:number,z:number)=>x>wildX+wildHalf+300?0:(1-smoothstep(z-wildCoast(x),110,330))*(1-smoothstep(x-wildX,wildHalf-60,wildHalf+240))*smoothstep(z,-1500,-1000);
 
 /** Distances to one destination along the trails, worked out once per destination. */
 let field:{x:number;z:number;far:Float32Array;next:Int32Array}|undefined;

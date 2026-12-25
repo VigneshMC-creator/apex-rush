@@ -1,8 +1,8 @@
 import * as T from "three";
 import {Cells,Merge} from "./OpenWorldBuild";
-import {fbm,smoothstep} from "./OpenWorldMap";
+import {fbm} from "./Noise";
 import {seededRandom} from "./LookoutCorridor";
-import {wild,wildCamp,wildCell,wildCoast,wildGrid,wildGround,wildHalf,wildLakes,wildRiver,wildScenery,wildSolids,wildTrails} from "./WildMap";
+import {wild,wildCamp,wildCell,wildCoast,wildGrid,wildGround,wildLakes,wildRiver,wildScenery,wildSolids,wildTrails,wildX} from "./WildMap";
 
 /** Height, slopes and water level for the vertex shader; trail, mud, sand and offset for the fragment shader. */
 export function wildTextures(){
@@ -33,19 +33,6 @@ export function boulderShapes(){
       p.setXYZ(i,v.x*r,v.y*r*.86,v.z*r)}
     g.computeVertexNormals();return g;
   });
-}
-/** Ridges beyond the drivable land. On the sea side the ring lies under water. */
-export function wildBackdrop(){
-  const position:number[]=[],index:number[]=[],arms=220,rings=[1024,1180,1420,1800,2400,3200,4300,5600];
-  rings.forEach((r,j)=>{for(let i=0;i<=arms;i++){
-    const a=i/arms*Math.PI*2,q=j===0?wildHalf/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a))):r*1.18,x=Math.cos(a)*q,z=Math.sin(a)*q,land=smoothstep(z-wildCoast(Math.max(-1024,Math.min(1024,x))),-40,520);
-    const ridge=1-Math.abs(2*fbm(x/900+3,z/900-8,4)-1),far=smoothstep(j,0,5),h=j===0?wildGround(Math.max(-1022,Math.min(1022,x)),Math.max(-1022,Math.min(1022,z)))-1:(95+ridge*ridge*(240+520*far))*(.55+.8*fbm(x/2100+4,z/2100,2));
-    position.push(x,j===0?h:h*land-46*(1-land),z);
-  }});
-  for(let j=0;j<rings.length-1;j++)for(let i=0;i<arms;i++){const k=j*(arms+1)+i;index.push(k,k+1,k+arms+1,k+1,k+arms+2,k+arms+1)}
-  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(position,3));g.setIndex(index);g.computeVertexNormals();
-  // Outward faces must look inwards.
-  const n=g.attributes.normal;for(let i=0;i<n.count;i++)if(n.getY(i)<0)n.setXYZ(i,-n.getX(i),-n.getY(i),-n.getZ(i));return g;
 }
 const wood="#7a5636",dark="#4c3725",pale="#a98a63";
 /** Camp, beach, jetty, lookout and trail signs, in vertex colours. */
@@ -83,16 +70,17 @@ export function wildProps(){
     gable(m,hut.x,y+2.8,hut.z,8.4,6.6,2.3,"#b08d4f");gable(m,hut.x,y+3.2,hut.z,7.4,5.2,2.2,"#9c7a41");
     const ty=ground(tower.x,tower.z),q=cells.at(tower.x,tower.z);for(const a of [-1.2,1.2])for(const b of [-1.2,1.2])q.box(tower.x+a,ty-.5,tower.z+b,.16,3.2,.16,"#e9e4d6");q.box(tower.x,ty+2.6,tower.z,3.2,.14,3.2,"#e9e4d6");q.box(tower.x,ty+2.7,tower.z+.4,2.4,1.9,2,"#d2452f");q.box(tower.x,ty+4.6,tower.z+.2,3.2,.14,3.1,"#e9e4d6");
     for(let k=0;k<24;k++){
-      const x=-300+k*25+random()*12,z=wildCoast(x)+44+random()*12,h=ground(x,z),g=cells.at(x,z),tone=["#e2574c","#f1c04b","#2f8f9d","#f3efe3"][k%4],n=10;if(Math.abs(x-hut.x)<12||Math.abs(x-tower.x)<8)continue;
+      const x=wildX-300+k*25+random()*12,z=wildCoast(x)+44+random()*12,h=ground(x,z),g=cells.at(x,z),tone=["#e2574c","#f1c04b","#2f8f9d","#f3efe3"][k%4],n=10;if(Math.abs(x-hut.x)<12||Math.abs(x-tower.x)<8)continue;
       if(k%3===2){g.box(x,h-.4,z,.62,2.4,.09,tone,random()*3,.12);g.box(x+.9,h-.4,z+.2,.6,2.2,.09,"#f3efe3",random()*3,-.1);continue}
       g.box(x,h-.4,z,.07,2.9,.07,"#efe9da");for(let i=0;i<n;i++){const a=i/n*6.283,b=(i+1)/n*6.283,p=(t:number,r:number,u:number)=>[x+Math.cos(t)*r,h+u,z+Math.sin(t)*r];g.quad(p(a,1.6,2.05),p(a,.02,2.62),p(b,.02,2.62),p(b,1.6,2.05),i%2?tone:"#f6f1e6");g.quad(p(b,1.6,2.05),p(b,.02,2.62),p(a,.02,2.62),p(a,1.6,2.05),"#b9b2a4")}
       for(const o of [-1.1,1.1]){const yaw=.08*o;g.box(x+o,h+.22,z+.5,.62,.09,1.9,"#e6dcc6",yaw);g.box(x+o,h+.28,z+1.55,.62,.09,.7,"#e6dcc6",yaw)}
     }
-    for(let k=0;k<26;k++){const x=-420+k*30+random()*16,z=wildCoast(x)+14+random()*20,h=ground(x,z);if(h<.25||cellsBusy(x,z))continue;cells.at(x,z).box(x,h-.08,z,1+random()*2.4,.2+random()*.14,.22,k%2?"#a59a86":"#8c806d",random()*3,(random()-.5)*.2)}
+    for(let k=0;k<26;k++){const x=wildX-420+k*30+random()*16,z=wildCoast(x)+14+random()*20,h=ground(x,z);if(h<.25||cellsBusy(x,z))continue;cells.at(x,z).box(x,h-.08,z,1+random()*2.4,.2+random()*.14,.22,k%2?"#a59a86":"#8c806d",random()*3,(random()-.5)*.2)}
     const boat=(x:number,z:number,y0:number,yaw:number,hull:string)=>{const b=cells.at(x,z),c=Math.cos(yaw),s=Math.sin(yaw),at=(a:number,h:number,e:number)=>[x+a*c+e*s,y0+h,z-a*s+e*c],line=[[0,2.6],[.6,1.5],[.82,.2],[.78,-1.4],[.56,-2.3]];
       for(let i=0;i<4;i++)for(const k of [-1,1]){const [w,l]=line[i],[v,n]=line[i+1],q=[at(k*w,.56,l),at(k*v,.50,n),at(k*v*.55,-.16,n*.94),at(k*w*.55,-.16,l*.9)];b.quad(q[0],q[1],q[2],q[3],hull);b.quad(q[1],q[0],q[3],q[2],"#6c5136")}
       for(const e of [.6,-.9])b.box(at(0,.28,e)[0],at(0,.28,e)[1],at(0,.28,e)[2],1.4,.05,.3,"#a07b52",yaw)};
-    boat(60,wildCoast(60)+13,ground(60,wildCoast(60)+13)+.12,.6,"#2f6a86");boat(-210,wildCoast(-210)+12,ground(-210,wildCoast(-210)+12)+.12,-.4,"#e9e6dc");boat(-20,wildCoast(-20)-46,0,1.9,"#b5442f");boat(140,wildCoast(140)-70,0,2.6,"#e9e6dc");
+    const beached=(o:number,out:number,yaw:number,hull:string)=>{const x=wildX+o,z=wildCoast(x)+out;boat(x,z,out>0?ground(x,z)+.12:0,yaw,hull)};
+    beached(60,13,.6,"#2f6a86");beached(-210,12,-.4,"#e9e6dc");beached(-20,-46,1.9,"#b5442f");beached(140,-70,2.6,"#e9e6dc");
     // Jetty and boats on the lake.
     const l=wildLakes[0],jx=l.x+30,from=l.z-l.halfZ*1.12,to=l.z-l.halfZ*.62,deck=l.level+.7,j=cells.at(jx,from);
     for(let z=from;z<to;z+=.46)j.box(jx,deck,z,2.4,.07,.40,Math.round(z*2)%3?"#8a6b4a":"#7b5d3f");for(let z=from;z<=to;z+=4)for(const s of [-1.1,1.1])j.box(jx+s,l.level-4.5,z,.2,6,.2,"#5b4733");
