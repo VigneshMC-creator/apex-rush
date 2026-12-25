@@ -1,6 +1,12 @@
 # APEX RUSH — Fractured Roads
 
-V11 features the supplied Porsche 911 interior plus the BMW E30 and Mercedes-AMG C 63 Coupé. All three share the driving controls and cockpit view.
+V12 has fifteen cars: Porsche 911, Lamborghini Huracán and Huracán LP 610-4, Audi R8, BMW M2, M4 Widebody, X5 M and E30, Mercedes-AMG C 63, Mercedes E-Class, Land Rover Defender, Mitsubishi Lancer Evo IX, Ford F-150 Raptor, Dodge Challenger Hellcat and a 1970 Ford Mustang Boss 302 racer. The Huracán LP 610-4, M4, Evo, Raptor, Challenger and Mustang have cockpits of their own, loaded only for the driver's view.
+
+Settings → Car also fits alloy wheels (seven designs, nine colours, three sizes), brake caliper colours and four kinds of tyre. The tyres change the grip on tarmac, loose ground and in the wet. Choices are saved on the device.
+
+## Phone as a steering wheel
+
+Open Settings → Controls → Connect a phone, scan the code with the phone and tap Connect. Fix the phone flat to any steering wheel with its screen facing you, hold the wheel straight and tap Set centre. Turns sets how far the wheel goes from lock to lock. The phone page needs HTTPS for its motion sensor, so it opens the published game even when the computer runs a local copy. Both devices need internet to pair.
 
 ## Run and check
 

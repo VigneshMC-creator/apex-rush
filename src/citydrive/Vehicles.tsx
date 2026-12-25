@@ -12,9 +12,12 @@ import {
 } from "./physics";
 import type { Controls } from "./DriveScene";
 import { radiatorTexture } from "./Scenery";
-import { automotivePaint, exteriorGlass, paintDetail, rearWindowHeater, rubberDetail, scratchFinish } from "./VehicleFinish";
-import { createVehicleReflection } from "./VehicleReflection";
+import { automotivePaint, exteriorGlass, paintDetail, rearWindowHeater, rubberDetail, scratchFinish, setPaint } from "./VehicleFinish";
+import { createVehicleReflection, mirrorCoat } from "./VehicleReflection";
 import { bodyFiller } from "./BodyFiller";
+import { customWheels, sortWheel } from "./CustomWheels";
+import { originalWheels } from "./WheelSets";
+import { emptyBox, filled, grow, signalSpots } from "./SignalSpots";
 import {
   partitionFaces,
   splitWheelGeometry,
@@ -145,12 +148,12 @@ export function Exterior({
         paintDetail(m, 100);
         scratches.apply(m);
         paints.add(m);
-        m.roughness = 0.32;
-        m.metalness = 0.54;
+        m.roughness = 0.25;
+        m.metalness = 0.6;
       }
       if (name === "windows") {
-        m.roughness = 0.095;
-        m.metalness = 0.08;
+        m.roughness = 0.03;
+        m.metalness = 0.12;
         if (o.name === "windows_main_windows_0") rearWindowHeater(m);
       }
       if (name === "rim_chrome") {
@@ -163,11 +166,11 @@ export function Exterior({
       if (name === "windows" || name === "body_main") {
         reflective.push(m);
         m.envMap = null;
-        m.envMapIntensity = name === "windows" ? 1.15 : 1.12;
+        m.envMapIntensity = name === "windows" ? 1.5 : 1.6;
       }
     });
     if (signalMesh) {
-      const mesh = signalMesh;
+      const mesh = signalMesh, ahead = emptyBox(), behind = emptyBox(), at = new T.Vector3();
       const [remaining, left, right] = partitionFaces(
         mesh.geometry,
         3,
@@ -196,11 +199,22 @@ export function Exterior({
         lamp.depthWrite = true;
         owned.add(lamp);
         indices.push(geometry);
+        // The right-hand lamps say where the glow belongs, in the car's own frame.
+        const p = geometry.attributes.position, used = geometry.index;
+        if (side === 1) for (let i = 0; i < (used ? used.count : p.count); i++) {
+          at.fromBufferAttribute(p, used ? used.getX(i) : i).applyMatrix4(mesh.matrixWorld);
+          const z = porscheBodyOffset.length - at.x;
+          grow(z < 0 ? ahead : behind, Math.abs(at.z), at.y + porscheBodyOffset.height, z);
+        }
         signals[side].push(lamp);
         const indicator = new T.Mesh(geometry, lamp);
         indicator.name = "Porsche signal " + side;
         mesh.add(indicator);
       });
+      if (filled(ahead) && filled(behind)) {
+        const middle = (b: typeof ahead): [number, number, number] => [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2, (b.lo[2] + b.hi[2]) / 2];
+        signalSpots.porsche = { front: middle(ahead), rear: middle(behind) };
+      }
     }
     for (const part of wheelParts) {
       const logo = part.material.name === "LOGO1";
@@ -241,8 +255,14 @@ export function Exterior({
       owned.add(material);
     }
 
+    for (const m of new Set(reflective)) mirrorCoat(m);
+    const own = wheels.map(w => sortWheel(w.roll)), box = new T.Box3(), size = new T.Vector3();
+    const custom = customWheels(wheels.map((w, i) => {
+      box.makeEmpty(); for (const o of own[i].tyre) box.expandByObject(o);
+      return { spin: w.roll, radius: w.radius, axis: "z" as const, side: Math.sign(w.pivot.z), width: T.MathUtils.clamp(box.getSize(size).z, .2, .4), units: 1 };
+    }), own);
     return {
-      body,
+      body, custom,
       paints,scratches,
       reflection,
       owned,
@@ -261,6 +281,7 @@ export function Exterior({
   useEffect(
     () => () => {
       car.reflection?.dispose();
+      car.custom.dispose();
       car.grilleMap.dispose();
       car.filler?.material.dispose();
       car.owned.forEach((m) => m.dispose());
@@ -302,7 +323,8 @@ export function Exterior({
     if (shade.current) {
       car.reflection?.update(gl, scene, clock.elapsedTime, c, car.body, shade.current, car.reflective, vehicleSpecs.porsche.height);
     }
-    for (const m of car.paints) m.color.set(c.paint.porsche);
+    car.custom.apply(c.wheels?.porsche ?? originalWheels, c.paint.porsche);
+    for (const m of car.paints) setPaint(m, c.paint.porsche, .6);
     for (const material of car.lamps) {
       material.emissive.set("#d6ecff");
       material.emissiveIntensity = c.lights ? 8.5 : 0;

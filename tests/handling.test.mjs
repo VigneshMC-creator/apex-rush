@@ -4,6 +4,8 @@ import { Drive, cars, trafficCount } from "../src/citydrive/physics.ts";
 import { fleet, fleetOf } from "../src/citydrive/Fleet.ts";
 import { cornering, handling, powerCurve, tyre } from "../src/citydrive/Handling.ts";
 import { gpuBudget, scaleForBudget, scaleRange, startScale } from "../src/citydrive/GraphicsResolution.ts";
+import { WheelAngle, cleanWheelCode, readWheelMessage, wheelCodePattern, wheelLink, wheelTurn } from "../src/citydrive/PhoneWheel.ts";
+import { checkBytes, qrMatrix } from "../src/citydrive/Qr.ts";
 import { stick } from "../src/citydrive/Gamepad.ts";
 import { openRoads } from "../src/citydrive/OpenWorldMap.ts";
 
@@ -37,7 +39,7 @@ test("the body leans out of a bend, squats under power and dives under braking",
   }
 });
 test("acceleration, braking and cornering stay close to the real cars", () => {
-  const sprint = { porsche: [2.4, 3.8], "bmw-e30": [4.6, 8], amg: [3, 5.2] };
+  const sprint = { porsche: [2.4, 3.8], "bmw-e30": [4.6, 8], amg: [3, 5.2], "bmw-x5m": [2.9, 5], defender: [4.4, 8], huracan: [2.3, 3.8], "audi-r8": [2.6, 4.2], "bmw-m2": [3.2, 5.4], "mercedes-e": [4, 7], "huracan-lp": [2.3, 3.9], "bmw-m4": [2.9, 5], "evo-ix": [3, 5.6], raptor: [4.2, 7.6], challenger: [2.8, 5], mustang: [2.8, 5] };
   for (const car of cars) {
     const { d, go } = road(car, 0);
     let time = 0;
@@ -132,4 +134,71 @@ test("the car stays on the road over crests and kerbs instead of jumping", () =>
 test("controller sticks have a dead zone and a gentle centre", () => {
   assert.equal(stick(0.05), 0);
   assert.ok(stick(0.4) > 0 && stick(0.4) < 0.4 && stick(1) === 1 && stick(-1) === -1);
+});
+
+/** Orientation angles a phone reports for a wheel raked back by `rake` and turned left by `roll`. */
+function phoneOn(roll, rake, mount = 0) {
+  const d = Math.PI / 180, a = (roll + mount) * d, r = rake * d, c = Math.cos, s = Math.sin;
+  // World from phone: tilt about the world's x axis, after turning about the screen's axis.
+  const m = [[c(a), -s(a), 0], [c(r) * s(a), c(r) * c(a), -s(r)], [s(r) * s(a), s(r) * c(a), c(r)]];
+  const beta = Math.asin(m[2][1]), gamma = Math.atan2(-m[2][0], m[2][2]), alpha = Math.atan2(-m[0][1], m[1][1]);
+  return [alpha / d, beta / d, gamma / d];
+}
+test("a phone on a steering wheel measures its angle at any rake, mounting and beyond half a turn", () => {
+  for (const rake of [25, 55, 80]) for (const mount of [0, 90, 200]) {
+    const wheel = new WheelAngle();
+    const turnTo = (from, to) => { for (let i = 0; i <= 120; i++) wheel.update(...phoneOn(from + (to - from) * i / 120, rake, mount), 1 / 60); return wheel.angle * 180 / Math.PI; };
+    turnTo(0, 0);
+    assert.ok(Math.abs(turnTo(0, 90) - 90) < 1.5, `left 90 at rake ${rake}, mount ${mount}: ${wheel.angle * 57.3}`);
+    assert.ok(Math.abs(turnTo(90, -200) + 200) < 3, `right 200 at rake ${rake}, mount ${mount}: ${wheel.angle * 57.3}`);
+    assert.ok(Math.abs(turnTo(-200, 0)) < 1.5, "returns to centre");
+    turnTo(0, 40); wheel.centre();
+    assert.ok(Math.abs(turnTo(40, 40)) < 0.5, "sets a new centre");
+  }
+  assert.equal(wheelTurn(0.005, 270), 0);
+  assert.ok(wheelTurn(Math.PI / 4, 270) > 0.3 && wheelTurn(Math.PI / 4, 270) < 0.34 && wheelTurn(9, 270) === 1 && wheelTurn(-9, 270) === -1);
+});
+test("wheel pairing only accepts well-formed codes and messages", () => {
+  assert.ok(wheelCodePattern.test("ABC234") && !wheelCodePattern.test("ABC10O") && cleanWheelCode(" ab-c234x ") === "ABC234");
+  assert.deepEqual(readWheelMessage({ k: "w", t: 7, g: -2, b: NaN, d: 1, n: 0 }), { turn: 1, gas: 0, brake: 0, drift: true, boost: false });
+  for (const bad of [null, "w", { k: "x", t: 1 }, 4]) assert.equal(readWheelMessage(bad), undefined);
+  assert.equal(wheelLink("ABC234", { hostname: "example.org", origin: "https://example.org", pathname: "/game/index.html" }), "https://example.org/game/#wheel=ABC234");
+  assert.ok(wheelLink("ABC234", { hostname: "localhost", origin: "http://localhost:5199", pathname: "/" }).startsWith("https://"));
+  // The worked example published with the QR standard's error correction tables.
+  assert.deepEqual(checkBytes([32, 91, 11, 120, 209, 114, 220, 77, 67, 64, 236, 17, 236, 17, 236, 17], 10), [196, 35, 39, 119, 235, 215, 231, 226, 93, 23]);
+  const code = qrMatrix("https://example.org/game/#wheel=ABC234");
+  assert.ok(code.length === 33 && code.every((row) => row.length === 33) && code[3][3] && !code[1][1] && code[25][8]);
+});
+test("a real wheel answers at once while a key builds up like a heavy car", () => {
+  const held = road("porsche", 80).go(0.1, { turn: 1 }), direct = road("porsche", 80).go(0.1, { turn: 1, direct: true });
+  assert.ok(direct.steer > held.steer * 1.4 && held.steer > 0);
+});
+
+import { existsSync } from "node:fs";
+import { originalWheels, storedGarage, tyreGrip } from "../src/citydrive/WheelSets.ts";
+import { vehicleSpecs } from "../src/citydrive/physics.ts";
+test("tyres change the car the way their names promise", () => {
+  const stop = (tyre, wet) => {
+    const d = new Drive("highway"); d.closedCourse = true; d.vz = -100 / 3.6; d.wetness = wet;
+    for (let i = 0; i < 120; i++) { d.wetness = wet; d.step({ gas: -1, turn: 0, boost: false, drift: false, tyre }, "bmw-m2", 1 / 120); }
+    return Math.hypot(d.vx, d.vz);
+  };
+  assert.ok(stop("slick", 0) < stop("road", 0), "slicks stop best in the dry");
+  assert.ok(stop("mud", 0) > stop("road", 0), "mud tyres squirm on tarmac");
+  assert.ok(stop("slick", 1) > stop("road", 1), "slicks are poor in the wet");
+  assert.ok(tyreGrip.mud.mud > tyreGrip.terrain.mud && tyreGrip.terrain.mud > tyreGrip.road.mud);
+});
+test("saved wheels survive a reload and damaged saves are ignored", () => {
+  const box = new Map(); globalThis.localStorage = { getItem: (k) => box.get(k) ?? null, setItem: (k, v) => box.set(k, v) };
+  const set = { ...originalWheels, rim: "mesh", color: "#c39a3c", tyre: "mud", size: 1 };
+  box.set("apex.garage.v1", JSON.stringify({ wheels: { porsche: set, amg: { rim: "square", tyre: "road", size: 0, color: "#ffffff" }, defender: null }, paint: { porsche: "#123456", amg: "javascript:1" } }));
+  const g = storedGarage();
+  assert.deepEqual(g.wheels, { porsche: set }); assert.deepEqual(g.paint, { porsche: "#123456" });
+  box.set("apex.garage.v1", "{broken"); assert.deepEqual(storedGarage(), { wheels: {}, paint: {} });
+  delete globalThis.localStorage;
+});
+test("every car has its model, and the six new ones a cabin too", () => {
+  for (const car of cars) if (car !== "porsche") assert.ok(existsSync(`public/garage/${car}.glb`), car);
+  for (const car of ["huracan-lp", "bmw-m4", "evo-ix", "raptor", "challenger", "mustang"]) assert.ok(existsSync(`public/garage/${car}-cabin.glb`), car + " cabin");
+  for (const [car, s] of Object.entries(vehicleSpecs)) assert.ok(Math.abs(s.front - s.rear - s.wheelbase) < .03, car + " axles match its wheelbase");
 });

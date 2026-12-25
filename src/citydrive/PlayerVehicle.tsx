@@ -7,17 +7,22 @@ import {
   tireContactHeight,
   vehicleSpecs,
   type Drive,
-  type ExteriorCar,
+  type GarageCar,
 } from "./physics";
 
 import { outside, useShadow } from "./Vehicles";
-import { automotivePaint, exteriorGlass, paintDetail, rubberDetail, scratchFinish } from "./VehicleFinish";
-import { createVehicleReflection } from "./VehicleReflection";
+import { automotivePaint, exteriorGlass, paintDetail, rubberDetail, scratchFinish, setPaint } from "./VehicleFinish";
+import { createVehicleReflection, mirrorCoat } from "./VehicleReflection";
 import { bodyFiller } from "./BodyFiller";
 import type { Controls } from "./DriveScene";
 import {mercedesCabin} from "./MercedesCabin";
+import {isModern,prepareModernCar} from "./ModernCar";
+import {hasOwnCabin} from "./OwnCabin";
+import {customWheels,sortWheel} from "./CustomWheels";
+import {originalWheels} from "./WheelSets";
 
-function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
+function prepareCar(scene: T.Group, id: GarageCar) {
+  if(isModern(id))return prepareModernCar(scene,id);
   const scratches=scratchFinish();
   const root = scene.clone(true);
   root.name = id;
@@ -43,7 +48,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
       throw new Error("Incomplete wheel rig for " + id);
     return { axle, spin, radius, height: axle.position.y, front: index < 2 };
   });
-  const lamps: { material: T.MeshStandardMaterial; rear: boolean }[] = [];
+  const lamps: { material: T.MeshStandardMaterial; rear: boolean; dim?: number }[] = [];
   const glazing: { mesh: T.Mesh; cabin: T.MeshStandardMaterial; tinted: T.MeshStandardMaterial }[] = [];
   const owned = new Set<T.Material | T.BufferGeometry>();
   const finishes = new Map<T.MeshStandardMaterial, T.MeshStandardMaterial>();
@@ -154,12 +159,12 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
             }
           `);
         };
-        finish.roughness=.27;
-        finish.metalness=id==="amg"?.53:.46;
+        finish.roughness=.24;
+        finish.metalness=id==="amg"?.58:.5;
         if(finish instanceof T.MeshPhysicalMaterial && id==="amg"){
-          finish.clearcoatRoughness=.085;
-          finish.roughness=.24;
-          finish.envMapIntensity=1.16;
+          finish.clearcoatRoughness=.018;
+          finish.roughness=.22;
+          finish.envMapIntensity=1.6;
         }
         paintDetail(finish);
         scratches.apply(finish);
@@ -191,7 +196,7 @@ function prepareCar(scene: T.Group, id: ExteriorCar|"amg") {
   }
   const reflective = [...finishes.values(), ...glazing.map(({ tinted }) => tinted)];
   const cabin=id==="amg"?mercedesCabin(root):null;
-  return { root,cabin, wheels,finishes,scratches,indicator,bmwLight,bmwPaint, lamps, glazing, owned, reflective };
+  return { root,cabin,hideInside:[] as T.Object3D[],livery:{value:new T.Color()}, wheels,finishes,scratches,indicator,bmwLight,bmwPaint, lamps, glazing, owned, reflective };
 }
 
 export function PlayerVehicle({
@@ -200,12 +205,23 @@ export function PlayerVehicle({
   sim, remote=false,
 }: {
   remote?:boolean;
-  id: ExteriorCar|"amg";
+  id: GarageCar;
   controls: { current: Controls };
   sim: { current: Drive };
 }) {
   const { scene } = usePorscheFile(`./garage/${id}.glb`);
-  const car = useMemo(() => prepareCar(scene, id), [scene, id]);
+  const car = useMemo(() => { const made = prepareCar(scene, id); for (const m of new Set(made.reflective)) mirrorCoat(m);
+    // New wheels are fitted to the hub, at the size of the ones they replace.
+    made.root.updateMatrixWorld(true);
+    const own = made.wheels.map(w => sortWheel(w.spin)), size = new T.Vector3(), box = new T.Box3(), hub = new T.Vector3();
+    const custom = customWheels(made.wheels.map((w, i) => {
+      const units = w.spin.getWorldScale(size).x;box.makeEmpty();
+      for (const o of own[i].tyre.length ? own[i].tyre : own[i].rim) box.expandByObject(o);
+      return { spin: w.spin, radius: w.radius, axis: "x" as const, side: Math.sign(w.spin.getWorldPosition(hub).x), width: T.MathUtils.clamp(box.getSize(size).x, .16, .42), units };
+    }), own);
+    const calipers = new Map<T.MeshStandardMaterial, T.Color>();
+    made.root.traverse(o => { if (o instanceof T.Mesh && o.material instanceof T.MeshStandardMaterial && /^(caliper|tex_caliper|tex_brembo|brakes?)$/i.test(o.material.name)) calipers.set(o.material, o.material.color.clone()); });
+    return { ...made, custom, calipers }; }, [scene, id]);
   const contact = useMemo(() => new T.Vector3(), []);
   const up = useMemo(() => new T.Vector3(), []);
   const shadow = useShadow();
@@ -215,6 +231,7 @@ export function PlayerVehicle({
   useEffect(
     () => () => {
       car.cabin?.dispose();
+      car.custom.dispose();
       for (const material of car.owned) material.dispose();
     },
     [car],
@@ -227,11 +244,16 @@ export function PlayerVehicle({
     car.indicator.value=controls.current.signalOn?(controls.current.left?-1:1):0;
     car.bmwPaint.value.set(controls.current.paint["bmw-e30"]).multiplyScalar(2.5);
     car.bmwLight.value.set(lights?4:0,drive.braking?5:lights?1.45:.085);
-    car.root.visible = exterior || (id==="amg" && (mode==="wide"||mode==="cockpit"));
+    car.root.visible = exterior || ((id==="amg"||hasOwnCabin(id)) && (mode==="wide"||mode==="cockpit"));
+    for(const part of car.hideInside)part.visible=exterior;
+    car.livery.value.set(controls.current.paint[id]);
     if (shade.current) shade.current.visible = remote && exterior;
     if (!car.root.visible) return;
-    if(id==="amg")for(const finish of car.finishes.values())
-      finish.color.set(controls.current.paint.amg);
+    const set = controls.current.wheels?.[id] ?? originalWheels;
+    car.custom.apply(set, controls.current.paint[id]);
+    for (const [material, own] of car.calipers) if (set.caliper) material.color.set(set.caliper); else material.color.copy(own);
+    if(id!=="bmw-e30")for(const finish of car.finishes.values())
+      setPaint(finish,controls.current.paint[id],.56);
     for (const { mesh, cabin, tinted } of car.glazing)
       mesh.material = tinted;
     car.root.updateWorldMatrix(true, false);
@@ -254,11 +276,11 @@ export function PlayerVehicle({
       axle.position.y =
         height + T.MathUtils.clamp((ground + radius - contact.y) / Math.max(up.y, 0.8), -0.16, 0.16);
     }
-    for (const { material, rear } of car.lamps)
-      material.emissiveIntensity =
+    for (const { material, rear, dim=1 } of car.lamps)
+      material.emissiveIntensity = dim * (
         rear && drive.braking
           ? 4
-          : Number(controls.current.lights) * (rear ? 1.25 : 3);
+          : Number(controls.current.lights) * (rear ? 1.6 : 3.4) + (rear ? .06 : 0));
     if (exterior && shade.current)
       reflection?.update(gl, scene, clock.elapsedTime, controls.current, car.root, shade.current, car.reflective, vehicleSpecs[id].height);
   });

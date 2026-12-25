@@ -10,13 +10,37 @@ export type Handling={
   /** Suspension: bounce rate, its damping and the anti-roll bars. */
   spring:number;damping:number;bars:number;
 };
-export const handling:Record<"porsche"|"bmw-e30"|"amg",Handling>={
+export const handling:Record<"porsche"|"bmw-e30"|"amg"|"bmw-x5m"|"defender"|"huracan"|"audi-r8"|"bmw-m2"|"mercedes-e"|"huracan-lp"|"bmw-m4"|"evo-ix"|"raptor"|"challenger"|"mustang",Handling>={
   // Rear engine, four driven wheels: enormous traction, light steering.
   porsche:{power:275,pull:10.4,frontDrive:.20,mu:1.52,cg:.46,frontWeight:.41,spring:120,damping:.50,bars:40},
   // Light and soft. It leans, talks and slides early.
   "bmw-e30":{power:118,pull:6.6,frontDrive:0,mu:1.33,cg:.50,frontWeight:.52,spring:86,damping:.46,bars:34},
   // Big V8 in front, driven at the back. The throttle steers it.
   amg:{power:232,pull:9.4,frontDrive:0,mu:1.50,cg:.52,frontWeight:.54,spring:104,damping:.48,bars:44},
+  // Two and a bit tonnes that corner far better than they should.
+  "bmw-x5m":{power:200,pull:9.2,frontDrive:.36,mu:1.38,cg:.60,frontWeight:.52,spring:104,damping:.54,bars:56},
+  // A V10 behind the seats and drive to all four wheels.
+  huracan:{power:300,pull:10.9,frontDrive:.30,mu:1.60,cg:.43,frontWeight:.42,spring:132,damping:.54,bars:48},
+  "audi-r8":{power:250,pull:10.2,frontDrive:.30,mu:1.53,cg:.45,frontWeight:.44,spring:120,damping:.53,bars:46},
+  // Short, stiff and eager to rotate.
+  "bmw-m2":{power:196,pull:8.8,frontDrive:0,mu:1.47,cg:.49,frontWeight:.52,spring:112,damping:.52,bars:44},
+  // A long-legged saloon that soaks up the road.
+  "mercedes-e":{power:150,pull:7.6,frontDrive:0,mu:1.36,cg:.53,frontWeight:.52,spring:92,damping:.54,bars:44},
+  // The standard road car: a touch softer than the race-bodied one.
+  "huracan-lp":{power:285,pull:10.8,frontDrive:.30,mu:1.56,cg:.44,frontWeight:.43,spring:126,damping:.54,bars:47},
+  // Wide tyres, lots of torque, driven at the back.
+  "bmw-m4":{power:222,pull:9.4,frontDrive:0,mu:1.53,cg:.49,frontWeight:.52,spring:122,damping:.54,bars:50},
+  // Rally bred: light, short and driven by all four wheels, on tarmac or mud. Its
+  // active differentials cancel the weight of the nose, so it balances like less.
+  "evo-ix":{power:178,pull:9,frontDrive:.46,mu:1.48,cg:.50,frontWeight:.53,spring:104,damping:.56,bars:46},
+  // Two and a half tonnes on long, soft springs. It heaves and leans, and nothing upsets it.
+  raptor:{power:140,pull:7.2,frontDrive:.42,mu:1.14,cg:.80,frontWeight:.55,spring:62,damping:.50,bars:52},
+  // Far more engine than tyre. The nose lifts and the back steps out.
+  challenger:{power:258,pull:9.6,frontDrive:0,mu:1.38,cg:.55,frontWeight:.57,spring:84,damping:.46,bars:38},
+  // A 1970 circuit racer: stiff, low and nervous.
+  mustang:{power:238,pull:9.2,frontDrive:0,mu:1.46,cg:.47,frontWeight:.55,spring:128,damping:.46,bars:42},
+  // Tall, soft and unhurried: the body moves before the car does.
+  defender:{power:132,pull:7,frontDrive:.42,mu:1.18,cg:.68,frontWeight:.51,spring:88,damping:.54,bars:58},
 };
 export const gravity=9.81;
 const {abs,atan,max,min,sin,sqrt}=Math;
@@ -33,7 +57,8 @@ export const smooth=(x:number,a:number,b:number)=>{const t=max(0,min(1,(x-a)/(b-
  * that no map stores but every driver feels. */
 export function roadTexture(x:number,z:number,surface:"asphalt"|"concrete"|"grass"){
   const ripple=sin(x*1.9+z*1.3)+.7*sin(z*2.7-x*.8)+.5*sin(x*4.1+z*3.6);
-  if(surface==="grass")return .016*(sin(x*.9+z*.6)+sin(z*1.4-x*.5))+.006*ripple;
+  // Long and shallow: open ground sways the car a little and never rattles it.
+  if(surface==="grass")return .006*(sin(x*.31+z*.22)+sin(z*.43-x*.17))+.0008*ripple;
   const patch=max(0,sin(x*.13+z*.071)+sin(z*.17-x*.05)-1.05);
   return (surface==="concrete"?.0022:.0013)*ripple+.006*patch*sin(z*1.15+x*.9);
 }

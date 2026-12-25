@@ -202,6 +202,20 @@ export function wheelGeometry(fine:boolean){
   if(fine)for(let i=0;i<5;i++)for(const x of [.27,-.27])for(const o of [-.10,.10]){const a=2*PI*i/5+o;s.tube([x,cos(a-o*.6)*.10,sin(a-o*.6)*.10],[x*1.25,cos(a)*.68,sin(a)*.68],.062,.05,part.chrome,4)}
   s.tube([-.36,0,0],[.36,0,0],.15,.15,part.chrome,10);return s.geometry();
 }
+/** Where a vehicle's lamps are, read from the model itself: [x, y, z, size]. */
+export function fleetLamps(g:T.BufferGeometry){
+  const p=g.attributes.position,k=g.attributes.kind,found=(want:number,ahead:number)=>[-1,1].flatMap(side=>{
+    let x=0,y=0,z=0,n=0;const box=new T.Box3(),q=new T.Vector3();
+    for(let i=0;i<p.count;i++)if(k.getX(i)===want&&p.getZ(i)*ahead>0&&p.getX(i)*side>=-.001&&p.getY(i)<1.35){q.fromBufferAttribute(p,i);x+=q.x;y+=q.y;z+=q.z;n++;box.expandByPoint(q)}
+    if(!n)return [];
+    // A lamp shines from its foremost face, not from inside the wing.
+    return [[x/n,y/n,ahead>0?box.max.z:box.min.z,Math.min(.5,Math.max(.12,box.max.x-box.min.x))]];
+  });
+  const front=found(part.lamp,1),rear=found(part.tail,-1);
+  // A motorbike's single lamp is found once from each side.
+  const single=(list:number[][])=>list.length===2&&Math.abs(list[0][0]-list[1][0])<.2?[[0,(list[0][1]+list[1][1])/2,list[0][2],list[0][3]]]:list;
+  return {front:single(front),rear:single(rear)};
+}
 /** Paint, glass, rubber, chrome and lamps in one shader. */
 export function fleetMaterial(night:{value:number},brake=true){
   const material=new T.MeshStandardMaterial({roughness:.3,metalness:.2,envMapIntensity:1.15,side:T.DoubleSide});
@@ -222,7 +236,7 @@ export function fleetMaterial(night:{value:number},brake=true){
       .replace("#include <metalnessmap_fragment>","float metalnessFactor=painted?.42:k==1.?.35:k==3.?.88:k==4.?.30:.04;")
       .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
         if(k==4.)totalEmissiveRadiance+=vec3(1.,.96,.86)*(.25+fleetNight*7.);
-        else if(k==5.)totalEmissiveRadiance+=vec3(1.,.035,.02)*(.06+fleetNight*1.1+vSlow*3.2);
+        else if(k==5.)totalEmissiveRadiance+=vec3(1.,.035,.02)*(.06+fleetNight*2.4+vSlow*4.5);
         else if(k==11.)totalEmissiveRadiance+=vec3(1.,.72,.25)*(.10+fleetNight*1.8);`);
   };
   return material;

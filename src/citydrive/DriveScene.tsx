@@ -14,7 +14,7 @@ import { Alpine, RoadDetails } from "./Alpine";
 
 import { Valley } from "./Valley";
 import { OpenWorld } from "./OpenWorld";
-import { atmosphere, openAir } from "./Atmosphere";
+import { atmosphere, openAir, trafficLamps } from "./Atmosphere";
 import { Traffic } from "./Traffic";
 import { Indicators } from "./Indicators";
 import { CrashFX } from "./CrashFX";
@@ -33,14 +33,18 @@ import {
   roadSurface, groundHeight,desertStationNearby,desertStationPump,tunnelAt,tunnelBlend,tunnelSection,tunnelCeiling,
   vehicleSpecs,
   Drive,
+  redline,
   type Car,
   type RoadMap,
 } from "./physics";
 import {readPad,rumble} from "./Gamepad";
+import {dialSpan} from "./DriveHud";
 import {Roadside} from "./Roadside";
 import {shadersWarming} from "./ShaderWarmup";
 import { CityLife } from "./CityLife";
 import { City } from "./City";
+import type {WheelSet} from "./WheelSets";
+import {OwnCabin,hasOwnCabin,ownCabins,type Seat} from "./OwnCabin";
 import { PlayerVehicle } from "./PlayerVehicle";
 
 import { TireEffects } from "./TireEffects";
@@ -52,6 +56,7 @@ import { Rainfall, WindshieldRain } from "./Rain";
 export type Controls = {
   friends?:Friends;
   race?:Race;
+  phoneWheel?:import("./PhoneWheel").PhoneWheel;
   /** Time of the last flash from the exhaust, in ms. */
   spawn?:Pick<Position,"x"|"z"|"yaw"|"speed">;
   apple: import("./apple").ApplePlayer;
@@ -74,9 +79,19 @@ export type Controls = {
   quality: Settings["quality"];
   renderResolution?:{width:number;height:number};
   renderFps?: number;
+  /** Draw 2560 by 1440 pixels whatever the screen. */
+  twoK?: boolean;
+  /** Size of the car in the chase view, 1 as standard. */
+  chaseSize?: number;
+  /** True while the graphics chip is at its limit. */
+  tight?: boolean;
+  /** True while nitro flames are visible. */
+  nitroGlow?: boolean;
   car: Car;
   mode: View;
   paint: Record<Car,string>;
+  /** Alloys, tyres and brakes fitted in the garage. */
+  wheels?: Partial<Record<Car,WheelSet>>;
   here?: { x: number; z: number };
   keys: Set<string>;
   steeringSensitivity?:number;
@@ -113,12 +128,12 @@ export type Controls = {
   map: RoadMap;
   time: "day" | "evening" | "night";
 };
+const cabinLift = (car: Car) => vehicleSpecs[car].height > 1.7 ? .30 : 0;
 function DriveSceneImpl({
   controls,
   hud,
   hudSpeed,
   hudState,
-  speedMotion,
   map,
   time,
   weather,
@@ -138,7 +153,6 @@ function DriveSceneImpl({
   hud: { current: HTMLDivElement | null };
   hudSpeed: { current: HTMLElement | null };
   hudState: { current: HTMLSpanElement | null };
-  speedMotion: { current: HTMLDivElement | null };
 }) {
   const sim = useRef(new Drive(map)),
     cabin = useRef<T.Group>(null),
@@ -289,10 +303,12 @@ function DriveSceneImpl({
     s.wetness = T.MathUtils.damp(s.wetness, (c.weather === "rain"||c.weather === "rain-4k" ? 1 : 0)*(1-shelter), 1.5, Math.min(dt, 0.05));
     const nitroKey=k.has("ShiftLeft")||k.has("ShiftRight")||readPad().boost;
     const pad=readPad();
-    const gas = pad.gas ||
+    // A phone on a real wheel steers. Its pedals only count while they are used.
+    const wheel=c.phoneWheel?.read(),pedals=wheel?wheel.gas-wheel.brake:0;
+    const gas = pedals || pad.gas ||
         Number(k.has("KeyW") || k.has("ArrowUp") || (nitroKey&&!k.has("KeyS")&&!k.has("ArrowDown"))) -
         Number(k.has("KeyS") || k.has("ArrowDown")),
-      turn = pad.steer ||
+      turn = wheel ? wheel.turn : pad.steer ||
         Number(k.has("KeyA") || k.has("ArrowLeft")) -
         Number(k.has("KeyD") || k.has("ArrowRight"));
     if(c.refuel){s.refuel(c.car);c.refuel=false;}
@@ -302,10 +318,12 @@ function DriveSceneImpl({
       {
         powered:c.engine,
         gas: !waiting && c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
-        turn:waiting?0:turn||(c.gyroEnabled?c.gyroTurn??0:0),
+        turn:waiting?0:turn||(c.gyroEnabled&&!wheel?c.gyroTurn??0:0),
         steeringSensitivity:c.steeringSensitivity,
-        drift: k.has("Space")||pad.drift,
-        boost: nitroKey,
+        direct:!!wheel,
+        drift: k.has("Space")||pad.drift||!!wheel?.drift,
+        boost: nitroKey||!!wheel?.boost,
+        tyre: c.wheels?.[c.car]?.tyre,
       },
       c.car,
       // Nothing is drawn while a region is prepared, so the car waits too.
@@ -358,7 +376,7 @@ function DriveSceneImpl({
       lamp.visible=c.lights;
       lamp.target = beamTarget.current;
       // Both beams change together, so each state compiles only once.
-      lamp.intensity = c.lights ? 12500 : 0;
+      lamp.intensity = c.lights ? 1650 : 0;
     }
     if (cabin.current)
       cabin.current.visible = c.mode === "cockpit" || c.mode === "wide";
@@ -403,6 +421,12 @@ function DriveSceneImpl({
       if(car==="amg"&&c.mode==="cockpit")a.v.set(-.35,.425,.155);
       if(car==="amg"&&c.mode==="wide")a.v.set(0,.436,.492);
 
+      // Cars with a cabin of their own seat the driver where the real car does.
+      const own: Seat | null = hasOwnCabin(car) && (c.mode === "cockpit" || c.mode === "wide") ? ownCabins[car] : null;
+      if (own) { const at = c.mode === "cockpit" ? own.eye : own.wide; a.v.set(at[0], at[1] - .72, at[2]); }
+      // SUVs seat the driver well above a sports car.
+      const lift = !own && (c.mode === "cockpit" || c.mode === "wide") ? cabinLift(car) : 0;
+      a.v.y += lift; if (cabin.current) cabin.current.position.y = lift;
       seat.current = T.MathUtils.damp(seat.current, c.seat / 100, 12, Math.min(dt, 0.05));
       if (c.mode === "cockpit" || c.mode === "wide") {
         a.v.z -= seat.current * (1 - zoom);
@@ -421,7 +445,7 @@ function DriveSceneImpl({
             a.e.set(
               look.current.y * (1 - zoom) -
                 0.17 * zoom -
-                (car !== "amg" && c.mode === "cockpit"
+                (own ? (c.mode === "cockpit" ? own.pitch : own.widePitch) : car !== "amg" && c.mode === "cockpit"
                   ? car==="bmw-e30"?.164:.092
                   : c.mode === "wide"
                     ? 0.24
@@ -442,14 +466,14 @@ function DriveSceneImpl({
         const slipping=forward>3.5?T.MathUtils.clamp(turnTo(Math.atan2(-s.vx,-s.vz)-yaw),-1.1,1.1):0;
         if(lens.current.fresh){swing.yaw=yaw;swing.rate=swing.pull=0}
         // At walking pace it takes its time. With speed it stays much closer.
-        const quick=1.9+3.7*T.MathUtils.smoothstep(s.speed,10,75);
+        const quick=3+5.2*T.MathUtils.smoothstep(s.speed,8,85);
         for(let k=0;k<4;k++){
-          const q=step/4;swing.rate+=(turnTo(yaw+slipping*.72-swing.yaw)*quick*quick-swing.rate*2*quick)*q;swing.yaw+=swing.rate*q;
+          const q=step/4;swing.rate+=(turnTo(yaw+slipping*(.35+.4*s.drift)-swing.yaw)*quick*quick-swing.rate*2*quick)*q;swing.yaw+=swing.rate*q;
         }
-        const apart=turnTo(swing.yaw-yaw);if(Math.abs(apart)>.82)swing.yaw=yaw+Math.sign(apart)*.82;
+        const wide=.30+.5*s.drift,apart=turnTo(swing.yaw-yaw);if(Math.abs(apart)>wide)swing.yaw=yaw+Math.sign(apart)*T.MathUtils.damp(Math.abs(apart),wide,14,step);
         // It drops back under power and closes in under braking.
         const accel=T.MathUtils.clamp(s.surge,-13,11);
-        swing.pull=T.MathUtils.damp(swing.pull,s.crashed?0:accel*(accel<0?.062:.05),2.6,step);
+        swing.pull=T.MathUtils.damp(swing.pull,s.crashed?0:accel*(accel<0?.058:.055)+(s.nitroActive?.30:0),s.nitroActive?4.2:2.8,step);
         const theta =
           (chasing?swing.yaw:g.rotation.y) +
           (c.mode === "front"
@@ -463,12 +487,12 @@ function DriveSceneImpl({
         const spec = vehicleSpecs[car];
         const zoom=c.mobileView?c.mobileZoom??1.12:1;
         const radius = c.mode==="drone"?((c.mobileView?9:12)+pace*4)/zoom:
-          ((chasing ? 3.7+.85*T.MathUtils.smoothstep(s.speed,10,240)+swing.pull : 3) + spec.halfLength) *
+          ((chasing ? (2.16-.46*T.MathUtils.smoothstep(s.speed,30,230)+swing.pull*.95+(spec.height>1.7?.62:0))/(c.chaseSize??1) : 3) + spec.halfLength) *
           (c.mobileView?((camera as T.PerspectiveCamera).aspect<1?1.05:.88)/zoom:Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1)));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           g.position.y +
-            (chasing ? spec.height + .27 - .72 : radius *
+            (chasing ? spec.height + .30 - .20*T.MathUtils.smoothstep(s.speed,25,210) - .72 : radius *
               (c.mode==="drone"?.84:c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19)) +
             look.current.y * 3,
           g.position.z + radius * Math.cos(theta),
@@ -500,11 +524,11 @@ function DriveSceneImpl({
           camera.position.y=Math.min(camera.position.y,section.y+3.5+(tunnelCeiling-3.5)*Math.sqrt(1-lateral*lateral)-.65);
         }
         // Looking just ahead of the car's nose moves the car off centre in bends.
-        const lead=c.mode==="drone"?4+pace*3:chasing?1.9:0;
+        const lead=c.mode==="drone"?4+pace*3:chasing?1.5:0;
         a.v.set(g.position.x-lead*Math.sin(yaw),g.position.y+spec.height*.06,g.position.z-lead*Math.cos(yaw));
         if(chasing){
           const reach=Math.hypot(a.v.x-camera.position.x,a.v.z-camera.position.z);
-          const dip=.074-.042*T.MathUtils.smoothstep(s.speed,10,190),slope=(view.ahead-view.rise)/(20+radius);
+          const dip=.112-.044*T.MathUtils.smoothstep(s.speed,10,200),slope=(view.ahead-view.rise)/(20+radius);
           a.v.y=camera.position.y-reach*(dip-slope*.8)-look.current.y*2;
         }
         camera.lookAt(a.v);
@@ -517,20 +541,18 @@ function DriveSceneImpl({
       const surface=roadSurface(map,s.x,s.z);
       view.rough=T.MathUtils.damp(view.rough,surface==="grass"?1:0,9,Math.min(dt,.05));
       view.shake*=Math.exp(-Math.min(dt,.05)*4.6);
+      c.phoneWheel?.buzz(view.shake*.9+view.rough*Math.min(1,s.speed/60)*.22);
       rumble(performance.now(),view.shake*.9+view.rough*Math.min(1,s.speed/60)*.35,Math.max(0,s.tireSlip-.12)*.7+s.wheelspin*.03);
-      const buzz=view.rough*Math.min(1,s.speed/55)*.022+T.MathUtils.smoothstep(s.speed,120,290)*.0045,kick=view.shake*view.shake*.13;
-      if(buzz+kick>.0004){
+      // Only a crash shakes the picture. At speed the shot stays as steady as a camera car.
+      const kick=view.shake*view.shake*.13;
+      if(kick>.0004){
         const wave=(a:number,b:number)=>Math.sin(now*a)+.6*Math.sin(now*b+1.7);
-        camera.position.x+=wave(41,67)*kick*.6;camera.position.y+=wave(53,89)*(buzz+kick);
-        camera.rotateZ(wave(37,59)*kick*.22);camera.rotateX(wave(47,71)*(kick*.16+buzz*.12));
+        camera.position.x+=wave(41,67)*kick*.6;camera.position.y+=wave(53,89)*kick;
+        camera.rotateZ(wave(37,59)*kick*.22);camera.rotateX(wave(47,71)*kick*.16);
       }
     }
-    const motion=T.MathUtils.smoothstep(s.speed,65,185)*(s.nitroActive?.86:.42);
-    speedMotion.current?.style.setProperty("opacity", motion.toFixed(3));
     hud.current?.style.setProperty("--nitro-fill",String(Math.round(s.nitro*100)));
     hud.current?.toggleAttribute("data-nitro",s.nitroActive);
-    speedMotion.current?.toggleAttribute("data-nitro",s.nitroActive);
-    speedMotion.current?.toggleAttribute("data-motion",motion>.01);
     if (camera instanceof T.PerspectiveCamera) {
       const far=air.view;
       const near = outside(c.mode) ? .32 : .035;
@@ -541,8 +563,8 @@ function DriveSceneImpl({
           ? (car !== "amg" ? 64 : 66) -
             Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
-            ? (c.mode === "chase" ? (c.mobileView?53:47) : (c.mobileView?50:47))
-            : 65) + Math.min(10, s.speed / 25)+(s.nitroActive?4:0)-(c.mobileView&&!outside(c.mode)?((c.mobileZoom??1.12)-1)*22:0);
+            ? (c.mode === "chase" ? (c.mobileView?57:52) : (c.mobileView?50:47))
+            : 65) + (c.mode==="chase"?6*T.MathUtils.smoothstep(s.speed,10,90)+18*T.MathUtils.smoothstep(s.speed,60,240):Math.min(10, s.speed / 25))+(s.nitroActive?8:0)-(c.mobileView&&!outside(c.mode)?((c.mobileZoom??1.12)-1)*22:0);
       // Perspective projection scales with the cotangent of half the FOV.
       // Magnify the close-up exterior views without changing the car's dimensions.
       const targetFov = !c.mobileView && outside(c.mode) && c.mode!=="chase" && c.mode!=="drone"
@@ -592,8 +614,8 @@ function DriveSceneImpl({
     }
     engineAudio({on:c.engine&&!s.crashed,speed:s.speed/3.6,gas:waiting?0:gas,car:c.car,gear:s.gear,inside:!outside(c.mode),rpm:s.rpm,tunnel:tunnelMix,nitro:s.nitroActive,
       slip:s.speed>6?s.tireSlip:0,rough:lens.current.rough,wet:s.wetness,damage:s.scratches[2]});
-    hud.current?.style.setProperty("--rpm",(s.rpm/1000).toFixed(3));
-    hud.current?.toggleAttribute("data-redline",s.rpm>6850);
+    hud.current?.style.setProperty("--turn",(s.rpm*.24/dialSpan(c.car)).toFixed(1));
+    hud.current?.toggleAttribute("data-redline",s.rpm>redline[c.car]-150);
     timer.current += dt;
     if (timer.current >= 0.1) {
       timer.current = 0;
@@ -648,17 +670,17 @@ function DriveSceneImpl({
       {(map==="dunes"||map==="snow")&&<RailwayCrossing key={map+" railway"} map={map} sim={sim}/>}
       {map==="alpine"||map==="dunes"||map==="snow"?<>
         <Alpine key={map} sim={sim} controls={controls} onScenery={onScenery}/>
-        <Traffic map={map} sim={sim} night={time!=="day"}/>
+        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
       </>:map==="kaido"?<>
         <OpenWorld sim={sim} controls={controls} onScenery={onScenery}/>
         <Roadside sim={sim} controls={controls} shake={onKnock}/>
-        <Traffic map={map} sim={sim} night={time!=="day"}/>
+        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
       </>:map==="valley"?<>
         <Valley sim={sim} controls={controls} onScenery={onScenery}/>
-        <Traffic map={map} sim={sim} night={time!=="day"}/>
+        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
       </>:<>
       <City map={map} night={time !== "day"} sim={sim} controls={controls} onScenery={onScenery} />
-      <CityLife key={map} sim={sim} map={map} night={time !== "day"} />
+      <CityLife key={map} sim={sim} map={map} night={time !== "day"} lamps={trafficLamps(time,weather)} />
       </>}
       <Rainfall controls={controls} sim={sim} />
       {map==="dunes"&&<Sandstorm controls={controls} sim={sim}/> }
@@ -671,23 +693,25 @@ function DriveSceneImpl({
         {car === "amg" && <WindshieldRain car={car} controls={controls} sim={sim} />}
         {car !== "porsche" && <PlayerVehicle key={car} id={car} controls={controls} sim={sim}/>}
         {car==="porsche" && loadPorscheExterior && <Exterior controls={controls} sim={sim}/>}
-        {car!=="amg" && loadCabin && <group ref={cabin} name="Cabin"><Porsche key={car} controls={controls} sim={sim}/></group>}
+        {car!=="amg" && loadCabin && <group ref={cabin} name="Cabin">{hasOwnCabin(car)?<OwnCabin key={car} id={car} controls={controls} sim={sim}/>:<Porsche key={car} controls={controls} sim={sim}/>}</group>}
         <object3D ref={beamTarget} position={[0, -1.9, -25]} />
         <spotLight
           ref={beam}
           position={[-0.65, -0.1, -2.1]}
-          angle={0.42}
+          angle={0.46}
           penumbra={0.85}
-          distance={150}
+          distance={170}
+          decay={1.35}
           intensity={0}
           color="#f1f5ff"
         />
         <spotLight
           ref={beam2}
           position={[0.65, -0.1, -2.1]}
-          angle={0.42}
+          angle={0.46}
           penumbra={0.85}
-          distance={150}
+          distance={170}
+          decay={1.35}
           intensity={0}
           color="#f1f5ff"
         />

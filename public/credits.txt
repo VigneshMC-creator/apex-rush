@@ -89,3 +89,49 @@ https://ambientcg.com/a/Facade018A
 https://ambientcg.com/a/Facade019A
 https://ambientcg.com/a/Facade021A
 https://ambientcg.com/a/Facade006
+
+Garage cars added in V12. Each was sourced via Objaverse and is listed by its uploader as CC BY 4.0.
+https://creativecommons.org/licenses/by/4.0/
+All were adapted: turned and scaled to real size, wheels separated, parts merged by material, simplified, baked contact shade, new paint, glass, lamps and indicators, and compressed.
+
+2020 BMW X5 M Competition, by David_Holiday. The wheels, tyres and brakes were removed and replaced with new geometry.
+https://sketchfab.com/3d-models/2020-bmw-x5-m-competition-9b211d525797457e988c903f67d0b753
+
+2021 Land Rover Defender 110, by David_Holiday. Added a spare wheel cover, round lamps, recovery loops and carbon fibre panels.
+https://sketchfab.com/3d-models/2021-land-rover-defender-110-26f042fcf1594890a529bfb41f0fae0d
+
+Huracan Black-Panther, by SDC PERFORMANCE (Lambo_SC04). Windscreen banner removed.
+https://sketchfab.com/3d-models/huracan-black-panthertm-f61f211f21c442e68fb4a1fc0cc0d6ea
+
+Audi R8 3D model, by IPfuentes. Number plate artwork replaced.
+https://sketchfab.com/3d-models/audi-r8-3d-model-d999506c52cf4313aad5220f4af2da6c
+
+BMW M2, by Manuel Contento. Livery replaced by selectable paint. Original badge and lamp textures kept.
+https://sketchfab.com/3d-models/bmw-m2-394feedd0a0742c595917c7b0f6edcad
+
+Mercedes E Class W212, by Peter_D (better_peter). Original wheel, brake, grille and lamp textures kept.
+https://sketchfab.com/3d-models/mercedes-e-class-w212-119c5e10733142b197aa53b86f6aeb04
+
+Cars supplied by the game's owner as files from Sketchfab. The licence below is the one stated inside each file.
+All were adapted: turned and scaled to real size, wheels and steering wheel separated, parts merged by material, simplified, baked contact shade, new paint, glass, lamps, indicators and live instruments, and compressed.
+
+1970 Ford Mustang Boss 302, by VTX (VTX_car), CC BY-NC-SA 4.0. The adapted files mustang.glb and mustang-cabin.glb are shared under the same licence. Non-commercial use only.
+https://sketchfab.com/3d-models/1970-ford-mustang-boss-302-128d1215b1f74f6ab13d91d42c1f4a8b
+https://creativecommons.org/licenses/by-nc-sa/4.0/
+
+Mitsubishi Lancer Evo IX, by vecarz (heynic), CC BY-NC 4.0. Non-commercial use only.
+https://sketchfab.com/3d-models/mitsubishi-lancer-evo-ix-wwwvecarzcom-a2b8c329bb76426ab0081f77ba852c0f
+https://creativecommons.org/licenses/by-nc/4.0/
+
+Ford F-150 Raptor, by Vehsource | VHS Mods (cyruxies), CC BY 4.0
+https://sketchfab.com/3d-models/ford-f-150-raptor-1a7eae85629f4749b494fb1709682f0e
+
+Dodge Challenger SRT Hellcat, by VTDAT23, CC BY 4.0
+https://sketchfab.com/3d-models/dodge-challenger-srt-hellcat-47e0ba197ce44f62b0c9d8dcf733ebc0
+
+BMW M4 Modified Widebody, by knitro_builds, CC BY 4.0
+https://sketchfab.com/3d-models/bmw-m4-modified-widebody-knitro-builds-6e325ec23a0f41c08366472b34b8f8c8
+
+2016 Lamborghini Huracan, by RBLXSupercars, CC BY 4.0
+https://sketchfab.com/3d-models/2016-lamborghini-huracan-32f8ddbfb9ef45b085b0fa614f43af0f
+https://creativecommons.org/licenses/by/4.0/

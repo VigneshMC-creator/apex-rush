@@ -2,14 +2,13 @@ import { drawCockpitDisplay, operateCockpitDisplay, resizeCockpitDisplay } from 
 import { setCabinNeon } from "../citydrive/CabinNeon";
 import { cockpit, usePorscheFile } from "../citydrive/PorscheFiles";
 import { shadersWarming } from "../citydrive/ShaderWarmup";
-import { createHands } from "../citydrive/CabinHands";
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
 import * as T from "three";
 
 import type { Controls } from "../citydrive/DriveScene";
 import type { Drive } from "../citydrive/physics";
-import { badgeTexture } from "./Badge";
+import { badgeTexture, brandOf, type Brand } from "./Badge";
 import { visorSpace, withoutPieces } from "./pieces";
 import ranges from "./wheel.json";
 import {
@@ -112,13 +111,13 @@ function createWindshieldSurface(
   return { geometry: overlay, minY, maxY, minZ, maxZ, pointAt };
 }
 
-function prepare(file: { scene: T.Group },bmw:boolean) {
+function prepare(file: { scene: T.Group },brand:Brand) {
   const fill = new T.PointLight(0xfff4e7, 0.85, 1.6, 1.4);
   fill.position.set(-2.36, 0.96, -0.17);
   const body = new T.Group(),
     wheel = new T.Group(),
     owned = new Set<{ dispose(): void }>();
-  const badgeMap = badgeTexture(bmw),
+  const badgeMap = badgeTexture(brand),
     badge = new T.Mesh(
       new T.PlaneGeometry(0.064, 0.064),
       new T.MeshBasicMaterial({
@@ -173,8 +172,6 @@ function prepare(file: { scene: T.Group },bmw:boolean) {
   }
   body.add(wheel, fill, accent, dashStrip);
   wheel.position.copy(hub);
-  const hands = createHands(hub, axis, new T.Vector3(0, 0, 1));
-  body.add(hands.group);
   wheel.name = "Porsche cockpit steering wheel";
   let displayMesh: T.Mesh | undefined;
   const rearTarget = new T.WebGLRenderTarget(768, 320);
@@ -419,7 +416,6 @@ function prepare(file: { scene: T.Group },bmw:boolean) {
     fill,
     body,
     wheel,
-    hands,
     windshield,
     rearCamera,
     rearTarget,
@@ -427,7 +423,7 @@ function prepare(file: { scene: T.Group },bmw:boolean) {
     screen,
     next: 0,
     signal: false,
-    dispose: () => { owned.forEach((x) => x.dispose()); hands.dispose(); },
+    dispose: () => { owned.forEach((x) => x.dispose()); },
   };
 }
 export function Porsche({
@@ -438,7 +434,7 @@ export function Porsche({
   sim: { current: Drive };
 }) {
   const file = usePorscheFile(cockpit);
-  const car = useMemo(() => prepare(file,controls.current.car==="bmw-e30"), [file]);
+  const car = useMemo(() => prepare(file,brandOf(controls.current.car)), [file]);
   const carRoot = useRef<T.Group>(null);
   useEffect(() => car.dispose, [car]);
   useFrame(({ gl, scene, clock }, dt) => {
@@ -469,7 +465,6 @@ export function Porsche({
     setCabinNeon(car.stripMaterial.color, c.neonColor, clock.elapsedTime);
     car.accent.color.copy(car.stripMaterial.color);
     car.wheel.quaternion.setFromAxisAngle(axis, s.renderSteeringWheel);
-    car.hands.update(s.renderSteeringWheel, dt);
     const signal = !!c.signalOn;
     if (clock.elapsedTime >= car.next || signal !== car.signal) {
       car.signal = signal;

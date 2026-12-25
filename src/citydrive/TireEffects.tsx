@@ -1,17 +1,30 @@
 import { useFrame } from "@react-three/fiber";
 import { useEffect, useMemo } from "react";
 import * as T from "three";
-import { groundHeight, roadSurface, vehicleSpecs, type Drive } from "./physics";
+import { groundHeight, roadSurface, vehicleSpecs, type Car, type Drive } from "./physics";
 import type { Controls } from "./DriveScene";
 import { overCar } from "./Display";
 
 const segmentLimit = 420;
 const puffLimit = 240;
-export const outlets = {
-  porsche: [-.53,.53],
-  "bmw-e30": [-.58],
-  "amg": [-.65,.65],
-} as const;
+/** Where each car's exhaust ends: across, above the road and behind the middle. */
+export const tailpipes: Record<Car, { x: readonly number[]; y: number; z: number }> = {
+  porsche: { x: [-.61,-.47,.47,.61], y: .30, z: 2.22 },
+  "bmw-e30": { x: [-.58], y: .29, z: 2.13 },
+  amg: { x: [-.65,.65], y: .29, z: 2.32 },
+  "bmw-x5m": { x: [-.62,-.50,.50,.62], y: .38, z: 2.40 },
+  huracan: { x: [-.73,-.61,.61,.73], y: .33, z: 2.16 },
+  "audi-r8": { x: [-.68,-.56,.56,.68], y: .29, z: 2.08 },
+  "bmw-m2": { x: [-.56,-.46,.46,.56], y: .29, z: 2.18 },
+  "mercedes-e": { x: [-.58,.58], y: .27, z: 2.36 },
+  defender: { x: [-.60,.60], y: .42, z: 2.12 },
+  "huracan-lp": { x: [-.60,-.48,.48,.60], y: .34, z: 2.14 },
+  "bmw-m4": { x: [-.60,-.48,.48,.60], y: .31, z: 2.30 },
+  "evo-ix": { x: [.56], y: .29, z: 2.24 },
+  raptor: { x: [-.62,.62], y: .52, z: 2.74 },
+  challenger: { x: [-.62,.62], y: .28, z: 2.42 },
+  mustang: { x: [-.94,.94], y: .24, z: .62 },
+};
 const vertexShader = `
   attribute float amount;
   attribute float spread;
@@ -268,12 +281,13 @@ export function TireEffects({
       const rear = vehicleSpecs[c.car].halfLength + .015;
       const sin = Math.sin(yaw), cos = Math.cos(yaw);
       const flow = (1.05 + power * 1.8) * pulse;
-      for (const offset of outlets[c.car]) {
+      const pipes = tailpipes[c.car];
+      for (const offset of new Set([pipes.x[0], pipes.x[pipes.x.length - 1]])) {
         const slot = e.nextPuff++ % puffLimit;
         const puff = e.puffs[slot];
         const px = x + rear * sin + offset * cos;
         const pz = z + rear * cos - offset * sin;
-        e.puffPosition.setXYZ(slot,px,groundHeight(s.map,px,pz) + (c.car === "porsche" ? .23 : .29),pz);
+        e.puffPosition.setXYZ(slot,px,groundHeight(s.map,px,pz) + pipes.y - .02,pz);
         puff.exhaust = true;
         e.earth.setX(slot, 0);
         puff.duration = (c.car==="bmw-e30"?1.38:.95) - .58 * Math.min(1, s.speed / 90);

@@ -1,4 +1,4 @@
-import {renderDpr,scaleForBudget,scaleRange,startScale} from "./GraphicsResolution";
+import {gpuBudget,renderDpr,scaleForBudget,scaleRange,startScale} from "./GraphicsResolution";
 import * as T from "three";
 import {createDisplay,heroLayer} from "./Display";
 import {drawHiddenOnce,forgetViews,setPreparedMap,prepareParts,setShadersWarming,startShaders} from "./ShaderWarmup";
@@ -39,11 +39,11 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
   useFrame(()=>{
     // Resizing clears the drawing buffer, so do it before anything is drawn.
     const c=controls.current,{width,height}=size,native=window.devicePixelRatio||1;
-    const signature=[c.quality,c.weather==="rain-4k",width,height,native].join("/");
+    const signature=[c.quality,c.twoK,c.weather==="rain-4k",width,height,native].join("/");
     if(width>0&&height>0&&signature!==state.signature){
       state.signature=signature;
       const limit=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
-      state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k");
+      state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK);
       state.scale=startScale(c.quality,width*height*state.pending**2);
       state.frames=state.elapsed=state.cpu=state.samples.length=0;state.gpu=0;
     }
@@ -103,6 +103,9 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       fps,ms:1000/fps,p95:state.samples[Math.floor(.95*state.frames)],cpu,gpu:state.gpu||null,
       dpr:gl.getPixelRatio(),scale:state.scale,drawn:[image.width,image.height],...gl.info.render,...gl.info.memory,
     }});
+    // Give up the finest edge smoothing before any sharpness, and take it back late.
+    const [least,most]=scaleRange(c.quality),load=state.gpu>0?state.gpu/gpuBudget[c.quality]:fps<45?1.2:.8;
+    if(load>1.12&&state.scale<least+(most-least)*.35)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
     state.scale=scaleForBudget(c.quality,state.scale,state.gpu,fps,scaleRange(c.quality));
     state.frames=state.elapsed=state.cpu=state.samples.length=0;
   },1);

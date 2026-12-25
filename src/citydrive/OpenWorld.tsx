@@ -14,7 +14,7 @@ import {createRoadReflection,roadFinish,roadVehicle} from "./WetRoad";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {frontMaterial,houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
 import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
-import {blockAt,cityMask,fbm,fieldMask,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
+import {blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
 
 type Shader=Parameters<T.Material["onBeforeCompile"]>[0];
 /** Distant trees are detailed pictures, so few full models are ever needed. */
@@ -31,7 +31,20 @@ const laneFragment=`
   {
     // Rolled tyre paths polish the aggregate, and old repairs change its tone.
     float path=exp(-pow((abs(laneSide-laneHalf*.48)-.78)*2.6,2.));
-    diffuseColor.rgb*=1.-path*.07;
+    diffuseColor.rgb*=1.-path*.10;
+    // Oil drips along the middle of each lane, and sand gathers at the edge.
+    diffuseColor.rgb*=1.-.13*exp(-pow((laneSide-laneHalf*.48)*2.1,2.))*laneMark;
+    float dust=smoothstep(laneHalf-.95,laneHalf-.05,laneSide)*(1.-smoothstep(laneHalf,laneHalf+.02,laneSide));
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.175,.135),dust*.42*roadNoise(vLane.xy*vec2(3.,.7)));
+    // Squares cut out and filled again: darker, smoother and sealed with tar.
+    if(length(vViewPosition)<90.&&laneKind<4.5){
+      vec2 plot=vec2(vLane.x/2.9+.5,vLane.y/13.),id=floor(plot),in_=fract(plot);float pick=roadRandom(id+floor(laneHalf*7.));
+      if(pick>.90&&laneSide<laneHalf-.5){
+        vec2 lo=vec2(.06,.12+.3*fract(pick*37.)),hi=vec2(.94,.55+.4*fract(pick*91.)),rim=min(in_-lo,hi-in_)*vec2(2.9,13.);float d=min(rim.x,rim.y),aa_=fwidth(vLane.x)+fwidth(vLane.y)+.004;
+        diffuseColor.rgb*=mix(1.,.70+.1*fract(pick*13.),smoothstep(0.,aa_,d));
+        diffuseColor.rgb*=1.-.55*(1.-smoothstep(.018,.03+aa_,abs(d)))*min(1.,.06/aa_);
+      }
+    }
     vec3 white=vec3(.66,.66,.63),amber=vec3(.72,.33,.035);float w=0.,a=0.;
     float edge=laneLine(sign(vLane.x)*(laneHalf-(laneKind>1.5&&laneKind<2.5?1.15:.42)),.075);
     if(laneKind<.5)w=edge;
@@ -43,6 +56,11 @@ const laneFragment=`
     diffuseColor.rgb=mix(diffuseColor.rgb,white,w*laneMark*worn*.94);
     diffuseColor.rgb=mix(diffuseColor.rgb,amber,a*laneMark*worn*.94);
     // Concrete gutter, then the grass verge.
+    // Zebra crossings where a city street meets a junction.
+    if(laneKind>2.5){
+      float near_=fract(vLane.w+.02),band=smoothstep(.030,.036,near_)*(1.-smoothstep(.42,.45,near_)),aa_=fwidth(vLane.x)+.001,bar=abs(fract(vLane.x/.92)-.5)*.92;
+      diffuseColor.rgb=mix(diffuseColor.rgb,white,band*(1.-smoothstep(.225,.235+aa_,bar))*step(laneSide,laneHalf-.35)*worn*.92);
+    }
     float gutter=smoothstep(laneHalf-.02,laneHalf+.02,laneSide)*laneMark;
     float joint=.9+.1*smoothstep(.0,.05,abs(fract(vLane.y/2.)-.5)*2.);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.215,.212,.2)*joint,gutter);
@@ -80,6 +98,9 @@ const terrainFragment=`
   float rock=smoothstep(.80,.62,slopeUp+patchy*.12-.04)*.85;
   ground=mix(ground,mix(vec3(.17,.155,.13),vec3(.30,.28,.24),landNoise(vec2(landFace>0.?at.y:at.x,landPoint.y*1.7)*.23))*(.85+.4*patchy),rock);
   ground=mix(ground,vec3(.50,.43,.29)*(.92+.14*fine),(1.-smoothstep(3.6,5.2,landPoint.y+patchy))*(1.-cover.b));
+  // Pebbles and wet sand along the lake.
+  float lakeside=1.-smoothstep(1.12,1.32,length((at-vec2(${lake.x.toFixed(1)},${lake.z.toFixed(1)}))/vec2(${lake.halfX.toFixed(1)},${lake.halfZ.toFixed(1)})));
+  if(lakeside>0.){float bank=landPoint.y-${lake.level.toFixed(2)}+patchy*.35;ground=mix(ground,mix(vec3(.10,.085,.06),vec3(.36,.32,.25)*(.8+.35*fine),smoothstep(-.05,.35,bank)),lakeside*(1.-smoothstep(.55,1.15,bank)));}
   float close=1.-smoothstep(12.,70.,distanceTo);
   // Slopes are taken outside the branches, where they are always defined.
   vec2 stepX=dFdx(at),stepY=dFdy(at),wall=mix(at,vec2(landFace>0.?at.y:at.x,landPoint.y),step(landUp,.86)),wallX=dFdx(wall),wallY=dFdy(wall);
@@ -191,18 +212,42 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
         #include <colorspace_fragment>
       }`}));
   const backdrop=new T.Mesh(keep(backdropGeometry()),hills);backdrop.frustumCulled=false;backdrop.renderOrder=860;world.add(backdrop);
-  const sea=keep(new T.MeshStandardMaterial({color:"#0f4257",roughness:.16,metalness:.05,envMapIntensity:1.25}));
-  sea.onBeforeCompile=(s:Shader)=>{
-    s.uniforms.seaTime=shared.time;
-    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 seaPoint;").replace("#include <begin_vertex>","#include <begin_vertex>\nseaPoint=(modelMatrix*vec4(position,1.)).xyz;");
-    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform float seaTime;varying vec3 seaPoint;"+noiseGlsl)
-      .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
-        float seaFar=1.-smoothstep(60.,1400.,length(vViewPosition));
-        vec2 w=vec2(landNoise(seaPoint.xz*.21+seaTime*.7)-landNoise(seaPoint.xz*.21+vec2(1.7,0.)+seaTime*.7),landNoise(seaPoint.zx*.17-seaTime*.6)-landNoise(seaPoint.zx*.17+vec2(1.9,0.)-seaTime*.6));
-        w+=.5*vec2(landNoise(seaPoint.xz*.9-seaTime)-.5,landNoise(seaPoint.zx*.83+seaTime)-.5);
-        normal=normalize(normal+(viewMatrix*vec4(w.x,0.,w.y,0.)).xyz*(.05+.16*seaFar));`);
+  /** Water that knows its depth: clear over the sand, dark in the middle, with a
+   * line of foam at the edge and the far bank mirrored near the horizon. */
+  const water=(level:number,wooded:number,calm:number)=>{
+    const m=keep(new T.MeshStandardMaterial({color:"#0d3f52",roughness:wooded?.075:.13,metalness:.02,envMapIntensity:1.3,transparent:true}));
+    m.onBeforeCompile=(s:Shader)=>{
+      s.uniforms.seaTime=shared.time;s.uniforms.landHeight={value:maps.height};s.uniforms.bankTone=bankTone;
+      s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 seaPoint;").replace("#include <begin_vertex>","#include <begin_vertex>\nseaPoint=(modelMatrix*vec4(position,1.)).xyz;");
+      s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>\nuniform float seaTime;uniform vec3 bankTone;uniform highp sampler2D landHeight;varying vec3 seaPoint;${noiseGlsl}
+        float bed(vec2 p){vec2 g=(p+${worldHalf.toFixed(1)})/${worldCell.toFixed(1)};if(min(g.x,g.y)<0.||max(g.x,g.y)>${(worldGrid-2).toFixed(1)})return -30.;ivec2 i=ivec2(g);vec2 f=g-vec2(i);
+          return mix(mix(texelFetch(landHeight,i,0).x,texelFetch(landHeight,i+ivec2(1,0),0).x,f.x),mix(texelFetch(landHeight,i+ivec2(0,1),0).x,texelFetch(landHeight,i+ivec2(1,1),0).x,f.x),f.y);}`)
+        .replace("#include <color_fragment>",`#include <color_fragment>
+          float deep=max(0.,${level.toFixed(2)}-bed(seaPoint.xz)),clear_=exp(-deep*.62);
+          diffuseColor.rgb=mix(vec3(.010,.052,.066),vec3(.085,.205,.165),clear_);
+          float lap=landNoise(seaPoint.xz*.55+vec2(seaTime*.12,0.)),edge_=deep+.10*sin(seaTime*.8+lap*6.);
+          float foam=(1.-smoothstep(.05,.30,edge_))*smoothstep(.38,.72,landNoise(seaPoint.xz*2.6+seaTime*.25)+.25*lap);
+          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.66,.65),foam*.75);diffuseColor.a=smoothstep(.0,.16,deep)*mix(1.,.62,clear_)+foam*.3;`)
+        .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
+          float seaFar=1.-smoothstep(40.,900.,length(vViewPosition));
+          vec2 w=vec2(landNoise(seaPoint.xz*.21+seaTime*.5)-landNoise(seaPoint.xz*.21+vec2(1.7,0.)+seaTime*.5),landNoise(seaPoint.zx*.17-seaTime*.45)-landNoise(seaPoint.zx*.17+vec2(1.9,0.)-seaTime*.45));
+          w+=.55*vec2(landNoise(seaPoint.xz*1.3-seaTime*.9)-.5,landNoise(seaPoint.zx*1.2+seaTime*.8)-.5);
+          normal=normalize(normal+(viewMatrix*vec4(w.x,0.,w.y,0.)).xyz*(.03+.15*seaFar)*${calm.toFixed(2)});`)
+        .replace("#include <opaque_fragment>",`{
+          vec3 look_=normalize(vViewPosition),up_=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz),back_=reflect(-look_,normal);
+          float rise=dot(back_,up_),shine_=.03+.97*pow(1.-max(0.,dot(normal,look_)),5.);
+          float trees_=(1.-smoothstep(.07,.17,rise+.05*(landNoise(seaPoint.xz*vec2(.35,.06))-.5)))*${wooded.toFixed(2)};
+          outgoingLight=mix(outgoingLight,bankTone,trees_*shine_*.85);diffuseColor.a=max(diffuseColor.a,shine_*smoothstep(.0,.2,deep));
+        }
+        #include <opaque_fragment>`)
+        // The horizon keeps some blue in it instead of melting into the haze.
+        .replace("#include <fog_fragment>",`vec3 crisp_=gl_FragColor.rgb;\n#include <fog_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,crisp_,${wooded?".0":".34"});`);
+    };
+    m.customProgramCacheKey=()=>"water"+level+wooded+calm;return m;
   };
-  const bay=new T.Mesh(keep(new T.PlaneGeometry(15000,7000).rotateX(-Math.PI/2)),sea);bay.position.set(0,0,5050);bay.renderOrder=850;world.add(bay);
+  const bankTone={value:new T.Color(.03,.045,.02)};
+  const bay=new T.Mesh(keep(new T.PlaneGeometry(15000,7000).rotateX(-Math.PI/2)),water(0,0,1));bay.position.set(0,0,5050);bay.renderOrder=850;world.add(bay);
+  const pond=new T.Mesh(keep(new T.PlaneGeometry(lake.halfX*2.5,lake.halfZ*2.5).rotateX(-Math.PI/2)),water(lake.level,1,.24));pond.position.set(lake.x,lake.level,lake.z);pond.renderOrder=851;world.add(pond);
   /** The hills hide the sea from everywhere but the coast and the high passes. */
   const seaInSight=(camera:T.Camera)=>camera.position.z>1040||camera.position.y>terrainAt(camera.position.x,camera.position.z)+25||camera.position.y>95;
 
@@ -220,7 +265,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     if(edge<=1.15||block||cityMask(x,z)>=.8)return;
     if(fieldMask(x,z)>.5&&edge>7){out.tall=.5+.2*tone;out.tone=.15+tone*.3}
     else out.tall=(.34+.8*fbm(x/14,z/14,2)*(.45+.9*tone))*(edge<1.9?.62:1);
-    const y=terrainAt(x,z);if(y<4.2)out.tall=0;
+    const y=terrainAt(x,z);if(y<4.2||lakeShore(x,z)<1.07)out.tall=0;
     // On the shoulder the road skirt sits above the terrain.
     out.y=edge<2.6&&hit?max(y-.05,hit.y-.5):y-.05;
   }));world.add(grass.mesh);
@@ -228,10 +273,10 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   let nearX=1e9,nearZ=1e9,nearR=0,first=true;
   return {
-    world,road,shared,night,lampGlow,lining,signMaterial,lands,
+    world,road,shared,night,bankTone,lampGlow,lining,signMaterial,lands,
     /** Returns true when shadow casters moved. */
     update(camera:T.Camera,s:Drive,c:Controls){
-      const range=reach[c.quality],x=s.x,z=s.z;bay.visible=seaInSight(camera);
+      const range=reach[c.quality],x=s.x,z=s.z;bay.visible=seaInSight(camera);pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
       for(const m of solids)if(m.material===props){const b=m.geometry.boundingSphere;if(b&&b.radius<450)m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<520}
       camera.updateMatrixWorld();matrix.multiplyMatrices((camera as T.PerspectiveCamera).projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
@@ -259,7 +304,8 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
       }
       shared.hide.value=range.near;
       let moved=false;
-      if(hypot(x-nearX,z-nearZ)>7||nearR!==range.near){
+      // At speed, new trees join a little further apart, or shadows would be redrawn all the time.
+      if(hypot(x-nearX,z-nearZ)>7+s.speed*.085||nearR!==range.near){
         nearX=x;nearZ=z;nearR=range.near;moved=true;
         near.refresh(x,z,range.near,visit=>{
           for(let b=floor((z-shadowReach)/treeTile);b<=floor((z+shadowReach)/treeTile);b++)for(let a=floor((x-shadowReach)/treeTile);a<=floor((x+shadowReach)/treeTile);a++)treesIn(a,b).forEach(visit);
@@ -280,7 +326,7 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
   useEffect(()=>()=>scene.dispose(),[scene]);
   useEffect(()=>{
     if(!maps)return;
-    const m=scene.road.material;m.map=maps.color;m.normalMap=maps.normal;m.normalScale.set(.42,.42);m.color.setRGB(4.55,4.95,4.8);m.needsUpdate=true;
+    const m=scene.road.material;m.map=maps.color;m.normalMap=maps.normal;m.normalScale.set(.95,.95);m.color.setRGB(4.35,4.95,5.25);m.needsUpdate=true;
   },[scene,maps]);
   const look=useRef("");
   useFrame(({clock,camera,scene:root})=>{
@@ -295,6 +341,7 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
       const air=atmosphere("kaido",c.time,c.weather);
       shared.sun.value.set(...skyDirection(c.time)).normalize();
       shared.haze.value.set(air.fog);shared.light.value.set(air.sun).multiplyScalar(air.sunLevel*.32);shared.shade.value.set(air.sky).multiplyScalar(air.ambient*.34);
+      scene.bankTone.value.set(c.time==="night"?"#05080a":c.time==="evening"?"#241a12":"#26301a");
       scene.night.value=c.time==="night"?1.15:c.time==="evening"?.42:0;
       scene.lampGlow.color.setRGB(1,.80,.55).multiplyScalar(c.time==="night"?7:c.time==="evening"?3:.55);
       scene.lining.emissiveIntensity=c.time==="night"?.12:.05;scene.signMaterial.emissiveIntensity=c.time==="night"?.5:.06;

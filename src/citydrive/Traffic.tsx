@@ -5,7 +5,7 @@ import {openAir} from "./Atmosphere";
 import {hornBlast,passBy} from "./audio";
 import type {Controls} from "./DriveScene";
 import {fleet,fleetIndex,isBike} from "./Fleet";
-import {fleetGeometry,fleetMaterial,wheelGeometry} from "./FleetModels";
+import {fleetGeometry,fleetLamps,fleetMaterial,wheelGeometry} from "./FleetModels";
 import {groundHeight,trafficCount,type Drive,type RoadMap} from "./physics";
 import {useShadow} from "./Vehicles";
 
@@ -26,21 +26,45 @@ function build(map:RoadMap,shadow:T.Texture){
   const wheels=batch(wheelGeometry(true),min(total,40)*8);
   const shade=new T.InstancedMesh(new T.PlaneGeometry(1,1).rotateX(-Math.PI/2),new T.MeshBasicMaterial({map:shadow,transparent:true,depthWrite:false}),total);
   shade.instanceMatrix.setUsage(T.DynamicDrawUsage);shade.frustumCulled=false;shade.count=0;shade.renderOrder=1;group.add(shade);trash.push(shade,shade.geometry,shade.material as T.Material);
+  const lamps=new Map([...batches].map(([k,pair])=>[k,fleetLamps(pair[1].mesh.geometry)]));
+  // Glare: one soft spot per lamp, brightest when it points at the driver.
+  const most=total*4,glare=new T.BufferGeometry(),attribute=(size:number)=>new T.BufferAttribute(new Float32Array(most*size),size).setUsage(T.DynamicDrawUsage);
+  const spot=attribute(3),tint=attribute(3),wide=attribute(1);glare.setAttribute("position",spot);glare.setAttribute("tint",tint);glare.setAttribute("wide",wide);
+  const shine=new T.ShaderMaterial({uniforms:{tall:{value:1}},transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+    vertexShader:`attribute vec3 tint;attribute float wide;uniform float tall;varying vec3 vTint;
+      void main(){vec4 p=modelViewMatrix*vec4(position,1.);float d=max(.5,-p.z);p.xyz*=1.-min(.5,.55/d);
+      gl_Position=projectionMatrix*p;float size=wide*projectionMatrix[1][1]*tall*.5/d,least=tall*.006;
+      // Far off a lamp stays a clear point of light instead of vanishing.
+      gl_PointSize=clamp(size,least,tall*.34);vTint=tint*min(1.,.35+size/least*.65)*exp(-d*.0011);}`,
+    fragmentShader:`varying vec3 vTint;void main(){vec2 q=gl_PointCoord*2.-1.;float r=length(q);if(r>1.)discard;
+      float core=exp(-r*r*46.)*3.2,halo=pow(1.-r,3.)*.26,streak=exp(-abs(q.y)*34.)*pow(1.-abs(q.x),3.)*.30;gl_FragColor=vec4(vTint*(core+halo+streak),1.);}`});
+  const flare=new T.Points(glare,shine);flare.frustumCulled=false;flare.renderOrder=905;flare.name="Traffic lamps";
+  flare.onBeforeRender=gl=>{shine.uniforms.tall.value=gl.getCurrentViewport(port).w};group.add(flare);trash.push(glare,shine);
+  // Light on the road: a pair of beams ahead, drawn on the asphalt itself.
+  const pool=new T.InstancedMesh(new T.PlaneGeometry(1,1,1,1).rotateX(-Math.PI/2),new T.ShaderMaterial({uniforms:{power:night},transparent:true,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+    vertexShader:"varying vec2 v;varying float vFar;void main(){v=uv;vec4 p=modelViewMatrix*instanceMatrix*vec4(position,1.);vFar=-p.z;gl_Position=projectionMatrix*p;}",
+    fragmentShader:`varying vec2 v;varying float vFar;uniform float power;void main(){float t=1.-v.y,x=(v.x-.5)*2.;
+      float w=.16+.62*t,a=exp(-pow((x-.17)/w,2.)*2.2)+exp(-pow((x+.17)/w,2.)*2.2);
+      float along=smoothstep(0.,.10,t)*pow(1.-t,1.5)*(1.+1.4*exp(-t*7.));
+      gl_FragColor=vec4(vec3(1.,.93,.78)*a*along*.17*power*(1.-smoothstep(120.,200.,vFar)),1.);}`}),total);
+  pool.instanceMatrix.setUsage(T.DynamicDrawUsage);pool.frustumCulled=false;pool.count=0;pool.renderOrder=904;pool.name="Traffic beams";group.add(pool);trash.push(pool,pool.geometry,pool.material as T.Material);
   const paint=kinds.map((k,i)=>new T.Color(fleet[k].paints[(i*5+(i>>3))%fleet[k].paints.length]));
   const state=kinds.map(()=>({x:NaN,z:0,yaw:0,turn:0,lean:0,roll:0,brake:0,front:0,wait:0}));
   const pose={x:0,z:0,yaw:0,vx:0,vz:0},o=new T.Object3D(),wheel=new T.Matrix4(),spin=new T.Matrix4(),m=new T.Matrix4(),ahead=new T.Vector3(),size=new T.Vector3();o.rotation.order="YXZ";
+  const lamp=new T.Vector3(),toEye=new T.Vector3();
   return {
     group,night,
     update(sim:Drive,camera:T.Camera,dt:number){
-      const reach=openAir(map)?520:240,counts=new Map<number,[number,number]>();let wheelCount=0,shades=0;camera.getWorldDirection(ahead);
+      const reach=openAir(map)?520:240,counts=new Map<number,[number,number]>();let wheelCount=0,shades=0,lit=0,pools=0;const on=night.value;camera.getWorldDirection(ahead);
       for(let i=0;!sim.closedCourse&&i<total;i++){
         const s=state[i],k=kinds[i],kind=fleet[k];sim.renderTraffic(i,pose);
         const dx=pose.x-camera.position.x,dz=pose.z-camera.position.z,d=hypot(dx,dz);
         if(d>reach){s.x=NaN;continue}
+        const wreck=sim.wrecks.get(i);
         const moved=Number.isNaN(s.x)?0:hypot(pose.x-s.x,pose.z-s.z);let swing=pose.yaw-s.yaw;swing=atan2(sin(swing),cos(swing));
         if(dt>0&&moved<6){
           s.roll+=moved/kind.wheel;s.turn+=((moved>.001?swing/dt:0)-s.turn)*(1-exp(-4*dt));
-          const rate=sim.traffic[i].rate;s.brake+=(Number(rate<.93&&rate<=(s.brake>.5?.97:.93))-s.brake)*(1-exp(-10*dt));
+          const rate=sim.traffic[i].rate;if(wreck){s.turn=0;s.brake=wreck.age%1<.5?1:0}else s.brake+=(Number(rate<.93&&rate<=(s.brake>.5?.97:.93))-s.brake)*(1-exp(-10*dt));
         }
         // Beside the car: a rush of air as it goes by, or a horn when kept waiting.
         const rx=pose.x-sim.x,rz=pose.z-sim.z,apart=hypot(rx,rz);
@@ -57,11 +81,26 @@ function build(map:RoadMap,shadow:T.Texture){
         const speed=dt>0?min(45,moved/dt):0,pull=max(-9,min(9,speed*s.turn)),front=kind.axles[0],rear=kind.axles[kind.axles.length-1];
         const hx=sin(pose.yaw),hz=cos(pose.yaw),a=groundHeight(map,pose.x+hx*front,pose.z+hz*front),b=groundHeight(map,pose.x+hx*rear,pose.z+hz*rear);
         // A bike leans into the bend. Everything on four wheels leans out of it.
-        s.lean+=((isBike(kind)?-atan(pull/9.8)*.95:pull*(kind.height>2.5?.0075:.0045))-s.lean)*(1-exp(-5*dt));
+        s.lean+=((wreck?.side?wreck.side*1.38:isBike(kind)?-atan(pull/9.8)*.95:pull*(kind.height>2.5?.0075:.0045))-s.lean)*(1-exp(-5*dt));
         const nose=atan((a-b)/(front-rear));
         o.position.set(pose.x,a-(a-b)*front/(front-rear),pose.z);o.rotation.set(-nose,pose.yaw,0);o.scale.set(kind.halfWidth*2.75,1,kind.halfLength*2.45);
         o.position.y+=.022;o.updateMatrix();shade.setMatrixAt(shades++,o.matrix);
         o.position.y-=.022;o.scale.setScalar(1);o.rotation.z=s.lean;o.updateMatrix();
+        // Lamps burn after dark, and brake lights at any hour.
+        const places=lamps.get(k)!,dead=wreck&&wreck.force>.45;
+        if(on||s.brake>.3)for(const [list,rear] of [[places.front,false],[places.rear,true]] as const)for(let n=0;n<list.length;n++){
+          if(!rear&&(!on||dead&&n===i%2))continue;const [x,y,z,size]=list[n];
+          lamp.set(x,y,z).applyMatrix4(o.matrix);toEye.subVectors(camera.position,lamp).normalize();
+          const facing=(toEye.x*hx+toEye.z*hz)*(rear?-1:1);if(facing<.02||lit>=most)continue;
+          const aim=rear?.35+.65*facing:.16+.84*facing**3,glow=rear?on*.55+s.brake*1.5:on*1.5;
+          spot.setXYZ(lit,lamp.x,lamp.y,lamp.z);wide.setX(lit,(rear?1.0+s.brake*.6:1.7)*(.75+size));
+          if(rear)tint.setXYZ(lit,glow*aim,glow*aim*.045,glow*aim*.02);else tint.setXYZ(lit,glow*aim,glow*aim*.95,glow*aim*.84);lit++;
+        }
+        if(on&&d<200&&!dead&&places.front.length){
+          const reachOut=isBike(kind)?15:kind.height>2.5?25:22;
+          ray.makeTranslation(0,.05,kind.halfLength+reachOut/2-.6);ray.multiply(m.makeRotationY(Math.PI));ray.scale(size.set(isBike(kind)?4.5:8.5,1,reachOut));
+          pool.setMatrixAt(pools++,m.multiplyMatrices(o.matrix,ray));
+        }
         const fine=d<fineReach,pair=batches.get(k)!,q=pair[fine?0:1];let c=counts.get(k);if(!c)counts.set(k,c=[0,0]);const at=c[fine?0:1]++;
         q.mesh.setMatrixAt(at,o.matrix);q.mesh.setColorAt(at,paint[i]);q.slowing.setX(at,s.brake);
         if(fine)for(let axle=0;axle<kind.axles.length;axle++)for(const side of kind.track?[-1,1]:[0]){
@@ -73,21 +112,23 @@ function build(map:RoadMap,shadow:T.Texture){
         }
       }
       for(const [k,pair] of batches)pair.forEach((q,n)=>commit(q,counts.get(k)?.[n]??0));
+      flare.visible=lit>0;glare.setDrawRange(0,lit);for(const a of [spot,tint,wide]){a.clearUpdateRanges();a.addUpdateRange(0,lit*a.itemSize);a.needsUpdate=lit>0}
+      pool.count=pools;pool.visible=pools>0;pool.instanceMatrix.needsUpdate=pools>0;
       commit(wheels,wheelCount);shade.count=shades;shade.instanceMatrix.needsUpdate=true;
     },
     dispose(){for(const t of trash)t.dispose()},
   };
 }
-const white=new T.Color(1,1,1);
+const white=new T.Color(1,1,1),port=new T.Vector4(),ray=new T.Matrix4();
 function commit({mesh,slowing}:Batch,count:number){
   mesh.count=count;mesh.visible=count>0;if(!count)return;
   for(const [a,size] of [[mesh.instanceMatrix,16],[mesh.instanceColor!,3],[slowing,1]] as const){a.clearUpdateRanges();a.addUpdateRange(0,count*size);a.needsUpdate=true}
 }
 
 /** Cars of every class, 4x4s, lorries, buses and motorbikes. */
-export function Traffic({map,sim,night}:{map:RoadMap;sim:{current:Drive};night:boolean;controls?:{current:Controls}}){
+export function Traffic({map,sim,night}:{map:RoadMap;sim:{current:Drive};night:number;controls?:{current:Controls}}){
   const shadow=useShadow(),traffic=useMemo(()=>build(map,shadow),[map,shadow]);
   useEffect(()=>()=>traffic.dispose(),[traffic]);
-  useFrame(({camera},dt)=>{if(sim.current.map!==map)return;traffic.night.value=night?1:0;traffic.update(sim.current,camera,min(dt,.05))});
+  useFrame(({camera},dt)=>{if(sim.current.map!==map)return;traffic.night.value=night;traffic.update(sim.current,camera,min(dt,.05))});
   return <primitive object={traffic.group} dispose={null}/>;
 }

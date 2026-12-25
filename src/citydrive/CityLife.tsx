@@ -14,10 +14,12 @@ const southGrade = elevation(cityBounds.south);
 export function CityLife({
   map,
   night,
+  lamps,
   sim,
 }: {
   map: RoadMap;
   night: boolean;
+  lamps: number;
   sim: { current: Drive };
 }) {
   const birds = useRef<(T.Group | null)[]>([]);
@@ -102,7 +104,7 @@ export function CityLife({
           V CITY / RETURN
         </SignLabel>
       )}
-      <Traffic map={map} sim={sim} night={night} />
+      <Traffic map={map} sim={sim} night={lamps} />
       {map === "city" && (
         <>
           <SignLabel position={[-19, 2.7, 9]} height={0.53} color="white">

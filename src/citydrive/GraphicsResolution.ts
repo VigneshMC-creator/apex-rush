@@ -1,11 +1,14 @@
 export type GraphicsQuality="low"|"medium"|"high";
 
-export function renderDpr(quality:GraphicsQuality,width:number,height:number,nativeDpr:number,maxBuffer=8192,rain4k=false){
+export function renderDpr(quality:GraphicsQuality,width:number,height:number,nativeDpr:number,maxBuffer=8192,rain4k=false,twoK=false){
   const pixels=Math.max(1,width*height);
   const budget=rain4k?8294400:quality==="high"?4500000:quality==="medium"?2200000:1100000;
   const cap=rain4k?Math.max(nativeDpr,2):quality==="high"?nativeDpr:quality==="medium"?Math.min(nativeDpr,1.75):Math.min(nativeDpr,1);
+  // 2K draws 2560 by 1440 pixels, or as many in the shape of this window, on any screen.
+  if(twoK&&!rain4k)return Math.max(.35,Math.min(Math.sqrt(twoKPixels/pixels),maxBuffer/Math.max(1,width),maxBuffer/Math.max(1,height)));
   return Math.max(.35,Math.min(cap,Math.sqrt(budget/pixels),maxBuffer/Math.max(1,width),maxBuffer/Math.max(1,height)));
 }
+export const twoKPixels=2560*1440;
 /** How large the world is drawn compared with the screen, lowest and highest. */
 export const scaleRange=(quality:GraphicsQuality):[number,number]=>quality==="high"?[.60,1]:quality==="medium"?[.56,.90]:[.45,.80];
 /** Milliseconds of graphics work per frame that leave room for a steady drive. */

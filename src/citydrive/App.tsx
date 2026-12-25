@@ -13,6 +13,7 @@ import { cabinMusic } from "./CabinMusic";
 import { MiniMap } from "./MiniMap";
 import {openAir} from "./Atmosphere";
 import {DriveHud,RegionBanner} from "./DriveHud";
+import {caliperColors,originalWheels,rimColors,rimSizes,rims,storedGarage,storeGarage,tyreNotes,tyres,type RimId,type RimSize,type TyreId,type WheelSet} from "./WheelSets";
 import {Group,Segment,Slider,Toggle,keyHelp,menuTabs,paints,type MenuTab} from "./MenuControls";
 import {mapTitle} from "./Navigation";
 import type {RoadMap} from "./physics";
@@ -47,7 +48,9 @@ import { Canvas } from "@react-three/fiber";
 import { prepareCabin, prepareExterior } from "./PorscheFiles";
 import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
-import { neonColors, weatherOptions, restore, save, type Settings } from "./settings";
+import {PhoneWheel} from "./PhoneWheel";
+import {PhoneWheelPanel} from "./PhoneWheelPanel";
+import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings } from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 function ResolutionStatus({controls}:{controls:{current:Controls}}){
   const [resolution,setResolution]=useState(controls.current.renderResolution);
@@ -95,7 +98,8 @@ export function App() {
     return settings;
   });
   const [progress,setProgress]=useState(startupSnapshot);
-  const [initialDpr]=useState(()=>renderDpr(initial.quality,innerWidth,innerHeight,devicePixelRatio,8192,initial.weather==="rain-4k"));
+  const [initialDpr]=useState(()=>renderDpr(initial.quality,innerWidth,innerHeight,devicePixelRatio,8192,initial.weather==="rain-4k",storedTwoK()));
+  const [twoK,setTwoK]=useState(storedTwoK),[chaseSize,setChaseSize]=useState(storedChaseSize);
   const [seat, setSeat] = useState(() => {
     try {
       const cm = Number(localStorage.getItem("apex.seat.cm"));
@@ -109,7 +113,8 @@ export function App() {
     try { localStorage.setItem("apex.seat.cm", String(cm)); } catch { /* Session only */ }
   }
   const [temp, setTemp] = useState(initial.temp);
-  const [friends]=useState(()=>new Friends());
+  const [friends]=useState(()=>new Friends()),[phoneWheel]=useState(()=>new PhoneWheel());
+  useEffect(()=>()=>phoneWheel.close(),[phoneWheel]);
   const [sceneLocked,setSceneLocked]=useState(false);
   const [steering,setSteering]=useState(steeringPreference);
   const [gyro,setGyro]=useState(false),[gyroStatus,setGyroStatus]=useState("");
@@ -119,8 +124,12 @@ export function App() {
   const controls = useRef<Controls>({
       ...initial,
       friends,
-      paint:{amg:"#080a10",porsche:"#34383e","bmw-e30":"#080a10"},
+      phoneWheel,
+      paint:{amg:"#080a10",porsche:"#c9a400","bmw-e30":"#080a10","bmw-x5m":"#134da4",defender:"#e8e9e5",huracan:"#e8590c","audi-r8":"#6b7075","bmw-m2":"#080a10","mercedes-e":"#b4bec9","huracan-lp":"#e0b400","bmw-m4":"#0d3b33","evo-ix":"#e8e9e5",raptor:"#1c4f8f",challenger:"#5b0a10",mustang:"#f2b705",...storedGarage().paint},
+      wheels:storedGarage().wheels,
       seat,
+      twoK,
+      chaseSize:chaseSize/100,
       apple,
       music: false,
       mode: initial.car === "porsche" && !openAir(initial.map) ? "cockpit" : "chase",
@@ -140,8 +149,7 @@ export function App() {
     }),
     hud = useRef<HTMLDivElement>(null),
     hudSpeed = useRef<HTMLElement>(null),
-    hudState = useRef<HTMLSpanElement>(null),
-    speedMotion = useRef<HTMLDivElement>(null);
+    hudState = useRef<HTMLSpanElement>(null);
   useEffect(()=>{
     const media=matchMedia("(pointer:coarse),(max-width:700px)");
     const update=()=>{controls.current.mobileView=media.matches};
@@ -194,6 +202,7 @@ export function App() {
     [menu, setMenu] = useState(false),
     [tab, setTab] = useState<MenuTab>("map"),
     [paint, setPaint] = useState(controls.current.paint[initial.car]),
+    [wheels, setWheels] = useState<WheelSet>(controls.current.wheels?.[initial.car]??originalWheels),
     [lights, setLights] = useState(initial.time==="night"),
     [cabinLight, setCabinLight] = useState(false),
     [mediaError, setMediaError] = useState(""),
@@ -370,6 +379,13 @@ export function App() {
     if (key === "KeyU") setDoorNeon((c.doorNeon = !c.doorNeon));
     if (key === "KeyH") horn(channelVolume(soundRef.current,"effects"));
   };
+  const chosenPaint=useRef(storedGarage().paint);
+  const fitWheels=(change:Partial<WheelSet>)=>{
+    const c=controls.current,next={...originalWheels,...c.wheels?.[c.car],...change};
+    // A new size, tyre or colour needs a wheel of ours to carry it.
+    if(change.size&&next.rim==="factory")next.rim="twin";
+    c.wheels={...c.wheels,[c.car]:next};setWheels(next);storeGarage({wheels:c.wheels,paint:chosenPaint.current});
+  };
   const cameraView = (v: View) => {
     const c = controls.current;
     displayApple(false);
@@ -495,7 +511,7 @@ export function App() {
   }
   function changeCar(next:Controls["car"]){
     const view=controls.current.mode;
-    controls.current.car=next;setCar(next);setPaint(controls.current.paint[next]);
+    controls.current.car=next;setCar(next);setPaint(controls.current.paint[next]);setWheels(controls.current.wheels?.[next]??originalWheels);
     cameraView(vehicleCameras(next).includes(view)?view:"chase");
   }
   function startRace(race:Race){
@@ -557,14 +573,12 @@ export function App() {
           hud={hud}
           hudSpeed={hudSpeed}
           hudState={hudState}
-          speedMotion={speedMotion}
           map={map}
           time={time}
           weather={weather}
           onReady={onReady}
         />
       </Canvas>
-      <div className="speed-motion" ref={speedMotion} aria-hidden="true">{Array.from({length:12},(_,i)=><i key={i} style={{"--i":i} as React.CSSProperties}/>)}</div>
       {appleMounted && <ApplePanel change={v=>{controls.current.youtube=v}} open={showApple} close={()=>displayApple(false)}
         settings={()=>controls.current.openAudio?.()}/>}
       <button
@@ -612,7 +626,7 @@ export function App() {
       >
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d={menu?"M6 6l12 12M18 6L6 18":"M4 7h16M4 12h16M4 17h16"}/></svg>
       </button>
-      <DriveHud hud={hud} hudSpeed={hudSpeed} hudState={hudState}/>
+      <DriveHud car={car} hud={hud} hudSpeed={hudSpeed} hudState={hudState}/>
       <button
         className="mobile-ignition"
         aria-label={running ? "Stop engine" : "Start engine"}
@@ -638,12 +652,23 @@ export function App() {
             close={()=>setMenu(false)}/>}
           {tab==="car"&&<>
             <Group title="Your car" wide>
-              <div className="car-cards" role="radiogroup" aria-label="Vehicle">{([["amg","Mercedes-AMG C 63","V8 coupé","Fastest off the line"],["porsche","Porsche 911","Flat-six coupé","Balanced and sharp"],["bmw-e30","BMW E30","Classic sedan","Light and playful"]] as const).map(([id,name,type,note])=>
+              <div className="car-cards" role="radiogroup" aria-label="Vehicle">{([["porsche","Porsche 911","Flat-six coupé","Balanced and sharp"],["huracan","Lamborghini Huracán","V10 supercar","Wild and all-wheel drive"],["audi-r8","Audi R8","V10 sports car","Fast and easy to trust"],["amg","Mercedes-AMG C 63","V8 coupé","Slides on the throttle"],["bmw-m2","BMW M2","Sports coupé","Compact and playful"],["mercedes-e","Mercedes E-Class","Executive saloon","Smooth and quiet"],["bmw-e30","BMW E30","Classic sedan","Light and playful"],["bmw-x5m","BMW X5 M","Performance SUV","Strong and sure-footed"],["defender","Land Rover Defender","Off-road SUV","Made for the grass"],["huracan-lp","Lamborghini Huracán LP 610-4","V10 supercar","Standard road body"],["bmw-m4","BMW M4 Widebody","Tuned coupé","Wide, low and fierce"],["evo-ix","Mitsubishi Lancer Evo IX","Rally saloon","Grip on any surface"],["raptor","Ford F-150 Raptor","Off-road pickup","Long travel, big tyres"],["challenger","Dodge Challenger Hellcat","Muscle car","Huge power, lazy tail"],["mustang","Ford Mustang Boss 302","1970 race car","Loud, light and nervous"]] as const).map(([id,name,type,note])=>
                 <button key={id} role="radio" aria-checked={car===id} onClick={()=>changeCar(id)}><strong>{name}</strong><span>{type}</span><small>{note}</small></button>)}</div>
             </Group>
             <Group title="Paint"><div className="swatches" role="radiogroup" aria-label="Body paint">{paints.map(([hex,name])=>
-              <button key={hex} role="radio" aria-checked={paint===hex} aria-label={name} title={name} style={{background:hex}} onClick={()=>{controls.current.paint[car]=hex;setPaint(hex)}}/>)}</div>
+              <button key={hex} role="radio" aria-checked={paint===hex} aria-label={name} title={name} style={{background:hex}} onClick={()=>{controls.current.paint[car]=hex;setPaint(hex);chosenPaint.current[car]=hex;storeGarage({wheels:controls.current.wheels??{},paint:chosenPaint.current})}}/>)}</div>
               <p className="menu-hint">{paints.find(([hex])=>hex===paint)?.[1]}</p></Group>
+            <Group title="Alloy wheels" wide>
+              <Segment label="Design" value={wheels.rim} options={Object.entries(rims) as [RimId,string][]} onChange={rim=>fitWheels({rim})}/>
+              {wheels.rim!=="factory"&&<div className="swatches" role="radiogroup" aria-label="Wheel colour">{rimColors.map(([hex,name])=><button key={hex} role="radio" aria-checked={wheels.color===hex} aria-label={name} title={name} style={{background:hex}} onClick={()=>fitWheels({color:hex})}/>)}</div>}
+              <Segment label="Wheel size" value={String(wheels.size)} options={Object.entries(rimSizes)} onChange={v=>fitWheels({size:Number(v) as RimSize})}/>
+              <div className="swatches" role="radiogroup" aria-label="Brake calipers">{caliperColors.map(([hex,name])=><button key={name} role="radio" aria-checked={wheels.caliper===hex} aria-label={name+" calipers"} title={name+" calipers"} style={{background:hex||"linear-gradient(135deg,#8b9198 50%,#3a3f45 50%)"}} onClick={()=>fitWheels({caliper:hex})}/>)}</div>
+              <p className="menu-hint">Brake calipers: {caliperColors.find(([hex])=>hex===wheels.caliper)?.[1]}</p>
+            </Group>
+            <Group title="Tyres" wide>
+              <Segment label="Type" value={wheels.tyre} options={Object.entries(tyres) as [TyreId,string][]} onChange={tyre=>fitWheels({tyre})}/>
+              <p className="menu-hint">{tyreNotes[wheels.tyre]}</p>
+            </Group>
             <Group title="Garage">
               <button className="action" onClick={()=>accessory("KeyB")}>{running?"Stop engine":"Start engine"}<kbd>B</kbd></button>
               <button className="action" onClick={()=>{controls.current.reset++;setMenu(false)}}>{crashed?"Repair car":"Put car back on road"}<kbd>R</kbd></button>
@@ -671,7 +696,11 @@ export function App() {
               <Segment label="Graphics" value={quality} options={[["low","Low"],["medium","Medium"],["high","High"]]} onChange={v=>{controls.current.quality=v;setQuality(v)}}/>
               <p className="menu-hint">{{low:"Fastest. No shadows, shorter forest.",medium:"Real shadows, full forest and grass. Best for most laptops.",high:"Longest view, sharpest image and wet-road reflections."}[quality]}</p>
             </Group>
-            <Group title="Camera" wide><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,{cockpit:"Cockpit",chase:"Chase",front:"Front",side:"Side",orbit:"Orbit",fpv:"Road",wide:"Dash",drone:"Drone"}[v]] as const)} onChange={cameraView}/></Group>
+            <Group title="Resolution" wide>
+              <Segment label="Resolution" value={twoK?"2k":"screen"} options={[["screen","Match screen"],["2k","2K · 2560 × 1440"]]} onChange={v=>{const on=v==="2k";controls.current.twoK=on;setTwoK(on);storeTwoK(on)}}/>
+              <p className="menu-hint">{twoK?"The picture and your car are drawn at 2K. The scenery adjusts its detail to keep the drive smooth.":"Draws as many pixels as your screen has."}</p>
+            </Group>
+            <Group title="Camera" wide><Slider label="Car size in chase view" value={chaseSize} min={80} max={140} step={5} onChange={v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)}}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,{cockpit:"Cockpit",chase:"Chase",front:"Front",side:"Side",orbit:"Orbit",fpv:"Road",wide:"Dash",drone:"Drone"}[v]] as const)} onChange={cameraView}/></Group>
             <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Resolution adapts to keep driving smooth.</p></Group>
           </>}
           {tab==="controls"&&<>
@@ -682,6 +711,7 @@ export function App() {
               {gyro&&<button className="action" onClick={()=>{gyroState.current.neutral=gyroState.current.last;controls.current.gyroTurn=controls.current.gyroTarget=0;setGyroStatus("Calibrated")}}>Calibrate tilt</button>}
               {gyroStatus&&<p className="menu-hint" role="status">{gyroStatus}</p>}
             </Group>
+            <Group title="Phone as steering wheel" wide><PhoneWheelPanel wheel={phoneWheel}/></Group>
             <Group title="Phone view"><Slider label="Mobile camera zoom" value={mobileZoom} min={90} max={140} step={2} onChange={setMobileZoom}/></Group>
             <Group title="Keyboard" wide><dl className="key-list">{keyHelp.map(([key,does])=><div key={key}><dt>{key}</dt><dd>{does}</dd></div>)}</dl></Group>
           </>}

@@ -2,13 +2,13 @@ import {RemoteMotion} from "./RemoteMotion";
 import {sanitizeChat,sanitizeGif,gifLabel,type RoomMessage} from "./RoomMessages";
 import {normalizeNickname,savedNickname} from "./Nickname";
 import {signalPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
-import {trafficCount,type Drive,type RoadMap} from "./physics";
+import {cars,trafficCount,type Drive,type RoadMap} from "./physics";
 import type Peer from "peerjs";
 import type {DataConnection,MediaConnection} from "peerjs";
 import { neonColors } from "./settings";
 import { Race, type Position } from "./Race";
 const maps=["kaido","city","country","highway","valley","alpine","dunes","snow"];
-const cars=["porsche","amg","bmw-e30"];
+
 const legalPosition=(v:unknown):v is Position=>{
   if(!v || typeof v!=="object")return false;
   const p=v as Position;

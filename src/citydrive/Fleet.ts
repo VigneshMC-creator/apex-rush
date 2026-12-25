@@ -37,4 +37,6 @@ const small=["hatch","sedan","keivan","crossover","taxi","coupe","estate","execu
 /** City streets and bays only fit vehicles that can park and turn there. */
 export const fleetIndex=(map:string,i:number)=>map==="city"?small[(i*5+2)%small.length]:mix[(i*7+3)%mix.length];
 export const fleetOf=(map:string,i:number)=>fleet[fleetIndex(map,i)];
+/** A believable weight for the size, in kilograms. Used when two vehicles meet. */
+export const fleetMass=(k:FleetKind)=>k.halfLength*k.halfWidth*k.height*4*(isBike(k)?120:112);
 export const isBike=(kind:FleetKind)=>kind.track===0;

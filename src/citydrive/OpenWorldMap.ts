@@ -52,6 +52,15 @@ function lowland(x:number,z:number){
 function mound(x:number,z:number){
   return 86*exp(-((x-960)**2+(z+1000)**2)/(2*118**2));
 }
+/** A lake below Sugi Avenue, close to where every drive begins. */
+export const lake={x:-1166,z:1152,halfX:222,halfZ:204,level:14.3};
+/** 0 in the middle of the lake, 1 along its shore and more on land. */
+export function lakeShore(x:number,z:number){
+  const u=(x-lake.x)/lake.halfX,v=(z-lake.z)/lake.halfZ,a=Math.atan2(v,u);
+  return hypot(u,v)/(1+.085*sin(3*a+.6)+.05*sin(5*a+2.2)+.025*sin(9*a));
+}
+/** Height of open water at a point: the lake here, the sea elsewhere. */
+export const waterLevel=(x:number,z:number)=>lakeShore(x,z)<1.25?lake.level:0;
 function naturalHeight(x:number,z:number,withMound=true){
   const low=lowland(x,z);
   const plain=13+7*fbm(x/420+3,z/420,3)+2.4*fbm(x/90,z/90,2);
@@ -64,6 +73,12 @@ function naturalHeight(x:number,z:number,withMound=true){
   const shore=1668+22*sin(x/310)+10*sin(x/97);
   h=mix(h,6.2,smoothstep(z,shore-330,shore-150));
   h=mix(h,-13,smoothstep(z,shore-70,shore+120));
+  const q=abs(x-lake.x)<520&&abs(z-lake.z)<460?lakeShore(x,z):9;
+  if(q<1.9){
+    // A low bank all round, then a beach that slides into deep water.
+    h=mix(max(h,lake.level+1.1+.5*fbm(x/40,z/40,2)),h,smoothstep(q,1.25,1.9));
+    h=mix(lake.level-6.5*smoothstep(1-q,0,.42)-.25,h,smoothstep(q,.985,1.10));
+  }
   return h+(withMound?mound(x,z):0);
 }
 
@@ -137,6 +152,23 @@ function limitGrade(y:number[],s:Float32Array,grade:number){
   return forward.map((v,i)=>(v+backward[i])/2);
 }
 
+/** The profile closest to `y` with the least bending: solves (W + bend D'D) z = W y,
+ * a five-diagonal system, in one pass down the road and one back. */
+function easeProfile(y:number[],weight:number[],bend:number){
+  const n=y.length;if(n<5)return y;
+  const a=new Float64Array(n),b=new Float64Array(n),c=new Float64Array(n),z=new Float64Array(n);
+  for(let i=0;i<n;i++)a[i]=weight[i];
+  for(let i=1;i<n-1;i++){a[i-1]+=bend;a[i]+=4*bend;a[i+1]+=bend;b[i-1]-=2*bend;b[i]-=2*bend;c[i-1]+=bend}
+  const d=new Float64Array(n),e=new Float64Array(n),f=new Float64Array(n);
+  for(let i=0;i<n;i++){
+    const e1=i>0?e[i-1]:0,f2=i>1?f[i-2]:0,d1=i>0?d[i-1]:0,d2=i>1?d[i-2]:0;
+    d[i]=a[i]-e1*e1*d1-f2*f2*d2;
+    e[i]=(b[i]-(i>0?d1*e1*f[i-1]:0))/d[i];f[i]=c[i]/d[i];
+    z[i]=weight[i]*y[i]-(i>0?e1*z[i-1]:0)-(i>1?f2*z[i-2]:0);
+  }
+  for(let i=n-1;i>=0;i--)z[i]=z[i]/d[i]-(i<n-1?e[i]*z[i+1]:0)-(i<n-2?f[i]*z[i+2]:0);
+  return Array.from(z);
+}
 function buildRoads():OpenRoad[]{
   const traced=plans.map(tracePlan);
   const profiles=plans.map((plan,r)=>{
@@ -179,7 +211,10 @@ function buildRoads():OpenRoad[]{
       }
       return fixed??(low<=high?clamp(v,low,high):(low+high)/2);
     });
-    const y=fit(smoothProfile(fit(profiles[r].y),3,2));
+    // Engineers join two gradients with a long vertical curve. Junctions keep
+    // their level, and everything between bends as gently as the land allows.
+    const held=xs.map((_,i)=>joints.some(j=>abs(s[i]-s[j])<=8)?4e4:1);
+    const y=easeProfile(fit(smoothProfile(fit(profiles[r].y),3,2)),held,plan.kind==="expressway"?60000:plan.kind==="main"?26000:plan.kind==="lane"?7000:3000);
     const n=xs.length,rail=new Uint8Array(n),tunnel=new Uint8Array(n),half=halfWidth[plan.kind];
     for(let i=0;i<n;i++){
       const natural=naturalHeight(xs[i],zs[i]);
@@ -232,7 +267,7 @@ export function nearestRoad(x:number,z:number):RoadHit|undefined{
   const px=road.x[i]+dx*bestT,pz=road.z[i]+dz*bestT;
   // Positive side is to the right when facing along increasing samples.
   const side=(x-px)*-dz+(z-pz)*dx>=0?1:-1;
-  return {road,index:i,t:bestT,distance:bestD,side,edge:best,y:mix(road.y[i],road.y[i+1],bestT),x:px,z:pz,dirX:dx/length,dirZ:dz/length};
+  return {road,index:i,t:bestT,distance:bestD,side,edge:best,y:roadHeight(road,i,bestT),x:px,z:pz,dirX:dx/length,dirZ:dz/length};
 }
 
 // A guardrail never crosses the mouth of another road.
@@ -345,6 +380,11 @@ export function blockAt(x:number,z:number){
   const block=cityBlocks[row*4+col];
   return x>=block.west&&x<=block.east&&z>=block.north&&z<=block.south?block:undefined;
 }
+/** Height between two road points on a curve, so the slope never changes in a step. */
+function roadHeight(road:OpenRoad,i:number,t:number){
+  const y=road.y,a=y[i],b=y[i+1],m=(b-(y[i-1]??2*a-b))/2,n=((y[i+2]??2*b-a)-a)/2,u=t*t,w=u*t;
+  return (2*w-3*u+1)*a+(w-2*u+t)*m+(3*u-2*w)*b+(w-u)*n;
+}
 export function openGround(x:number,z:number){
   if(blockAt(x,z))return pavement;
   const hit=nearestRoad(x,z);
@@ -431,7 +471,18 @@ const avenueTrees=new Map<number,Tree[]>();
     const dx=road.x[i+1]-road.x[i],dz=road.z[i+1]-road.z[i],l=hypot(dx,dz),off=road.half+4.1+hash(i,side+3)*2.6;
     const x=road.x[i]-dz/l*off*side,z=road.z[i]+dx/l*off*side;
     if((nearestRoad(x,z)?.edge??9)<3.4)continue;
+    // The cedars part where the lake lies below the road.
+    if(z>lake.z-300&&z>road.z[i]&&x>lake.x-205&&x<lake.x+190)continue;
     const key=cellKey(floor(x/treeTile),floor(z/treeTile)),tree:Tree={x,z,y:terrainAt(x,z),height:25+hash(i,side)*9,kind:0,turn:hash(i,2)*6.28,tone:hash(i,8)};
+    const list=avenueTrees.get(key);if(list)list.push(tree);else avenueTrees.set(key,[tree]);
+  }
+}
+// Street trees stand in the pavement along every block.
+for(const b of cityBlocks)if(!b.park)for(const [x0,z0,x1,z1] of [[b.west,b.north,b.east,b.north],[b.west,b.south,b.east,b.south],[b.west,b.north,b.west,b.south],[b.east,b.north,b.east,b.south]]){
+  const run=hypot(x1-x0,z1-z0),inX=z0===z1?0:x0===b.west?1.5:-1.5,inZ=z0===z1?(z0===b.north?1.5:-1.5):0;
+  for(let s=13;s<run-12;s+=19){
+    const x=x0+(x1-x0)*s/run+inX,z=z0+(z1-z0)*s/run+inZ;if(openPoles.some(p=>abs(p.x-x)<3&&abs(p.z-z)<3))continue;
+    const key=cellKey(floor(x/treeTile),floor(z/treeTile)),tree:Tree={x,z,y:pavement-.05,height:6.4+hash(x,z)*1.8,kind:1,turn:hash(z,x)*6.28,tone:hash(x+3,z)};
     const list=avenueTrees.get(key);if(list)list.push(tree);else avenueTrees.set(key,[tree]);
   }
 }
@@ -469,7 +520,9 @@ export function treesIn(a:number,b:number):Tree[]{
     if(x>-1500&&x<760&&z>coastLine(x)&&hash(a+u*5,b+v*9)>(edge<12?.03:.06))continue;
     const covered=hit&&hit.road.tunnel[hit.index]&&terrainAt(x,z)>hit.y+9;
     if(edge<3.6&&!covered||hit?.road.name==="Sugi Avenue"&&hit.road.s[hit.index]<735&&edge<9)continue;
-    const y=terrainAt(x,z);if(y<2.4)continue;
+    const y=terrainAt(x,z),shoreline=lakeShore(x,z);if(y<2.4||shoreline<1.06)continue;
+    // An open view down to the water, with a few pines on the far bank.
+    if(shoreline<1.7&&z<lake.z&&abs(x-lake.x)<215||shoreline<1.16&&hash(a+u*7,b+v*3)>.22)continue;
     if(solids.some(s=>abs(x-s.x)<s.halfX+3.5&&abs(z-s.z)<s.halfZ+3.5))continue;
     const pick=hash(a*7+u*11,b*13+v*19),grove=fbm(x/240-20,z/240+6,2);
     const kind:Tree["kind"]=edge<7&&!covered&&pick<.62||pick<.16?3:grove>.54?0:pick<.8?1:2;
@@ -600,6 +653,7 @@ export function openTrafficPose(i:number,time:number,out:{x:number;z:number;yaw:
 // ---- Named places --------------------------------------------------------
 export const openPlaces:(Spot&{name:string;note:string})[]=[
   {name:"Sugi Avenue",x:-1420,z:905,note:"Cedar-lined road"},
+  {name:"Mizuho Lake",x:-1150,z:901,note:"Lakeside view and floating gate"},
   {name:"Minori Fields",x:-300,z:1262,note:"Rice farms"},
   {name:"Hoshina City",x:800,z:650,note:"Downtown grid"},
   {name:"Kaido Expressway",x:1585,z:520,note:"High-speed run"},
@@ -611,6 +665,7 @@ export const openPlaces:(Spot&{name:string;note:string})[]=[
 export function openRegion(x:number,z:number){
   if(hypot(x-1235,z+835)<230)return "Tanzawa Tunnel";
   if(cityMask(x,z)>.6)return "Hoshina City";
+  if(lakeShore(x,z)<1.62)return "Mizuho Lake";
   if(z>1400)return "Shiokaze Coast";
   if(fieldMask(x,z)>.5)return "Minori Fields";
   if(x>1250)return "Kaido Expressway";

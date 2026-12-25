@@ -1,4 +1,4 @@
-import type { Car, RoadMap } from "./physics";
+import { cars, type Car, type RoadMap } from "./physics.ts";
 export const weatherOptions = { clear: "Clear", rain: "Rain", "rain-4k": "4K rain", sandstorm:"Sandstorm" } as const;
 export type Weather = keyof typeof weatherOptions;
 export const neonColors = {
@@ -21,7 +21,13 @@ export type Settings = {
   weather: Weather;
 };
 const key = "apex.settings.v12";
-const graphicsKey="apex.graphics.quality";
+const graphicsKey="apex.graphics.quality",twoKKey="apex.graphics.2k";
+const chaseKey="apex.chase.size";
+/** How large the car appears from behind, in percent. */
+export function storedChaseSize(){try{const v=Number(localStorage.getItem(chaseKey));if(v>=80&&v<=140)return v}catch{}return 100}
+export function storeChaseSize(v:number){try{localStorage.setItem(chaseKey,String(v))}catch{/* Session only */}}
+export function storedTwoK(){try{return localStorage.getItem(twoKKey)==="on"}catch{return false}}
+export function storeTwoK(on:boolean){try{localStorage.setItem(twoKKey,on?"on":"off")}catch{/* Session only */}}
 export function restore(low: boolean): Settings {
   const defaults: Settings = {
     quality: low ? "low" : "medium",
@@ -40,7 +46,7 @@ export function restore(low: boolean): Settings {
     const s = JSON.parse(sessionStorage.getItem(key) ?? "{}");
     for (const [k, values] of Object.entries({
       quality: ["low", "medium", "high"],
-      car: ["porsche", "bmw-e30", "amg"] satisfies Car[],
+      car: cars as readonly string[],
       weather: Object.keys(weatherOptions),
       map: ["kaido", "city", "country", "highway", "valley", "alpine","dunes","snow"],
       time: ["day", "evening", "night"],

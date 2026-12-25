@@ -123,6 +123,20 @@ export function roadFinish(
           f = f * f * (3. - 2. * f);
           return mix(mix(roadRandom(cell), roadRandom(cell + vec2(1., 0.)), f.x),
             mix(roadRandom(cell + vec2(0., 1.)), roadRandom(cell + vec2(1.)), f.x), f.y);
+        }
+        // Distance to the nearest crack in a net of irregular plates.
+        float roadPlates(vec2 p) {
+          vec2 cell = floor(p), f = fract(p), nearest = vec2(0.); float best = 9.;
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j)), o = g + vec2(roadRandom(cell + g), roadRandom(cell + g + 19.7)) - f;
+            float d = dot(o, o); if (d < best) { best = d; nearest = o; }
+          }
+          float edge = 9.;
+          for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j)), o = g + vec2(roadRandom(cell + g), roadRandom(cell + g + 19.7)) - f, s = o - nearest;
+            if (dot(s, s) > .0001) edge = min(edge, dot(.5 * (nearest + o), normalize(s)));
+          }
+          return edge;
         }`)
       // The scan's own light and dark areas repeat every few metres and read as
       // a grid. Dividing by a blurred copy keeps the stones and drops the grid.
@@ -152,6 +166,16 @@ export function roadFinish(
         float aa = max(.006,fwidth(gap));
         float crack = (1.-smoothstep(.009,.017+aa,gap))*min(1.,.032/aa);
         diffuseColor.rgb *= 1.-crack*.66*smoothstep(.37,.68,roadNoise(roadXZ*.33))*nearby;
+        // Tired stretches open into a net of fine cracks. Only worked out close by.
+        float tired = smoothstep(.64, .80, roadNoise(roadXZ * .085 + 31.)) * smoothstep(.35, .62, roadNoise(roadXZ * .6 + 7.));
+        if (nearby * tired > .02) {
+          vec2 bent = roadXZ * 1.55 + (vec2(roadNoise(roadXZ * 3.1), roadNoise(roadXZ * 3.1 + 40.)) - .5) * .55;
+          float net = roadPlates(bent), fine = max(.004, fwidth(bent.x) + fwidth(bent.y));
+          float line = (1. - smoothstep(.010, .022 + fine, net)) * min(1., .05 / fine);
+          diffuseColor.rgb *= 1. - line * .58 * tired * nearby;
+          // Broken edges show pale, freshly bared stone.
+          diffuseColor.rgb *= 1. + smoothstep(.020, .045, net) * (1. - smoothstep(.045, .10, net)) * .14 * tired * nearby;
+        }
         float water = 0.;
         float stream = 0.;
         if (roadWetness > .01) {
@@ -168,7 +192,7 @@ export function roadFinish(
       .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
         // Dry mineral aggregate absorbs grazing highlights. Restore the full
         // Fresnel lobe as rain fills its pores, keeping wet roads reflective.
-        float asphaltSpecular = mix(.18, 1., roadWetness);
+        float asphaltSpecular = mix(.27, 1., roadWetness);
         material.specularColor *= asphaltSpecular;
         material.specularF90 *= asphaltSpecular;`)
       .replace(

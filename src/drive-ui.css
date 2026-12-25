@@ -10,7 +10,7 @@
 .rev-hud path.red{stroke:var(--hot)}
 .rev-hud text{fill:#fff;font:600 15px "Segoe UI",sans-serif}
 .rev-hud text.red{fill:#ff7d9d}
-.rev-needle{transform-origin:120px 118px;transform:rotate(calc(150deg + var(--rpm,0)*30deg))}
+.rev-needle{transform-origin:120px 118px;transform:rotate(calc(150deg + var(--turn,0)*1deg))}
 .rev-hud .rev-needle path{fill:#fff;stroke:none}
 .rev-hub{fill:#0b1013cc;stroke:#fff;stroke-width:2}
 .rev-hud[data-redline] .rev-hub{stroke:var(--hot);fill:#5a0a22d9}
@@ -116,3 +116,17 @@
 }
 @media(pointer:coarse) and (max-height:460px){.game .rev-hud,.game.exterior .rev-hud{bottom:calc(112px + env(safe-area-inset-bottom));width:130px}.game .mini-map{bottom:calc(112px + env(safe-area-inset-bottom));width:84px}}
 @media(prefers-reduced-motion:reduce){.region-banner,.toggle i,.toggle i::after{transition:none}}
+
+/* Pairing a phone as the steering wheel */
+.wheel-pair{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap}.wheel-pair svg{width:190px;height:190px;border-radius:8px;flex:none}.wheel-pair>div{flex:1 1 210px;display:grid;gap:10px;justify-items:start}.wheel-pair p{margin:0}
+.wheel-pair output{font:700 30px ui-monospace,Consolas,monospace;letter-spacing:.16em}
+.wheel-meter{position:relative;height:10px;border-radius:5px;background:#ffffff1f;margin:6px 0 14px}.wheel-meter:before{content:"";position:absolute;left:50%;top:-4px;width:2px;height:18px;background:#ffffff66}.wheel-meter i{position:absolute;top:-4px;width:18px;height:18px;margin-left:-9px;border-radius:50%;background:var(--hot,#ff3d6e)}
+.phone-wheel{position:fixed;inset:0;display:flex;background:#0c1114;color:#eef3f4;font:16px system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+.phone-wheel section{flex:1;display:grid;justify-items:center;align-content:center;gap:12px;padding:14px;text-align:center;min-width:0;overflow:auto}
+.phone-wheel svg{width:min(46vh,62vw,280px);fill:none;stroke:#4c5c64;stroke-width:9;stroke-linecap:round}.phone-wheel .rim{stroke-width:15;stroke:#2a363c}.phone-wheel .top{stroke:#ff3d6e;stroke-width:15}.phone-wheel .hub{fill:#1b2429;stroke:none}
+.phone-wheel output{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums}.phone-wheel h1{font-size:21px;margin:0}.phone-wheel p{margin:0;max-width:34em;color:#b7c4c9;line-height:1.45}.phone-wheel .note{color:#ffb3c4}
+.phone-wheel label{display:grid;gap:6px;color:#b7c4c9}.phone-wheel input{font:700 28px ui-monospace,Consolas,monospace;letter-spacing:.18em;text-align:center;width:8.5em;padding:8px;border-radius:8px;border:1px solid #4c5c64;background:#151d21;color:#fff;user-select:text;-webkit-user-select:text}
+.phone-wheel button,.phone-wheel select{font:600 16px system-ui,sans-serif;min-height:46px;padding:0 18px;border-radius:9px;border:1px solid #4c5c64;background:#1b2429;color:#eef3f4}.phone-wheel button[data-held],.phone-wheel button[aria-pressed=true]{background:#eef3f4;color:#0c1114}.phone-wheel .go{background:#ff3d6e;border-color:#ff3d6e;color:#fff;min-width:12em}
+.phone-wheel .row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:end}.phone-wheel .row label{font-size:13px;gap:2px}
+.phone-wheel .pedal{width:21vw;border:0;border-radius:0;font-size:20px}.phone-wheel .brake{background:#5a1b26}.phone-wheel .gas{background:#1c4a36}
+@media(orientation:portrait){.phone-wheel{flex-wrap:wrap}.phone-wheel section{flex:1 0 100%;order:-1;height:74vh}.phone-wheel .pedal{width:50vw;height:26vh}}

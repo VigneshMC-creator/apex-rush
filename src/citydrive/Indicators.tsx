@@ -3,7 +3,7 @@ import {useFrame} from "@react-three/fiber";
 import * as T from "three";
 import type {Controls} from "./DriveScene";
 import {outside} from "./Vehicles";
-import {vehicleSpecs} from "./physics";
+import {signalSpots} from "./SignalSpots";
 
 // Soft optical glow at the corners, without adding lights to the scene.
 export function Indicators({controls}:{controls:{current:Controls}}) {
@@ -29,14 +29,14 @@ export function Indicators({controls}:{controls:{current:Controls}}) {
     if(!group)return;
     group.visible=c.car!=="amg" && !!c.signalOn && outside(c.mode);
     if(!group.visible)return;
-    const spec=vehicleSpecs[c.car];
-    group.position.x=(c.left?-1:1)*spec.halfWidth*.73;
-    const [rear,front]=group.children;
-    rear.position.set(0,c.car === "porsche" ? .08:-.02,spec.halfLength-(c.car === "porsche" ? .16:.06));
-    front.position.set(0,-.29,-spec.halfLength+.06);
+    // The glow sits exactly on the lamps this car was measured to have.
+    const spots=signalSpots[c.car];group.visible=!!spots;if(!spots)return;
+    const side=c.left?-1:1,[rear,front]=group.children;
+    rear.position.set(spots.rear[0]*side,spots.rear[1],spots.rear[2]+.03);
+    front.position.set(spots.front[0]*side,spots.front[1],spots.front[2]-.03);
   });
   return <group ref={root} visible={false}>
-    {[0,1].map(i=><sprite key={i} scale={[.55,.22,1]} renderOrder={3}>
+    {[0,1].map(i=><sprite key={i} scale={[.26,.17,1]} renderOrder={3}>
       <spriteMaterial map={halo} transparent toneMapped={false} depthWrite={false} blending={T.AdditiveBlending}/>
     </sprite>)}
   </group>;

@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { Drive } from "../src/citydrive/physics.ts";
 import {
-  nearestRoad, openBuildings, openHouses, openPlaces, openPoles, openRegion, openRoads, openRoute, openSpawn,
-  openTraffic, openTrafficPose, terrainAt, treesIn, treeTile, trunkRadius, worldHalf,
+  lake, lakeShore, nearestRoad, openBuildings, openHouses, openPlaces, openPoles, openRegion, openRoads, openRoute, openSpawn,
+  openTraffic, openTrafficPose, terrainAt, treesIn, treeTile, trunkRadius, waterLevel, worldHalf,
 } from "../src/citydrive/OpenWorldMap.ts";
 import { crashSample, engineLoop, layerRpm, scrapeSample, voices } from "../src/citydrive/EngineSound.ts";
 
@@ -100,4 +100,26 @@ test("every scan the world loads is packaged and credited", () => {
   for (const name of ["foliage", "grass", "forest-floor", "rock", "roof", "roof-normal", "facade-0", "facade-1", "facade-2", "facade-3"])
     assert.ok(existsSync(`public/scans/${name}.webp`), name);
   for (const source of ["japanese_cedar_bark", "Facade018A", "Facade006"]) assert.ok(credits.includes(source), source);
+});
+
+test("the lake holds water, keeps clear of roads and stops a car without shaking it", () => {
+  assert.ok(terrainAt(lake.x, lake.z) < lake.level - 4 && waterLevel(lake.x, lake.z) === lake.level && waterLevel(0, 0) === 0);
+  for (let k = 0; k < 90; k++) {
+    const a = (k / 90) * Math.PI * 2, out = (q) => {
+      let r = 0; while (lakeShore(lake.x + Math.cos(a) * r, lake.z + Math.sin(a) * r) < q) r += 2;
+      return [lake.x + Math.cos(a) * r, lake.z + Math.sin(a) * r];
+    };
+    const [x, z] = out(1.2), [u, v] = out(1);
+    assert.ok(terrainAt(x, z) > lake.level + 0.4, `the bank is dry at ${k}`);
+    assert.ok((nearestRoad(u, v)?.edge ?? 99) > 15, "no road runs through the water");
+  }
+  const d = new Drive("kaido");
+  d.x = d.previousX = lake.x; d.z = d.previousZ = lake.z - lake.halfZ * 1.12; d.yaw = d.previousYaw = Math.PI; d.vz = 14; d.closedCourse = true;
+  let flips = 0, last = 0;
+  for (let i = 0; i < 720; i++) {
+    const before = d.vz; d.step({ ...coast, gas: 1 }, "defender", 1 / 120);
+    const change = Math.sign(Math.round((d.vz - before) * 1e3)); if (change && last && change !== last) flips++; if (change) last = change;
+  }
+  assert.ok(terrainAt(d.x, d.z) > lake.level - 1.2, `the car goes ${(lake.level - terrainAt(d.x, d.z)).toFixed(1)} m deep`);
+  assert.ok(flips < 40, `${flips} changes of direction`);
 });

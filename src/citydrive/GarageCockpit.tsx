@@ -3,7 +3,7 @@ import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
-import type { Drive, ExteriorCar } from "./physics";
+import type { Drive } from "./physics";
 import { drawCockpitDisplay, operateCockpitDisplay, resizeCockpitDisplay } from "./CockpitDisplay";
 import { setCabinNeon } from "./CabinNeon";
 import { seededRandom } from "./LookoutCorridor";
@@ -25,7 +25,7 @@ export function GarageCockpit({
   controls,
   sim,
 }: {
-  id: ExteriorCar;
+  id: "bmw-e30";
   controls: { current: Controls };
   sim: { current: Drive };
 }) {

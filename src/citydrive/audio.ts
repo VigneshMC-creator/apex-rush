@@ -38,8 +38,10 @@ let ctx: AudioContext | undefined;
 type Rig={out:GainNode;exhaust:BiquadFilterNode;body:BiquadFilterNode;drive:GainNode;intake:GainNode;intakeBand:BiquadFilterNode;turbo:GainNode;turboTone:OscillatorNode;
   road:GainNode;roadTone:BiquadFilterNode;wind:GainNode;squeal:GainNode;squealBand:BiquadFilterNode;gravel:GainNode;
   car:string;layers:({source:AudioBufferSourceNode;gain:GainNode}|undefined)[]};
-let rig:Rig|undefined,master:DynamicsCompressorNode|undefined,boost=0,load=0,lastTime=0,lastGear=1,shiftUntil=0;
-let engineBus:GainNode|undefined,effectsBus:GainNode|undefined,tunnelWet:GainNode|undefined,nitroWhoosh:GainNode|undefined;
+let rig:Rig|undefined,master:DynamicsCompressorNode|undefined,boost=0,load=0,lastTime=0,lastGear=1,shiftUntil=0,lastPedal=0,pedalTime=0,nextCrackle=0;
+/** The last pedal position fades over a fifth of a second, to notice a lift. */
+const passedPedal=(t:number)=>{const d=Math.min(.2,Math.max(0,t-pedalTime));pedalTime=t;return d*5};
+let engineBus:GainNode|undefined,effectsBus:GainNode|undefined,tunnelWet:GainNode|undefined,tunnelSend:GainNode|undefined,nitroWhoosh:GainNode|undefined;
 let sound=defaultSound;
 export function applySoundSettings(next:SoundSettings){
   sound=next;
@@ -48,21 +50,37 @@ export function applySoundSettings(next:SoundSettings){
     effectsBus?.gain.setTargetAtTime(channelVolume(next,"effects"),ctx.currentTime,.04);
   }
 }
+/** The sound of a concrete bore, built from its size. First come the walls and the
+ * crown, each smeared by rough concrete so that nothing clatters, then a dense
+ * tail that loses its high notes first, as air and concrete take them. */
 function tunnelImpulse(context:AudioContext){
-  const buffer=context.createBuffer(2,Math.floor(context.sampleRate*1.85),context.sampleRate);
-  let seed=341;
+  const rate=context.sampleRate,length=Math.floor(rate*2.6),buffer=context.createBuffer(2,length,rate);
   for(let channel=0;channel<2;channel++){
-    const data=buffer.getChannelData(channel);
-    for(let i=0;i<data.length;i++){
-      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-      const t=i/context.sampleRate;
-      data[i]=(seed/4294967296*2-1)*Math.exp(-t*4.1)*Math.min(1,t/.012)*.28;
+    const data=buffer.getChannelData(channel);let seed=341+channel*977,soft=0,dull=0;
+    const noise=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/2147483648-1};
+    for(let i=0;i<length;i++){
+      const t=i/rate,n=noise();soft+=(n-soft)*.42;dull+=(n-dull)*.09;
+      const swell=1-Math.exp(-t*46);
+      data[i]=swell*(soft*.62*Math.exp(-t*5.4)+dull*1.5*Math.exp(-t*2.3));
     }
-    for(const [time,gain] of [[.038,.85],[.074,.52],[.14,.34],[.23,.18]]){
-      data[Math.floor((time+channel*.004)*context.sampleRate)]+=gain;
+    for(const [metres,gain] of [[7.6,.52],[11.8,.46],[19.4,.40],[27,.30],[38.5,.24],[57,.16]]){
+      const at=Math.floor((metres*(1+channel*.043))/343*rate),spread=Math.floor(rate*(.0016+metres*.00006));
+      for(let k=0;k<spread*3;k++)if(at+k<length)data[at+k]+=noise()*gain*Math.exp(-k/spread);
     }
+    for(let i=0;i<rate*.04;i++)data[length-1-i]*=i/(rate*.04);
   }
   return buffer;
+}
+function crackle(context:AudioContext,r:Rig,strength:number,dark:number){
+  // Unburnt fuel lights in the hot pipes when the throttle snaps shut.
+  const count=2+Math.floor(Math.random()*4*strength);let at=context.currentTime+.05;
+  for(let k=0;k<count;k++){
+    at+=.035+Math.random()*.10;const length=.05+Math.random()*.05,buffer=context.createBuffer(1,Math.floor(context.sampleRate*length),context.sampleRate),d=buffer.getChannelData(0);
+    for(let i=0;i<d.length;i++){const t=i/context.sampleRate;d[i]=((Math.random()*2-1)*.7*Math.exp(-t*95)+Math.sin(2*Math.PI*(130-t*500)*t)*Math.exp(-t*48))*Math.min(1,i/9)}
+    const source=context.createBufferSource(),tone=context.createBiquadFilter(),gain=context.createGain();source.buffer=buffer;tone.type="lowpass";tone.frequency.value=(1500+Math.random()*2400)*dark;
+    gain.gain.value=strength*(.10+Math.random()*.16);source.connect(tone).connect(gain).connect(engineBus!);source.start(at);source.onended=()=>{source.disconnect();tone.disconnect();gain.disconnect()};
+  }
+  void r;
 }
 export function unlockAudio() {
   try {
@@ -76,9 +94,11 @@ export function unlockAudio() {
       master.connect(ctx.destination);engineBus.connect(master);effectsBus.connect(master);
       const reverb=ctx.createConvolver();
       reverb.buffer=tunnelImpulse(ctx);
-      const cutoff=ctx.createBiquadFilter();cutoff.type="lowpass";cutoff.frequency.value=2250;
-      tunnelWet=ctx.createGain();tunnelWet.gain.value=0;
-      engineBus.connect(cutoff).connect(reverb).connect(tunnelWet).connect(master);
+      // Engine, tyres, horn and passing cars all share the bore. Deep rumble is held
+      // back, or it would build up into a drone.
+      const cutoff=ctx.createBiquadFilter(),floor=ctx.createBiquadFilter(),send=ctx.createGain();cutoff.type="lowpass";cutoff.frequency.value=5200;floor.type="highpass";floor.frequency.value=135;floor.Q.value=.5;
+      tunnelSend=ctx.createGain();tunnelSend.gain.value=0;tunnelWet=ctx.createGain();tunnelWet.gain.value=1;send.gain.value=.65;
+      engineBus.connect(tunnelSend);effectsBus.connect(send).connect(tunnelSend);tunnelSend.connect(floor).connect(cutoff).connect(reverb).connect(tunnelWet).connect(master);
       rig=buildRig(ctx,engineBus,effectsBus);
       const context=ctx;
       // Prepare crash samples while idle so the first impact never stalls a frame.
@@ -136,7 +156,9 @@ export function engineAudio(e:EngineState){
   if(!ctx||!rig||!engineBus)return;
   const t=ctx.currentTime,r=rig;chooseEngine(ctx,r,e.car);
   const {min,max,abs}=Math,voice=voices[e.car]??voices.porsche;
-  const level=e.on?max(0,min(1,(t-startTime-.95)/.6)):0,throttle=max(0,e.gas*(e.gear<0?-1:1)),revs=min(1,e.rpm/7200);
+  const level=e.on?max(0,min(1,(t-startTime-.95)/.6)):0,throttle=max(0,e.gas*(e.gear<0?-1:1)),revs=min(1.12,e.rpm/7600),clear=voice.bright??1;
+  if(throttle<.08&&lastPedal>.55&&e.rpm>4300&&level===1&&t>nextCrackle){nextCrackle=t+.7;crackle(ctx,r,min(1,(e.rpm-3300)/4200)*(voice.natural?1:.75),e.inside?.45:1)}
+  lastPedal=max(throttle,lastPedal-passedPedal(t));
   // The engine takes up load a moment after the pedal moves, as a real one does.
   const passed=min(.1,max(0,t-lastTime));lastTime=t;load+=(throttle-load)*(1-Math.exp(-passed*(throttle>load?15:9)));
   // An upshift eases the drivefor a moment, so the revs are heard to fall.
@@ -156,10 +178,10 @@ export function engineAudio(e:EngineState){
   const cut=t<shiftUntil?.55:1,mute=e.inside?.62:1;
   r.out.gain.setTargetAtTime(level*cut*mute*voice.level*(.13+.10*revs+load*(.13+.19*revs)+(e.nitro?.05:0)),t,cut<1?.02:.04);
   r.drive.gain.setTargetAtTime(.5+load*(.55+.55*revs),t,.04);
-  r.exhaust.frequency.setTargetAtTime((e.inside?.45:1)*(480+revs*1700+load*(1100+revs*4300)),t,.04);
+  r.exhaust.frequency.setTargetAtTime((e.inside?.45:1)*clear*(480+revs*1700+load*(1100+revs*4300)),t,.04);
   r.body.frequency.setTargetAtTime(max(90,rpm/120*voice.cylinders),t,.04);
-  r.intakeBand.frequency.setTargetAtTime(500+rpm*.24,t,.08);r.intake.gain.setTargetAtTime(load*(.05+.1*revs)*(e.inside?1.3:.7),t,.08);
-  if(e.car!=="bmw-e30"){
+  r.intakeBand.frequency.setTargetAtTime(500+rpm*.24,t,.08);r.intake.gain.setTargetAtTime(load*(.05+.1*revs*revs*(voice.natural?2.3:1))*(e.inside?1.3:.7),t,.08);
+  if(e.car!=="bmw-e30"&&!voice.natural){
     const spool=throttle*Math.min(1,max(0,(rpm-1900)/3200));
     boost+=(spool-boost)*(1-Math.exp(-passed*(spool>boost?2.8:5)));
     r.turboTone.frequency.setTargetAtTime(3300+boost*5200,t,.09);r.turbo.gain.setTargetAtTime(level*boost*boost*.008*(e.inside?.8:1),t,.09);
@@ -171,7 +193,9 @@ export function engineAudio(e:EngineState){
   const slide=max(0,e.slip-.16)*(1-e.rough)*(1-e.wet*.75);
   r.squeal.gain.setTargetAtTime(min(1.5,slide*2.6)*hush,t,.05);r.squealBand.frequency.setTargetAtTime(820+min(1,e.slip)*320+Math.sin(t*31)*26,t,.03);
   nitroWhoosh?.gain.setTargetAtTime(e.on&&e.nitro?.16:0,t,.11);
-  tunnelWet?.gain.setTargetAtTime(e.tunnel*(e.inside?.45:.85),t,.14);
+  // Sound sent into the bore keeps ringing after the car has left it.
+  tunnelSend?.gain.setTargetAtTime(e.tunnel*(e.inside?.34:.72),t,.22);
+  tunnelWet?.gain.setTargetAtTime(e.inside?.7:1,t,.2);
 }
 const floorRandom=(n:number)=>Math.floor(Math.random()*n);
 /** Air torn by a vehicle going the other way. Heavy ones push a deeper gust. */

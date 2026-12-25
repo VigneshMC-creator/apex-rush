@@ -31,7 +31,11 @@ export const menuTabs=[
 export type MenuTab=(typeof menuTabs)[number][0];
 export const paints=[
   ["#080a10","Gloss black"],["#34383e","Graphite metallic"],["#b4bec9","Silver"],["#e8e9e5","Pearl white"],
-  ["#134da4","Metallic blue"],["#1263ea","Cobalt blue"],["#a41228","Ruby red"],
+  ["#ffffff","Alpine white"],["#cfcabd","Chalk"],["#6b7075","Nardo grey"],["#1b2a3a","Midnight blue"],
+  ["#134da4","Metallic blue"],["#1263ea","Cobalt blue"],["#0fa3c4","Miami blue"],["#0b5a5e","Deep teal"],
+  ["#0e3b26","Racing green"],["#2f8f1d","Hell green"],["#8cc21a","Acid lime"],["#f2b400","Speed yellow"],
+  ["#e8590c","Lava orange"],["#d0101c","Guards red"],["#a41228","Ruby red"],["#4a0d18","Burgundy"],
+  ["#4b1f7a","Ultra violet"],["#d97aa0","Rose metallic"],["#8a5a2b","Copper bronze"],["#b69a63","Champagne gold"],["#5a5a42","Army olive"],
 ] as const;
 export const keyHelp=[
   ["W A S D","Drive and steer"],["Space","Handbrake"],["Shift","Nitro"],["B","Start / stop engine"],["C","Change camera"],["R","Back to road"],

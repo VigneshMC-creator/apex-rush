@@ -1,6 +1,5 @@
 import {Component, type ReactNode} from "react";
 import {createRoot} from "react-dom/client";
-import {App} from "./citydrive/App";
 import "./style.css";
 import "./drive-ui.css";
 
@@ -17,4 +16,9 @@ class GameBoundary extends Component<{children: ReactNode}> {
     </div>;
   }
 }
-createRoot(document.getElementById("root")!).render(<GameBoundary><App/></GameBoundary>);
+const root=createRoot(document.getElementById("root")!);
+// A phone opened as a steering wheel needs none of the 3D game.
+addEventListener("hashchange",()=>{if(location.hash.startsWith("#wheel"))location.reload()});
+if(location.hash.startsWith("#wheel"))void import("./citydrive/PhoneWheelPage").then(({PhoneWheelPage})=>root.render(<PhoneWheelPage/>));
+else void import("./citydrive/App").then(({App})=>root.render(<GameBoundary><App/></GameBoundary>)).catch(()=>root.render(<GameBoundary><Broken/></GameBoundary>));
+function Broken():ReactNode{throw new Error("The game could not be loaded")}

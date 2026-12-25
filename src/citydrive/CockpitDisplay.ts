@@ -2,7 +2,7 @@ import {snapToRoad} from "./OpenWorldMap";
 import { valleyStops } from "./physics";
 import { MathUtils } from "three";
 import { drawMap, pin, scenicPin, mapZoom } from "./Navigation";
-import { MAX_SPEED_KMH, scenicLength, type Drive } from "./physics";
+import { MAX_SPEED_KMH, redline, scenicLength, type Drive } from "./physics";
 import type { Controls } from "./DriveScene";
 
 export function resizeCockpitDisplay(ctx: CanvasRenderingContext2D, c: Controls) {
@@ -66,7 +66,7 @@ export function drawCockpitDisplay(x: CanvasRenderingContext2D, c: Controls, s: 
   x.font="bold 26px Arial";x.fillStyle="#c0efff";
   x.fillText(Math.round(s.rpm)+" RPM",530,414);
   x.fillStyle="#304354";x.fillRect(449,441,162,10);
-  x.fillStyle=s.rpm>6400?"#ff5145":"#50dfff";x.fillRect(449,441,162*s.rpm/7500,10);
+  x.fillStyle=s.rpm>redline[c.car]-600?"#ff5145":"#50dfff";x.fillRect(449,441,162*Math.min(1,s.rpm/(redline[c.car]+400)),10);
   x.fillStyle="#fff";x.font = "bold 65px Arial";
   x.fillText(c.engine ? (s.gear < 0 ? "R" : "D" + s.gear) : "P", 739, 428);
   x.font = "26px Arial";

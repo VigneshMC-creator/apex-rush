@@ -5,6 +5,9 @@ const openAirMaps:readonly RoadMap[]=["kaido","valley","alpine","dunes","snow"];
 /** Maps with long views, scenic lighting and an exterior start camera. */
 export const openAir=(map:RoadMap)=>openAirMaps.includes(map);
 
+/** How brightly traffic lamps burn: full at night, dipped at dusk and in the rain. */
+export const trafficLamps=(time:Settings["time"],weather:Settings["weather"])=>time==="night"?1:time==="evening"?.75:weather==="clear"?0:.6;
+
 /** One place decides light, haze and view distance for every map. */
 export function atmosphere(map:RoadMap,time:Settings["time"],weather:Settings["weather"]){
   const open=openAir(map),clear=weather==="clear",storm=map==="dunes"&&weather==="sandstorm",kaido=map==="kaido";

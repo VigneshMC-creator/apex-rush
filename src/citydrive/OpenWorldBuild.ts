@@ -1,7 +1,7 @@
 import * as T from "three";
 import {
   cityArea,cityBlocks,cityMask,fbm,fieldMask,openGround,openPoles,openRoads,openTunnel,nearestRoad,
-  pavement,railOffset,terrainAt,terrainHeights,terrainMask,worldCell,worldGrid,worldHalf,smoothstep,type OpenRoad,
+  lake,pavement,railOffset,terrainAt,terrainHeights,terrainMask,worldCell,worldGrid,worldHalf,smoothstep,type OpenRoad,
 } from "./OpenWorldMap";
 import {seededRandom} from "./LookoutCorridor";
 
@@ -160,7 +160,7 @@ export function roadsideGeometry(){
     }
   }
   // Vinyl greenhouses in the rice plain.
-  for(const [gx,gz] of [[-620,1010],[-602,1010],[-584,1010],[-250,1050],[-232,1050],[60,980],[78,980],[-1010,1010],[-992,1010]]){
+  for(const [gx,gz] of [[-620,1010],[-602,1010],[-584,1010],[-250,1050],[-232,1050],[60,980],[78,980]]){
     if((nearestRoad(gx,gz)?.edge??50)<14)continue;
     const m=cells.at(gx,gz),y=terrainAt(gx,gz)-.3;
     for(let k=0;k<10;k++){
@@ -170,7 +170,7 @@ export function roadsideGeometry(){
     }
   }
   // Red and white transmission towers.
-  for(const [px,pz] of [[-1010,640],[-430,560],[180,470],[-1420,1180]]){
+  for(const [px,pz] of [[-1010,640],[-430,560],[180,470],[-1470,1185]]){
     const y=terrainAt(px,pz),m=cells.at(px,pz),H=46;
     const leg=(t:number)=>4.6*(1-t)**1.25+.7;
     for(let k=0;k<9;k++){
@@ -191,6 +191,49 @@ export function roadsideGeometry(){
     m.box(cx,cityArea.height-.9,cz,w,.9+pavement-cityArea.height-.012,d,"#b9b7ae");
     m.box(cx,pavement-.03,cz,w-.5,.03,d-.5,b.park?"#56663a":"#9d9a92");
     if(!b.park)m.box(cx,pavement-.002,cz,w-9,.006,d-9,"#8a8883");
+  }
+  // Street furniture: hedge boxes, benches, drink machines, bins and bollards.
+  for(const b of cityBlocks)if(!b.park){
+    const y=pavement;
+    for(const [x0,z0,x1,z1,nx,nz] of [[b.west,b.north,b.east,b.north,0,1],[b.west,b.south,b.east,b.south,0,-1],[b.west,b.north,b.west,b.south,1,0],[b.east,b.north,b.east,b.south,-1,0]]){
+      const run=Math.hypot(x1-x0,z1-z0),yaw=nx?Math.PI/2:0,ax=(x1-x0)/run,az=(z1-z0)/run;
+      const put=(s:number,out:number,h:number,w:number,tall:number,deep:number,color:string)=>{const x=x0+ax*s+nx*out,z=z0+az*s+nz*out;cells.at(x,z).box(x,y+h,z,w,tall,deep,color,yaw)};
+      for(let s=22.5,k=0;s<run-14;s+=19,k++){
+        const pick=random();
+        if(pick<.42){put(s,1.45,0,5.2,.46,.95,"#a8a399");put(s,1.45,.44,4.9,.5,.72,k%2?"#33502a":"#3c5a2c");put(s+(k%2?1.1:-.9),1.45,.86,1.6,.14,.6,["#b8486a","#d8b13a","#c9d0d6"][k%3])}
+        else if(pick<.62){put(s,1.7,.40,1.9,.07,.46,"#7a5434");put(s,1.7,0,1.5,.40,.10,"#3b4043");put(s,1.92,.5,1.9,.38,.06,"#7a5434")}
+        else if(pick<.76){const tone=["#c8202a","#e9ebea","#1f56a8"][k%3];put(s,4.05,0,1.05,1.86,.74,tone);put(s,3.67,.86,.86,.80,.03,"#dfeaf0");put(s,3.665,.42,.80,.22,.03,"#20262a");put(s+1.15,4.05,0,.5,1.0,.5,"#7f8a90")}
+        else if(pick<.9)for(let q=-2;q<=2;q++){put(s+q*1.25,.42,0,.13,.88,.13,"#565d61");put(s+q*1.25,.42,.74,.135,.07,.135,"#e8d36a")}
+      }
+    }
+  }
+  // Beside the lake: a shrine gate in the water, a boardwalk, boats and reeds.
+  {
+    const gx=lake.x+18,gz=lake.z-128,y=lake.level,red="#c23a26",g=cells.at(gx,gz);
+    for(const s of [-1,1]){
+      g.box(gx+s*5.2,y-6,gz,1.0,15.2,1.0,red);g.box(gx+s*5.2,y-1.1,gz,1.35,1.5,1.35,"#2b2a29");
+      for(const e of [-1,1]){g.box(gx+s*5.2,y-6,gz+e*2.3,.55,9.4,.55,red);g.box(gx+s*5.2,y+1.5,gz+e*1.2,.36,.42,2.6,red);g.box(gx+s*5.2,y+3.3,gz+e*2.3,.8,.16,.8,"#25282a")}
+    }
+    g.box(gx,y+6.3,gz,13.4,.78,.62,red);g.box(gx,y+7.1,gz,.9,1.6,.4,"#1f2224");g.box(gx,y+8.7,gz,14.6,.6,1.0,red);
+    for(const s of [-1,1]){g.box(gx+s*3.9,y+9.3,gz,8.2,.42,1.5,"#24282b",0,s*.045);g.box(gx+s*7.7,y+9.62,gz,1.6,.36,1.45,"#24282b",0,s*.13)}
+    // Boardwalk from the bank, with a deck at the end.
+    const px=lake.x-92,from=lake.z-214,to=lake.z-150,deck=y+.72,m=cells.at(px,from);
+    for(let z=from;z<to;z+=.42)m.box(px+(Math.round(z*7)%3-1)*.02,deck,z,2.5,.07,.37,Math.round(z*2.4)%3?"#8a6b4a":"#7b5d3f");
+    for(let x=-4.5;x<=4.5;x+=.42)m.box(px+x,deck,to+2.2,.37,.07,5,Math.round(x*2.4)%2?"#8a6b4a":"#7b5d3f");
+    for(let z=from;z<=to+4;z+=4)for(const s of [-1.15,1.15]){m.box(px+s,y-5,z,.2,6.6,.2,"#5b4733");if(z<to+4){m.box(px+s,deck+.86,z+2,.07,.07,4,"#6d5238");m.box(px+s,deck+.46,z+2,.05,.05,4,"#6d5238")}}
+    const boat=(x:number,z:number,yaw:number,hull:string)=>{
+      const b=cells.at(x,z),c=Math.cos(yaw),s=Math.sin(yaw),at=(a:number,h:number,e:number)=>[x+a*c+e*s,y+h,z-a*s+e*c];
+      const line=[[0,2.3],[.55,1.35],[.74,.2],[.70,-1.2],[.5,-2.0]];
+      for(let i=0;i<line.length-1;i++)for(const k of [-1,1]){const [w,l]=line[i],[v,n]=line[i+1],q=[at(k*w,.48,l),at(k*v,.44,n),at(k*v*.55,-.16,n*.94),at(k*w*.55,-.16,l*.9)];if(k>0)b.quad(q[1],q[0],q[3],q[2],hull);else b.quad(q[0],q[1],q[2],q[3],hull);if(k>0)b.quad(q[0],q[1],q[2],q[3],"#6c5136");else b.quad(q[1],q[0],q[3],q[2],"#6c5136")}
+      b.quad(at(.5,.44,-2),at(-.5,.44,-2),at(-.28,-.16,-1.9),at(.28,-.16,-1.9),hull);for(const e of [.5,-.8])b.box(...(at(0,.24,e) as [number,number,number]),1.3,.05,.28,"#a07b52",yaw);
+    };
+    boat(px-3.2,to-6,.12,"#e9e6dc");boat(px-3.4,to-13,-.08,"#2f6a86");boat(px+3.3,to-9,3.0,"#b5442f");boat(lake.x+96,lake.z-40,1.1,"#e9e6dc");
+    // Reeds in the shallows, thick in some places and open in others.
+    for(let i=0;i<900;i++){
+      const a=random()*Math.PI*2;if(fbm(Math.cos(a)*3+9,Math.sin(a)*3,2)<.5)continue;
+      const r=.955+random()*.05,k=1+.085*Math.sin(3*a+.6)+.05*Math.sin(5*a+2.2)+.025*Math.sin(9*a),x=lake.x+Math.cos(a)*r*k*lake.halfX,z=lake.z+Math.sin(a)*r*k*lake.halfZ;
+      if(Math.abs(x-px)<5&&z<lake.z)continue;cells.at(x,z).box(x,y-.5,z,.07,1.5+random()*.9,.07,["#7d8a3c","#93934a","#66772f"][i%3],random()*3,(random()-.5)*.3);
+    }
   }
   // Region arch over the start road, painted like a shrine gate.
   const gate=frame(openRoads[0],150),g=cells.at(gate.x,gate.z),cross=gate.yaw;

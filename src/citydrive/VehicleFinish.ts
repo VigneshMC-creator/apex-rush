@@ -13,23 +13,38 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     metalnessMap: source.metalnessMap,
     vertexColors: source.vertexColors,
     side: source.side,
-    roughness: 0.27,
-    metalness: source.vertexColors ? 0.28 : 0.44,
+    // Wet-looking lacquer over a metallic base: the coat mirrors the sky sharply
+    // while the base below keeps the broad, soft sheen that shows the shape.
+    roughness: 0.24,
+    metalness: source.vertexColors ? 0.34 : 0.56,
     clearcoat: 1,
-    clearcoatRoughness: 0.09,
-    envMapIntensity: 1.12,
+    clearcoatRoughness: 0.018,
+    envMapIntensity: 1.6,
   });
 }
 
-// Subtle metallic flakes in the base coat. The clear coat stays uninterrupted,
-// so distant cars retain smooth highlights and the flakes never shimmer.
+const tone={h:0,s:0,l:0};
+/** Whites and pale solids are painted without metal in them, or they turn silver.
+ * Rich and dark colours keep the metallic base that gives them depth. */
+export function setPaint(material:T.MeshStandardMaterial,color:string,metal:number){
+  material.color.set(color);material.color.getHSL(tone);
+  const pale=T.MathUtils.smoothstep(tone.l,.55,.78)*(1-T.MathUtils.smoothstep(tone.s,.25,.6));
+  // Yellow, orange and bright red are solid pigment under the lacquer. With metal
+  // in them they would turn to gold and copper.
+  const warm=(tone.h<.19||tone.h>.95)?T.MathUtils.smoothstep(tone.s,.55,.85)*T.MathUtils.smoothstep(tone.l,.26,.40):0;
+  const solid=Math.max(pale,warm);
+  material.metalness=metal*(1-solid*.95);material.roughness=T.MathUtils.lerp(.24,.42,solid);
+}
+
+// Metallic flakes far finer than a grain of sand. They only show with the camera
+// right against the panel, so the body always reads as smooth, clear lacquer.
 export function paintDetail(material: T.MeshStandardMaterial, unitsPerMeter = 1) {
   const compile = material.onBeforeCompile;
   const cacheKey = material.customProgramCacheKey();
   material.customProgramCacheKey = () => cacheKey + "/metallic-flake/" + unitsPerMeter;
   material.onBeforeCompile = (shader, renderer) => {
     compile.call(material, shader, renderer);
-    shader.uniforms.paintFlakeScale = { value: 120 / unitsPerMeter };
+    shader.uniforms.paintFlakeScale = { value: 1400 / unitsPerMeter };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 paintPoint;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\npaintPoint = position;");
@@ -40,8 +55,7 @@ export function paintDetail(material: T.MeshStandardMaterial, unitsPerMeter = 1)
           vec3 flakePoint = paintPoint * paintFlakeScale;
           float detail = 1. - smoothstep(.35, 1.2, length(fwidth(flakePoint)));
           float flake = fract(sin(dot(floor(flakePoint), vec3(12.9898,78.233,39.425))) * 43758.5453);
-          roughnessFactor = clamp(roughnessFactor + (flake - .5) * .045 * detail, .07, 1.);
-          diffuseColor.rgb *= 1. + (flake - .5) * .075 * detail;
+          diffuseColor.rgb *= 1. + (flake - .5) * .05 * detail;
         }`);
   };
 }
@@ -55,10 +69,10 @@ export function exteriorGlass(source: T.MeshStandardMaterial) {
   glass.alphaTest = 0;
   glass.alphaMap = null;
   glass.depthWrite = true;
-  glass.roughness = 0.095;
-  glass.metalness = 0.04;
+  glass.roughness = 0.03;
+  glass.metalness = 0.12;
   glass.side = T.DoubleSide;
-  glass.envMapIntensity = 1.15;
+  glass.envMapIntensity = 1.5;
   return glass;
 }
 
@@ -84,6 +98,23 @@ export function rearWindowHeater(glass: T.MeshStandardMaterial) {
   };
 }
 
+/** Moulded lettering, ribs and wear blocks for a tyre's sidewall, drawn once at
+ * 4096 pixels around half the wheel: about a quarter of a millimetre each. */
+let sidewall:T.CanvasTexture|undefined;
+function sidewallMap(){
+  if(sidewall)return sidewall;
+  const canvas=document.createElement("canvas");canvas.width=4096;canvas.height=384;const x=canvas.getContext("2d")!;
+  x.fillStyle="#808080";x.fillRect(0,0,4096,384);
+  // Fine radial knurling near the bead and shoulder, and three raised rings.
+  for(let i=0;i<1024;i++){x.fillStyle=i%2?"#8c8c8c":"#747474";x.fillRect(i*4,8,4,34);x.fillRect(i*4,334,4,38)}
+  for(const [y,h,v] of [[48,5,"#b8b8b8"],[56,3,"#505050"],[318,6,"#bdbdbd"],[327,3,"#4c4c4c"]] as const){x.fillStyle=v;x.fillRect(0,y,4096,h)}
+  x.textBaseline="middle";
+  const text=(words:string,at:number,y:number,font:string,face="#d6d6d6")=>{x.font=font;x.fillStyle="#3c3c3c";x.fillText(words,at+3,y+3);x.fillStyle=face;x.fillText(words,at,y)};
+  text("APEX",180,190,"italic 900 205px Arial Black,Arial,sans-serif");text("SPORT RS",880,192,"italic 800 120px Arial,sans-serif");
+  text("315/30 ZR22 (107Y) XL",1640,150,"700 70px Arial,sans-serif","#bcbcbc");text("TUBELESS   RADIAL   OUTSIDE",1640,232,"600 42px Arial,sans-serif","#a8a8a8");
+  text("APEX",2640,190,"italic 900 205px Arial Black,Arial,sans-serif");text("TREADWEAR 180  TRACTION AA  TEMPERATURE A",3330,150,"600 30px Arial,sans-serif","#a4a4a4");text("DOT  4B9X  2126   MAX LOAD 975 kg   340 kPa",3330,210,"600 28px Arial,sans-serif","#a4a4a4");
+  sidewall=new T.CanvasTexture(canvas);sidewall.wrapS=T.RepeatWrapping;sidewall.anisotropy=16;sidewall.colorSpace=T.NoColorSpace;return sidewall;
+}
 export function rubberDetail(
   source: T.MeshStandardMaterial,
   mesh: T.Mesh,
@@ -98,11 +129,12 @@ export function rubberDetail(
   rubber.onBeforeCompile = (shader) => {
     shader.uniforms.tireSpace = { value: tireSpace };
     shader.uniforms.tireRadius = { value: radius };
+    shader.uniforms.tireWall = { value: sidewallMap() };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nuniform mat4 tireSpace;\nvarying vec3 tirePoint;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\ntirePoint = (tireSpace * vec4(position, 1.0)).xyz;");
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float tireRadius;\nvarying vec3 tirePoint;")
+      .replace("#include <common>", "#include <common>\nuniform float tireRadius;\nuniform sampler2D tireWall;\nvarying vec3 tirePoint;")
       .replace(
         "#include <roughnessmap_fragment>",
         `#include <roughnessmap_fragment>
@@ -118,8 +150,14 @@ export function rubberDetail(
           smoothstep(0.59, 0.89, block),
           1.0 - smoothstep(0.02, 0.045, abs(across - 0.17))
         ) * fade * treadMask;
-        vec3 sidewall = vec3(0.027 + 0.013 * sin(radial * 96.0) * fade);
-        vec3 tread = vec3(0.044 - 0.023 * grooves);
+        // Read the moulding along the wheel. The seam's jump in angle is taken out
+        // of the footprint, or one blurred line would run across the tyre.
+        vec2 wallAt = vec2(angle * 0.31830989 * (tirePoint.${axis} > 0. ? -1. : 1.), 1. - clamp((radial - 0.775) / 0.185, 0., 1.));
+        vec2 wallX = dFdx(wallAt), wallY = dFdy(wallAt);
+        wallX.x -= floor(wallX.x + .5); wallY.x -= floor(wallY.x + .5);
+        float moulded = textureGrad(tireWall, wallAt, wallX, wallY).r - .5;
+        vec3 sidewall = vec3(0.0165 + 0.030 * max(moulded, -.3));
+        vec3 tread = vec3(0.027 - 0.015 * grooves);
         diffuseColor.rgb = mix(diffuseColor.rgb, mix(sidewall, tread, treadMask), shoulder);
         roughnessFactor = mix(roughnessFactor, 0.78 + 0.16 * grooves, shoulder);`,
       )
@@ -136,6 +174,8 @@ export function rubberDetail(
         vec3 slopeY = cross(normal, surfX);
         float det = dot(surfX, slopeX);
         vec3 grooveSlope = slopeX * dFdx(grooves) + slopeY * dFdy(grooves);
+        float wallMask = shoulder * (1. - treadMask);
+        grooveSlope -= (slopeX * dFdx(moulded) + slopeY * dFdy(moulded)) * wallMask * 1.6;
         normal = normalize(normal - 0.00055 * grooveSlope / max(abs(det), 0.000001));`,
       );
   };
