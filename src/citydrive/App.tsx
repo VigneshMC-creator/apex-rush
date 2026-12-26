@@ -53,7 +53,7 @@ import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import {PhoneWheel} from "./PhoneWheel";
 import {PhoneWheelPanel} from "./PhoneWheelPanel";
-import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings ,storedGearbox,storeGearbox,storedBlur,storeBlur} from "./settings";
+import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings ,storedGearbox,storeGearbox,storedBlur,storeBlur,storedTilt,storeTilt} from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 function ResolutionStatus({controls}:{controls:{current:Controls}}){
   const [resolution,setResolution]=useState(controls.current.renderResolution);
@@ -107,7 +107,7 @@ export function App() {
   });
   const [progress,setProgress]=useState(startupSnapshot);
   const [initialDpr]=useState(()=>renderDpr(initial.quality,innerWidth,innerHeight,devicePixelRatio,8192,initial.weather==="rain-4k",storedTwoK()));
-  const [twoK,setTwoK]=useState(storedTwoK),[chaseSize,setChaseSize]=useState(storedChaseSize),[blur,setBlur]=useState(storedBlur);
+  const [twoK,setTwoK]=useState(storedTwoK),[chaseSize,setChaseSize]=useState(storedChaseSize),[blur,setBlur]=useState(storedBlur),[tilt,setTilt]=useState(storedTilt);
   const [seat, setSeat] = useState(() => {
     try {
       const cm = Number(localStorage.getItem("apex.seat.cm"));
@@ -139,6 +139,7 @@ export function App() {
       twoK,
       chaseSize:chaseSize/100,
       motionBlur:blur,
+      chaseTilt:tilt,
       apple,
       music: false,
       mode: initial.car === "porsche" && !openAir(initial.map) ? "cockpit" : "chase",
@@ -712,7 +713,7 @@ export function App() {
               <Segment label="Resolution" value={twoK?"2k":"screen"} options={[["screen","Match screen"],["2k","2K · 2560 × 1440"]]} onChange={v=>{const on=v==="2k";controls.current.twoK=on;setTwoK(on);storeTwoK(on)}}/>
               <p className="menu-hint">{twoK?"The picture and your car are drawn at 2K. The scenery adjusts its detail to keep the drive smooth.":"Draws as many pixels as your screen has."}</p>
             </Group>
-            <Group title="Camera" wide><Slider label="Car size in chase view" value={chaseSize} min={80} max={140} step={5} onChange={v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)}}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,{cockpit:"Cockpit",chase:"Chase",front:"Front",side:"Side",orbit:"Orbit",fpv:"Road",wide:"Dash",drone:"Drone"}[v]] as const)} onChange={cameraView}/></Group>
+            <Group title="Camera" wide><Slider label="Car size in chase view" value={chaseSize} min={80} max={140} step={5} onChange={v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)}}/><Slider label="Camera tilt in bends" value={tilt} min={0} max={10} step={1} format={v=>v?v+"°":"Off"} onChange={v=>{controls.current.chaseTilt=v;setTilt(v);storeTilt(v)}}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,{cockpit:"Cockpit",chase:"Chase",front:"Front",side:"Side",orbit:"Orbit",fpv:"Road",wide:"Dash",drone:"Drone"}[v]] as const)} onChange={cameraView}/></Group>
             <Group title="Motion blur" wide>
               <Segment label="Motion blur" value={blur} options={[["off","Off"],["edges","Edges only"],["film","Film"]]} onChange={v=>{controls.current.motionBlur=v;setBlur(v);storeBlur(v)}}/>
               <p className="menu-hint">{{off:"Everything stays sharp at any speed.",edges:"The road ahead stays sharp. Only what rushes past at the edges streaks.",film:"The whole picture streaks at speed, like a film camera."}[blur]}</p>

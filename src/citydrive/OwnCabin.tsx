@@ -4,7 +4,7 @@ import * as T from "three";
 import {usePorscheFile} from "./PorscheFiles";
 import {contactShade} from "./ModernCar";
 import {mirrorCoat} from "./VehicleReflection";
-import {grained,type Finish} from "./CabinFinish";
+import {grained,seenAtNight,setCabinGlow,type Finish} from "./CabinFinish";
 import {drawCentre,drawCluster,type CentreStyle,type ClusterStyle} from "./Cluster";
 import {redline,type Car,type Drive} from "./physics";
 import type {Controls} from "./DriveScene";
@@ -70,7 +70,7 @@ export function OwnCabin({id,controls,sim}:{id:CabinCar;controls:{current:Contro
         const look=finishes[cabinFile(id)]?.find(([name])=>name.test(from))?.[1];
         if(look){if(look.color)m.color.set(look.color);if(look.roughness!==undefined)m.roughness=look.roughness;m.metalness=look.metalness??0;m.envMapIntensity=look.env??.8;if(look.hide)grained(m,.105,look.hide);else if(look.soft)grained(m,.055,look.soft)}
         else if(m.metalness<.4&&!/glass|screen|gauge|panel|Black|Windows/i.test(from))grained(m,/leather|Interior|seat/i.test(from)?.085:.05,/leather|Interior|seat/i.test(from)?.55:.30);
-        contactShade(m,.8);made.set(o.material,m);owned.push(m);
+        contactShade(m,.8);seenAtNight(m);made.set(o.material,m);owned.push(m);
       }
       o.material=m;o.receiveShadow=true;o.castShadow=false;
     });
@@ -100,6 +100,7 @@ export function OwnCabin({id,controls,sim}:{id:CabinCar;controls:{current:Contro
   useEffect(()=>()=>cabin.owned.forEach(o=>o.dispose()),[cabin]);
   useFrame(({clock})=>{
     const c=controls.current,s=sim.current;if(c.mode!=="cockpit"&&c.mode!=="wide")return;
+    setCabinGlow(c.time,c.interior);
     cabin.wheel?.o.quaternion.setFromAxisAngle(cabin.wheel.axis,s.renderSteeringWheel);
     if(seat.needles){
       const {rpm,speed}=seat.needles;

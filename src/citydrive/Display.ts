@@ -381,7 +381,7 @@ export function createDisplay(){
     const {x,y,z:w,w:h}=frame(rig,camera,inside);u.heroAt.value.set(0,0,0,0);if(w<8||h<8)return;
     // Full size as long as the car takes up part of the view. A cabin or a very
     // close car fills all of it, so its pixels are counted, and rise with the world's.
-    const room=(quality==="low"?.55e6:inside?(tight?.72e6:.95e6):tight?.78e6:1.5e6)*T.MathUtils.clamp((scale/.6)**2,1,2.4)*(sharp2k&&!tight?1.5:1),k=Math.min(1,Math.sqrt(room/(w*h))),pw=Math.round(w*k),ph=Math.round(h*k);
+    const room=(quality==="low"?.55e6:inside?(tight?1.15e6:1.7e6):tight?.78e6:1.5e6)*T.MathUtils.clamp((scale/.6)**2,1,2.4)*(sharp2k&&!tight?1.5:1),k=Math.min(1,Math.sqrt(room/(w*h))),pw=Math.round(w*k),ph=Math.round(h*k);
     // Sizes go up in blocks, so a moving camera does not keep making new images.
     const W=Math.ceil(pw/192)*192,H=Math.ceil(ph/192)*192,wanted=Math.min(quality==="low"||inside||tight?2:4,gl.capabilities.maxSamples);
     if(!hero||hero.width<W||hero.height<H||hero.width>W+576||hero.height>H+576||hero.samples!==wanted){
@@ -449,7 +449,7 @@ export function createDisplay(){
       u.strength.value=!cut_&&s&&c.quality!=="low"&&blur!=="off"&&pace>0?T.MathUtils.clamp(16.7/Math.max(6,apart),.3,1.5)*(inside?.9:1.7)*pace:0;
       kick+=(nitro-kick)*(1-Math.exp(-Math.min(apart,60)*.006));u.rush.value=blur==="off"?0:kick*.055+(inside?0:.020*T.MathUtils.smoothstep(s?.speed??0,110,245));
       // In full daylight nothing outshines the sky, so the soft halos are left out with their five passes.
-      u.glow.value=c.quality==="low"?0:c.time==="night"?1:c.time==="evening"?.6:c.weather==="clear"&&!nitro&&!c.lights?0:.22;
+      u.glow.value=c.quality==="low"?0:c.time==="night"?.62:c.time==="evening"?.5:c.weather==="clear"&&!nitro&&!c.lights?0:.22;
       if(u.glow.value)halo(gl);
       // At 2K the screen has pixels enough that stepped edges barely show.
       u.lean.value=tight&&size.x*size.y>1.5e6?1:0;

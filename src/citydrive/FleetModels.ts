@@ -235,8 +235,8 @@ export function fleetMaterial(night:{value:number},brake=true){
       .replace("#include <roughnessmap_fragment>","float roughnessFactor=painted?.24:k==1.?.05:k==3.?.22:k==4.?.10:k==5.?.18:k==6.?.88:k==9.?.85:.62;")
       .replace("#include <metalnessmap_fragment>","float metalnessFactor=painted?.42:k==1.?.35:k==3.?.88:k==4.?.30:.04;")
       .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
-        if(k==4.)totalEmissiveRadiance+=vec3(1.,.96,.86)*(.25+fleetNight*7.);
-        else if(k==5.)totalEmissiveRadiance+=vec3(1.,.035,.02)*(.06+fleetNight*2.4+vSlow*4.5);
+        if(k==4.)totalEmissiveRadiance+=vec3(1.,.96,.86)*(.25+fleetNight*1.6);
+        else if(k==5.)totalEmissiveRadiance+=vec3(1.,.035,.02)*(.06+fleetNight*1.3+vSlow*3.4);
         else if(k==11.)totalEmissiveRadiance+=vec3(1.,.72,.25)*(.10+fleetNight*1.8);`);
   };
   return material;

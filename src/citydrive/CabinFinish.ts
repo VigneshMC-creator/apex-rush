@@ -48,3 +48,19 @@ export function grained(material:T.MeshStandardMaterial,size:number,strength:num
   return material;
 }
 export type Finish={color?:string;roughness?:number;metalness?:number;env?:number;/** Leather: 1 is deep. */hide?:number;/** Soft plastic. */soft?:number;screen?:boolean;keep?:boolean};
+/** The faint light inside a car at night: sky through the glass, the glow of the screens, or the cabin lamp. */
+export const cabinGlow={value:new T.Color(0,0,0)};
+const nights={night:new T.Color(.52,.59,.76),evening:new T.Color(.20,.19,.24),day:new T.Color(0,0,0)},lamp=new T.Color(3.6,2.9,2.0);
+export const setCabinGlow=(time:"day"|"evening"|"night",lit:boolean)=>{cabinGlow.value.copy(nights[time]);if(lit)cabinGlow.value.add(time==="day"?lamp.clone().multiplyScalar(.25):lamp)};
+/** Lets a cabin surface be seen by that light. Surfaces that face up or towards the eye catch
+ * more of it, so that the dashboard keeps its shape instead of glowing flatly. */
+export function seenAtNight(material:T.MeshStandardMaterial){
+  const compile=material.onBeforeCompile,key=material.customProgramCacheKey();
+  material.customProgramCacheKey=()=>key+"/cabin-glow";
+  material.onBeforeCompile=(s,gl)=>{
+    compile.call(material,s,gl);s.uniforms.cabinGlow=cabinGlow;
+    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform vec3 cabinGlow;").replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
+      totalEmissiveRadiance+=(diffuseColor.rgb*(1.-.72*metalnessFactor)/(1.+dot(diffuseColor.rgb,vec3(.8)))+.006)*cabinGlow*(.30+.70*pow(clamp(dot(normal,normalize(viewMatrix[1].xyz*.75+vec3(0.,0.,.55))),0.,1.),1.4));`);
+  };
+  return material;
+}

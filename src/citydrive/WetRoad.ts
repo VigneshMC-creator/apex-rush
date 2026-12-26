@@ -80,7 +80,7 @@ export function roadVehicle(){
     const spec=vehicleSpecs[c.car],yaw=T.MathUtils.lerp(s.previousYaw,s.yaw,s.alpha);
     const x=T.MathUtils.lerp(s.previousX,s.x,s.alpha),z=T.MathUtils.lerp(s.previousZ,s.z,s.alpha);
     value.set(x+spec.halfLength*Math.sin(yaw),z+spec.halfLength*Math.cos(yaw),yaw,
-      s.braking?(c.time==="day"?.07:.30):c.lights?.055:0);
+      s.braking?(c.time==="day"?.05:.13):c.lights?.017:0);
     size.set(spec.halfWidth,spec.halfLength,spec.track,spec.front);
     const [sunX,sunY,sunZ]=skyDirection(c.time);
     const castLength=Math.min(spec.height / sunY, 4.5);
@@ -247,8 +247,8 @@ export function roadFinish(
           float along = dot(deltaTail, back);
           float across = abs(dot(deltaTail, vec2(back.y,-back.x)));
           float moisture = roadWetness * (.6 + water * .4);
-          float reach = 1.1 + moisture * 1.65;
-          vec2 spot = vec2((across - .68) / (.46 + .06 * max(along,0.)),
+          float reach = 1.7 + moisture * 1.65;
+          vec2 spot = vec2((across - .60) / (.66 + .12 * max(along,0.)),
                            (along - .34) / reach);
           float falloff = exp(-dot(spot,spot)) * smoothstep(-.48,.1,along);
           float grain = clamp(.9 + patchTone * .32 + grit * .48, .45, 1.35);

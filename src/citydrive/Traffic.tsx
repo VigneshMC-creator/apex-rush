@@ -38,7 +38,7 @@ function build(map:RoadMap,shadow:T.Texture){
       // Far off a lamp stays a clear point of light instead of vanishing.
       gl_PointSize=clamp(size,least,tall*.34);vTint=tint*min(1.,.35+size/least*.65)*exp(-d*.0011);}`,
     fragmentShader:`varying vec3 vTint;void main(){vec2 q=gl_PointCoord*2.-1.;float r=length(q);if(r>1.)discard;
-      float core=exp(-r*r*46.)*3.2,halo=pow(1.-r,3.)*.26,streak=exp(-abs(q.y)*34.)*pow(1.-abs(q.x),3.)*.30;gl_FragColor=vec4(vTint*(core+halo+streak),1.);}`});
+      float core=exp(-r*r*34.)*1.5,halo=(1.-r)*(1.-r)*exp(-r*2.2)*.34;gl_FragColor=vec4(vTint*(core+halo),1.);}`});
   const flare=new T.Points(glare,shine);flare.frustumCulled=false;flare.renderOrder=905;flare.name="Traffic lamps";
   flare.onBeforeRender=gl=>{shine.uniforms.tall.value=gl.getCurrentViewport(port).w};group.add(flare);trash.push(glare,shine);
   // Light on the road: a pair of beams ahead. It brightens the asphalt that is there,
@@ -48,7 +48,7 @@ function build(map:RoadMap,shadow:T.Texture){
     fragmentShader:`varying vec2 v;varying float vFar;uniform float power;void main(){float t=1.-v.y,x=(v.x-.5)*2.;
       float w=.16+.62*t,a=exp(-pow((x-.17)/w,2.)*2.2)+exp(-pow((x+.17)/w,2.)*2.2);
       float along=smoothstep(0.,.10,t)*pow(1.-t,1.5)*(1.+1.4*exp(-t*7.));
-      gl_FragColor=vec4(vec3(1.,.93,.78)*a*along*3.4*power*(1.-smoothstep(120.,200.,vFar))*smoothstep(2.,13.,vFar),1.);}`}),total);
+      gl_FragColor=vec4(vec3(1.,.93,.78)*a*along*2.5*power*(1.-smoothstep(120.,200.,vFar))*smoothstep(2.,13.,vFar),1.);}`}),total);
   pool.instanceMatrix.setUsage(T.DynamicDrawUsage);pool.frustumCulled=false;pool.count=0;pool.renderOrder=904;pool.name="Traffic beams";group.add(pool);trash.push(pool,pool.geometry,pool.material as T.Material);
   const paint=kinds.map((k,i)=>new T.Color(fleet[k].paints[(i*5+(i>>3))%fleet[k].paints.length]));
   const state=kinds.map(()=>({x:NaN,z:0,yaw:0,turn:0,lean:0,roll:0,brake:0,front:0,wait:0}));
@@ -95,8 +95,8 @@ function build(map:RoadMap,shadow:T.Texture){
           if(!rear&&(!on||dead&&n===i%2))continue;const [x,y,z,size]=list[n];
           lamp.set(x,y,z).applyMatrix4(o.matrix);toEye.subVectors(camera.position,lamp).normalize();
           const facing=(toEye.x*hx+toEye.z*hz)*(rear?-1:1);if(facing<.02||lit>=most)continue;
-          const aim=rear?.35+.65*facing:.16+.84*facing**3,glow=rear?on*.55+s.brake*1.5:on*1.5;
-          spot.setXYZ(lit,lamp.x,lamp.y,lamp.z);wide.setX(lit,(rear?1.0+s.brake*.6:1.7)*(.75+size));
+          const aim=rear?.35+.65*facing:.16+.84*facing**3,glow=rear?on*.34+s.brake*1.1:on*.62;
+          spot.setXYZ(lit,lamp.x,lamp.y,lamp.z);wide.setX(lit,(rear?1.0+s.brake*.6:2.1)*(.75+size));
           if(rear)tint.setXYZ(lit,glow*aim,glow*aim*.045,glow*aim*.02);else tint.setXYZ(lit,glow*aim,glow*aim*.95,glow*aim*.84);lit++;
         }
         if(on&&d<200&&!dead&&places.front.length){

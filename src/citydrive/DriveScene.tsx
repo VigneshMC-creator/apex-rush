@@ -1,3 +1,4 @@
+import {beamDip} from "./HeadBeam";
 import type {MotionBlur} from "./settings";
 import {smoothTilt} from "./Steering";
 import {RailwayCrossing} from "./RailwayCrossing";
@@ -87,6 +88,8 @@ export type Controls = {
   twoK?: boolean;
   /** Size of the car in the chase view, 1 as standard. */
   chaseSize?: number;
+  /** How far the chase camera leans into a bend, in degrees. */
+  chaseTilt?: number;
   motionBlur?: MotionBlur;
   /** Development only: the picture without gathering several frames. */
   plain?: boolean;
@@ -173,7 +176,6 @@ function DriveSceneImpl({
     ambient = useRef<T.HemisphereLight>(null),
     tunnelLight = useRef<T.PointLight>(null),
     beam = useRef<T.SpotLight>(null),
-    beam2 = useRef<T.SpotLight>(null),
     blink = useRef(-1),
     previousSignalStart = useRef(0),
     beamTarget = useRef<T.Object3D>(null),
@@ -183,7 +185,7 @@ function DriveSceneImpl({
     look = useRef({ x: 0, y: 0 }),
     focus = useRef(0),
     // Heading of the chase camera, how fast it turns, and its smoothed pull.
-    trail = useRef({yaw:0,rate:0,pull:0}),
+    trail = useRef({yaw:0,rate:0,pull:0,heading:0,turning:0,bank:0,bankRate:0,look:0}),
     seat = useRef(controls.current.seat / 100),
     head = useRef({ x: 0, y: 0 }),
     scratch = useRef({
@@ -385,14 +387,13 @@ function DriveSceneImpl({
       previousSignalStart.current = c.signalStarted ?? 0;
       if (signalPhase >= 0) clickAudio();
     }
-    for (const lamp of [beam.current, beam2.current]) {
+    for (const lamp of [beam.current]) {
       if (!lamp || !beamTarget.current) continue;
       // An unlit lamp still costs every pixel on screen, so take it out entirely.
       lamp.visible=c.lights;
       lamp.target = beamTarget.current;
-      // Both beams change together, so each state compiles only once.
       // In daylight a headlamp hardly shows on the road.
-      lamp.intensity = c.lights ? 1650 * (c.time === "night" ? 1 : c.time === "evening" ? .42 : c.weather === "clear" ? .05 : .16) : 0;
+      lamp.intensity = c.lights ? 6200 * (c.time === "night" ? 1 : c.time === "evening" ? .42 : c.weather === "clear" ? .05 : .16) : 0;
     }
     if (cabin.current)
       cabin.current.visible = c.mode === "cockpit" || c.mode === "wide";
@@ -484,7 +485,10 @@ function DriveSceneImpl({
         // points, and swings round late. So the car turns within the picture.
         const forward=-(s.vx*Math.sin(yaw)+s.vz*Math.cos(yaw));
         const slipping=forward>3.5?T.MathUtils.clamp(turnTo(Math.atan2(-s.vx,-s.vz)-yaw),-1.1,1.1):0;
-        if(lens.current.fresh){swing.yaw=yaw;swing.rate=swing.pull=0}
+        if(lens.current.fresh){swing.yaw=swing.heading=yaw;swing.rate=swing.pull=swing.turning=swing.bank=swing.bankRate=swing.look=0}
+        // How fast the car is turning, freed of the small steps between two pictures.
+        const spin=dt>0?T.MathUtils.clamp(turnTo(yaw-swing.heading)/Math.max(dt,1/240),-2.4,2.4):0;swing.heading=yaw;
+        swing.turning=T.MathUtils.damp(swing.turning,s.crashed?0:spin,5.5,step);
         // A loose, even swing at every speed: about thirteen degrees behind in a
         // fast bend, and straight again within a second of leaving it.
         const quick=3.05-.5*T.MathUtils.smoothstep(s.speed,8,70);
@@ -545,15 +549,24 @@ function DriveSceneImpl({
           camera.position.y=Math.min(camera.position.y,section.y+3.5+(tunnelCeiling-3.5)*Math.sqrt(1-lateral*lateral)-.65);
         }
         // Looking just ahead of the car's nose moves the car off centre in bends.
-        const lead=c.mode==="drone"?4+pace*3:chasing?4*Math.max(0,1-Math.abs(look.current.x)*.9):0;
-        a.v.set(g.position.x-lead*Math.sin(yaw),g.position.y+spec.height*.06,g.position.z-lead*Math.cos(yaw));
+        // It tracks the road the car is about to take: further ahead with speed, and into the bend.
+        const free=Math.max(0,1-Math.abs(look.current.x)*.9),lead=c.mode==="drone"?4+pace*3:chasing?(4+2.6*pace)*free:0;
+        swing.look=T.MathUtils.damp(swing.look,chasing?T.MathUtils.clamp(swing.turning*.42,-.30,.30)*T.MathUtils.smoothstep(s.speed,6,45)*free:0,3.2,step);
+        const towards=yaw+swing.look;
+        a.v.set(g.position.x-lead*Math.sin(towards),g.position.y+spec.height*.06,g.position.z-lead*Math.cos(towards));
         if(chasing){
           const reach=Math.hypot(a.v.x-camera.position.x,a.v.z-camera.position.z);
           const dip=.130,slope=(view.ahead-view.rise)/(20+radius);
           a.v.y=camera.position.y-reach*(dip-slope*.8)-look.current.y*2;
         }
         camera.lookAt(a.v);
-        if(chasing)camera.rotateZ(T.MathUtils.clamp(force.sway*.0016,-.022,.022));
+        if(chasing){
+          // It leans into the bend like a camera on a flying crane: more with the pull of the
+          // corner, never past the angle set in the menu, and in one soft movement either way.
+          const most=T.MathUtils.degToRad(c.chaseTilt??5),pull=swing.turning*s.speed/3.6,aim=s.crashed?0:most*Math.tanh(pull/6.5)*free;
+          for(let k=0;k<4;k++){const q=step/4;swing.bankRate+=((aim-swing.bank)*2.6*2.6-swing.bankRate*2*2.6)*q;swing.bank+=swing.bankRate*q}
+          camera.rotateZ(swing.bank);
+        }
       }
       const view=lens.current,now=performance.now()/1000;
       // The driver's eyes lead into a corner and the head leans against it.
@@ -719,26 +732,16 @@ function DriveSceneImpl({
         {car !== "porsche" && <PlayerVehicle key={car} id={car} controls={controls} sim={sim}/>}
         {car==="porsche" && loadPorscheExterior && <Exterior controls={controls} sim={sim}/>}
         {car!=="amg" && loadCabin && <group ref={cabin} name="Cabin">{hasOwnCabin(car)?<OwnCabin key={car} id={car} controls={controls} sim={sim}/>:<Porsche key={car} controls={controls} sim={sim}/>}</group>}
-        <object3D ref={beamTarget} position={[0, -1.9, -25]} />
+        <object3D ref={beamTarget} position={[0, -0.1 - 22.9 * beamDip, -25]} />
         <spotLight
           ref={beam}
-          position={[-0.65, -0.1, -2.1]}
-          angle={0.46}
-          penumbra={0.85}
+          position={[0, -0.1, -2.1]}
+          angle={1.2}
+          penumbra={1}
           distance={170}
-          decay={1.35}
+          decay={1}
           intensity={0}
-          color="#f1f5ff"
-        />
-        <spotLight
-          ref={beam2}
-          position={[0.65, -0.1, -2.1]}
-          angle={0.46}
-          penumbra={0.85}
-          distance={170}
-          decay={1.35}
-          intensity={0}
-          color="#f1f5ff"
+          color="#fff0d9"
         />
       </group>
     </>
