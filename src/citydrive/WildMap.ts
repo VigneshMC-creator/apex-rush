@@ -267,3 +267,11 @@ export function wildRoute(start:{x:number;z:number},end:{x:number;z:number},rang
   while(at>=0&&gone<range){const p=nodes.list[at],q=out[out.length-1];gone+=hypot(p.x-q.x,p.z-q.z);out.push({x:p.x,z:p.z});at=field.next[at]}
   if(at<0)out.push({x:end.x,z:end.z});return out;
 }
+/** The grass of the coast. It ends where the coast ends: beyond, the other half of the
+ * world has ground and grass of its own, and tufts planted here would hang in the air. */
+export function wildTuft(x:number,z:number,tone:number,out:{y:number;tall:number;tone:number}){
+  out.tall=0;if(!inWild(x,z)||x<wildX-wildHalf)return;
+  const f=wildFeel(x,z);out.y=wildGround(x,z)-.05;if(f.water>.02||f.mud>.15||f.trail>.35)return;
+  if(f.sand>.45){if(f.sand<.98&&tone>.62||z-wildCoast(x)>58&&tone>.86){out.tall=.5+tone*.5;out.tone=.7+tone*.25}return}
+  out.tall=(.30+.75*fbm(x/14,z/14,2)*(.45+.9*tone))*(1-f.trail);
+}

@@ -14,7 +14,7 @@ import {shadersWarming} from "./ShaderWarmup";
 import {chunkLevels,terrainGrid} from "./OpenWorldBuild";
 import {fbm} from "./Noise";
 import {skyGlow} from "./Scenery";
-import {beachGlow,lakeEdge,prepareWild,wild,wildCell,wildCoast,wildFeel,wildGrid,wildGround,wildHalf,wildLakes,wildScenery,wildX} from "./WildMap";
+import {beachGlow,lakeEdge,prepareWild,wild,wildCell,wildCoast,wildFeel,wildGrid,wildGround,wildHalf,wildLakes,wildScenery,wildX,wildTuft} from "./WildMap";
 import {boulderList,boulderShapes,riverGeometry,wildProps,wildTextures} from "./WildBuild";
 
 type Shader=Parameters<T.Material["onBeforeCompile"]>[0];
@@ -161,11 +161,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
 
   const scenery=wildScenery(),woods=createWoods(gl,scans.foliage),palms=createWoods(gl,scans.foliage,{palm:true});trash.push(woods,palms);
   woods.plant("woods",scenery.woods);palms.plant("palms",scenery.palms);world.add(woods.group,palms.group);
-  const grass=keep(createGrass(scans.grass,shared.time,shared.car,(x,z,tone,out)=>{
-    const f=wildFeel(x,z);out.y=wildGround(x,z)-.05;if(f.water>.02||f.mud>.15||f.trail>.35)return;
-    if(f.sand>.45){if(f.sand<.98&&tone>.62||z-wildCoast(x)>58&&tone>.86){out.tall=.5+tone*.5;out.tone=.7+tone*.25}return}
-    out.tall=(.30+.75*fbm(x/14,z/14,2)*(.45+.9*tone))*(1-f.trail);
-  }));world.add(grass.mesh);
+  const grass=keep(createGrass(scans.grass,shared.time,shared.car,wildTuft));world.add(grass.mesh);
 
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   return {
@@ -182,7 +178,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
       for(const m of solids){const b=m.geometry.boundingSphere!;m.visible=hypot(b.center.x-eye.x,b.center.z-eye.z)-b.radius<700}
       ponds.forEach((m,i)=>{m.visible=lakeEdge(wildLakes[i],eye.x,eye.z)<7});
       const a=woods.update(x,z,c.quality,now),b=palms.update(x,z,c.quality,now);
-      grass.mesh.visible=c.quality!=="low";if(grass.mesh.visible)grass.update(x,z);
+      grass.mesh.visible=c.quality!=="low"&&x<wildX+wildHalf+60;if(grass.mesh.visible)grass.update(x,z);
       return a||b;
     },
     dispose(){for(const t of trash)t.dispose()},

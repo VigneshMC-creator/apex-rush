@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { Drive } from "../src/citydrive/physics.ts";
 import { openRoads, terrainAt } from "../src/citydrive/OpenWorldMap.ts";
-import { beachGlow, nearestTrail, wildCoast, wildDepth, wildFeel, wildGround, wildLakes, wildPlaces, wildRadius, wildRoute, wildScenery, wildTrails } from "../src/citydrive/WildMap.ts";
+import { beachGlow, nearestTrail, wildCoast, wildDepth, wildFeel, wildGround, wildLakes, wildPlaces, wildRadius, wildRoute, wildScenery, wildTrails, wildTuft } from "../src/citydrive/WildMap.ts";
 
 const gate = { x: -2056, z: 60 };
 const go = { gas: 1, turn: 0, boost: false, drift: false, tyre: "mud" };
@@ -52,4 +52,18 @@ test("the off-road square joins the world without a step", () => {
     let worst = 0, last; for (let i = 0; i < 480; i++) { d.step({ gas: .4, turn: 0, boost: false, drift: false }, "raptor", 1 / 120); const y = d.rideHeight; if (last !== undefined && i > 20) worst = Math.max(worst, Math.abs(y - last)); last = y; }
     assert.ok(worst < 0.12, `the car jumps ${worst.toFixed(2)} m at the gate`);
   }
+});
+test("the coast's grass stands on its own ground and ends at the border", () => {
+  const out = { y: 0, tall: 0, tone: 0 };
+  let grown = 0;
+  for (let i = 0; i < 6000; i++) {
+    const x = -4080 + ((i * 7919) % 4000), z = -1100 + ((i * 104729) % 2200);
+    out.tall = 0;
+    wildTuft(x, z, 0.5, out);
+    if (!(out.tall > 0)) continue;
+    grown++;
+    assert.ok(x < -2048 && Math.abs(z) < 1024, `a tuft grows at ${x},${z}, outside the coast`);
+    assert.ok(Math.abs(out.y - wildGround(x, z)) < 0.1, "a tuft hangs in the air");
+  }
+  assert.ok(grown > 300, "the coast is green");
 });

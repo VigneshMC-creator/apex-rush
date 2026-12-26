@@ -28,7 +28,7 @@ export function storedChaseSize(){try{const v=Number(localStorage.getItem(chaseK
 export function storeChaseSize(v:number){try{localStorage.setItem(chaseKey,String(v))}catch{/* Session only */}}
 /** Streaks at speed: none, only past the edges of the view, or over the whole picture like a film camera. */
 export type MotionBlur="off"|"edges"|"film";
-export function storedBlur():MotionBlur{try{const v=localStorage.getItem("apex.blur");if(v==="off"||v==="film")return v}catch{/* Use the default. */}return "edges"}
+export function storedBlur():MotionBlur{try{const v=localStorage.getItem("apex.blur");if(v==="edges"||v==="film")return v}catch{/* Use the default. */}return "off"}
 export function storeBlur(v:MotionBlur){try{localStorage.setItem("apex.blur",v)}catch{/* Session only */}}
 export function storedGearbox(){try{return localStorage.getItem("apex.gearbox")==="manual"}catch{return false}}
 export function storeGearbox(manual:boolean){try{localStorage.setItem("apex.gearbox",manual?"manual":"auto")}catch{/* Session only */}}

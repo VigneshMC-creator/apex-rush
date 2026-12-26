@@ -92,6 +92,8 @@ export type Controls = {
   plain?: boolean;
   /** True while the graphics chip is at its limit. */
   tight?: boolean;
+  /** How much is left out because the graphics chip cannot keep up: 0 nothing, 1 the traced shade, 2 also some grass. */
+  strain?: number;
   /** True while nitro flames are visible. */
   nitroGlow?: boolean;
   car: Car;
@@ -614,8 +616,9 @@ function DriveSceneImpl({
       const shade=cast.current,span=openAir(map)?160:130;
       const shadows=c.quality!=="low";
       if(sun.current.castShadow!==shadows)sun.current.castShadow=shadows;
-      // Scenery is static: redraw its shadow map only after the car has moved on.
-      if(shade.dirty||Math.hypot(s.x-shade.x,s.z-shade.z)>7+s.speed*.075||shade.sun.x!==dx||shade.sun.y!==dy){
+      // Scenery is static: redraw its shadow map only after the car has moved on. In the open
+      // world the trees ask for it whenever new ones join, which is a little sooner than this.
+      if(shade.dirty||Math.hypot(s.x-shade.x,s.z-shade.z)>(map==="kaido"?11+s.speed*.12:7+s.speed*.075)||shade.sun.x!==dx||shade.sun.y!==dy){
         shade.dirty=false;shade.x=s.x;shade.z=s.z;shade.sun.set(dx,dy,dz);
         const light=sun.current,toward=scratch.current.v.set(dx,dy,dz).normalize(),texel=span/light.shadow.mapSize.x;
         shade.right.set(0,1,0).cross(toward).normalize();shade.up.crossVectors(toward,shade.right);

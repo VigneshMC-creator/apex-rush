@@ -1,3 +1,4 @@
+import {finer} from "./SafeShading";
 import * as T from "three";
 import {mergeVertices} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {seededRandom} from "./LookoutCorridor";
@@ -7,7 +8,7 @@ import type {Scans} from "./Scans";
 type Shader=Parameters<T.Material["onBeforeCompile"]>[0];
 /** A scan divided by its own average adds detail without changing the tone. */
 export const grainGlsl=`
-  vec3 landGrain(sampler2D scan,vec2 uv,vec2 dx,vec2 dy){return mix(textureGrad(scan,uv,dx,dy).rgb,textureGrad(scan,uv*.27+.37,dx*.27,dy*.27).rgb,.4)/max(textureLod(scan,uv,11.).rgb,vec3(.004));}`;
+  vec3 landGrain(sampler2D scan,vec2 uv,vec2 dx,vec2 dy){dx*=${finer.toFixed(2)};dy*=${finer.toFixed(2)};return mix(textureGrad(scan,uv,dx,dy).rgb,textureGrad(scan,uv*.27+.37,dx*.27,dy*.27).rgb,.4)/max(textureLod(scan,uv,11.).rgb,vec3(.004));}`;
 export type GroundStyle="meadow"|"valley"|"dry"|"snow"|"sand";
 
 const tones:Record<GroundStyle,string>={

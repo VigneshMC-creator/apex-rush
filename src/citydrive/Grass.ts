@@ -7,6 +7,8 @@ export type Tuft={y:number;tall:number;tone:number};
 const n=11,size=10,per=96,{floor}=Math;
 const random=(a:number,b:number)=>{let h=Math.imul(a,374761393)+Math.imul(b,668265263)|0;h=Math.imul(h^h>>>13,1274126177);return ((h^h>>>16)>>>0)/4294967296};
 
+/** How many of the tufts are drawn, from 0 to 1.12. A chip that cannot keep up draws fewer. */
+export const grassKeep={value:1.12};
 /** Scanned grass on a wrapping grid of 10 m cells. Moving one cell on rewrites
  * a single edge of the grid. `car` holds the car's x, z and heading. */
 export function createGrass(scan:T.Texture,time:{value:number},car:{value:T.Vector4},place:(x:number,z:number,tone:number,out:Tuft)=>void,tint=new T.Color(1,1,1),dead=0){
@@ -18,10 +20,10 @@ export function createGrass(scan:T.Texture,time:{value:number},car:{value:T.Vect
   tuft.setAttribute("spot",spot);tuft.setAttribute("look",look);tuft.instanceCount=n*n*per;
   const material=new T.MeshLambertMaterial({map:blades,alphaTest:.4,alphaToCoverage:true,side:T.DoubleSide});
   material.onBeforeCompile=(s:Shader)=>{
-    s.uniforms.grassTime=time;s.uniforms.carSpot=car;s.uniforms.grassTint={value:new T.Vector4(tint.r,tint.g,tint.b,dead)};leafLighting(s,.45);
-    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute vec4 spot;attribute vec2 look;uniform float grassTime;uniform vec4 carSpot;varying float grassTone,grassRoot;")
+    s.uniforms.grassTime=time;s.uniforms.grassKeep=grassKeep;s.uniforms.carSpot=car;s.uniforms.grassTint={value:new T.Vector4(tint.r,tint.g,tint.b,dead)};leafLighting(s,.45);
+    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute vec4 spot;attribute vec2 look;uniform float grassTime,grassKeep;uniform vec4 carSpot;varying float grassTone,grassRoot;")
       .replace("#include <begin_vertex>",`float turn=look.x*6.283,cs=cos(turn),sn=sin(turn);
-        float fade=1.-smoothstep(34.,53.,distance(cameraPosition.xz,spot.xz));
+        float fade=(1.-smoothstep(34.,53.,distance(cameraPosition.xz,spot.xz)))*(1.-smoothstep(grassKeep-.12,grassKeep,fract(look.x*7.13)));
         vec3 transformed=vec3(position.x*cs+position.z*sn,position.y,position.z*cs-position.x*sn)*spot.w*vec3(1.,fade,1.);
         float bendy=position.y*position.y;
         transformed.x+=bendy*.17*spot.w*sin(grassTime*1.9+spot.x*.19+spot.z*.11);

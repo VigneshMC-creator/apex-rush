@@ -15,7 +15,13 @@ export function renderDpr(quality:GraphicsQuality,width:number,height:number,nat
 export const screenDpr={value:0};
 export const twoKPixels=2560*1440;
 /** How large the world is drawn compared with the screen, lowest and highest. */
-export const scaleRange=(quality:GraphicsQuality):[number,number]=>quality==="high"?[.46,1]:quality==="medium"?[.44,.90]:[.38,.80];
+export const scaleRange=(quality:GraphicsQuality):[number,number]=>quality==="high"?[.56,1]:quality==="medium"?[.52,.92]:[.42,.80];
+/** The fewest pixels the world may ever be drawn with. Below that no filter can hide the blocks. */
+export const leastPixels={low:.30e6,medium:.52e6,high:.66e6} as const;
+/** The same range for a window of this many pixels, never coarser than that. */
+export function sharpRange(quality:GraphicsQuality,pixels:number):[number,number]{
+  const [low,high]=scaleRange(quality);return [Math.min(high,Math.max(low,Math.sqrt(leastPixels[quality]/Math.max(1,pixels)))),high];
+}
 /** Milliseconds of graphics work per frame that leave room for a steady drive. */
 export const gpuBudget={low:11.5,medium:12.8,high:13.4} as const;
 /** A first guess from the number of pixels on screen. The timer corrects it. */
@@ -23,12 +29,21 @@ export function startScale(quality:GraphicsQuality,pixels:number){
   const [low,high]=scaleRange(quality),aim=quality==="high"?1150000:quality==="medium"?950000:560000;
   return Math.min(high,Math.max(low,Math.sqrt(aim/Math.max(1,pixels))));
 }
+/** How hard the graphics chip works against what it may, 1 being just right. A frame
+ * rate that is low while the chip stands idle has another cause: the processor, or other
+ * programs. Drawing smaller would then cost sharpness and win nothing. */
+export function graphicsLoad(quality:GraphicsQuality,gpu:number,fps:number){
+  if(!(gpu>0))return fps<52?1.25:fps>58?.85:1;
+  const frame=1000/Math.max(1,fps),busy=gpu/frame;
+  if(fps>=56)return gpu/Math.max(gpuBudget[quality],14.8);
+  // Something else is the brake. The chip may work on, up to what sixty frames would leave it.
+  if(busy<.86)return gpu/Math.min(15.4,Math.max(gpuBudget[quality],frame*.80));
+  return Math.max(1.09,gpu/gpuBudget[quality]);
+}
 /** Moves the drawing size towards the budget in calm steps. Part of every frame
  * costs the same at any size, so it aims a little short instead of overshooting. */
 export function scaleForBudget(quality:GraphicsQuality,scale:number,gpu:number,fps:number,[low,high]:[number,number]){
-  const budget=gpuBudget[quality];
-  // Without a timer, only the frame rate can tell.
-  const load=gpu>0?gpu/budget:fps<52?1.25:fps>58?.85:1;
+  const load=graphicsLoad(quality,gpu,fps);
   if(load>.90&&load<1.08)return scale;
   const next=scale*Math.pow(1/load,load>1?.55:.32);
   return Math.min(high,Math.max(low,scale+Math.max(-.10,Math.min(.05,next-scale))));

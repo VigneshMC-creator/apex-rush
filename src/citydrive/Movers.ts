@@ -9,8 +9,21 @@ const last=new Map<number,{x:number;y:number;z:number;seen:number}>(),list:Mover
 /** Where each one is and which way it points, then how far it moved and how long it is. */
 export const movers={count:{value:0},at:{value:Array.from({length:mostMovers},()=>new T.Vector4())},way:{value:Array.from({length:mostMovers},()=>new T.Vector4())},
   /** The part of the last picture each one covered, and from how far away on. */
-  box:{value:Array.from({length:mostMovers},()=>new T.Vector4())},from:{value:new Float32Array(mostMovers)}};
+  box:{value:Array.from({length:mostMovers},()=>new T.Vector4())},from:{value:new Float32Array(mostMovers)},
+  /** The part it covers now, with a little room, and the sine and cosine of its heading. Most pixels are ruled out by these alone. */
+  here:{value:Array.from({length:mostMovers},()=>new T.Vector4())},turn:{value:Array.from({length:mostMovers},()=>new T.Vector2())}};
 const corner=new T.Vector4();
+/** The part of the picture a car covers, as left, bottom, right and top. Returns how near it comes. */
+function frame(lens:T.Matrix4,x:number,y:number,z:number,half:number,s:number,c:number,room:number,out:T.Vector4){
+  let x0=2,y0=2,x1=-1,y1=-1,near=1e9;const tall=half>3.7?4.4:2.3+room,wide=1.1+room;
+  for(const a of [-1,1])for(const b of [-1,1])for(const h of [-.05,tall]){
+    corner.set(x+s*half*a+c*wide*b,y+h,z+c*half*a-s*wide*b,1).applyMatrix4(lens);
+    // Beside or behind the lens it may cover anything.
+    if(corner.w<.1){out.set(-1,-1,2,2);return 1e9}
+    const u=corner.x/corner.w*.5+.5,v=corner.y/corner.w*.5+.5;x0=Math.min(x0,u);x1=Math.max(x1,u);y0=Math.min(y0,v);y1=Math.max(y1,v);near=Math.min(near,corner.w);
+  }
+  out.set(x0,y0,x1,y1);return near;
+}
 export function addMover(key:number,x:number,y:number,z:number,yaw:number,half:number,away:number){
   const was=last.get(key);let dx=0,dy=0,dz=0;
   // Not drawn a moment ago, or set down somewhere new: nothing to follow.
@@ -19,15 +32,12 @@ export function addMover(key:number,x:number,y:number,z:number,yaw:number,half:n
   if(away<110)list.push({x,y,z,yaw,half,away,dx,dy,dz});
 }
 /** Hands the nearest ones to the picture, seen through the lens of the last one, and starts counting anew. */
-export function settleMovers(lens:T.Matrix4){
+export function settleMovers(lens:T.Matrix4,now:T.Matrix4){
   if(list.length>mostMovers){list.sort((a,b)=>a.away-b.away);list.length=mostMovers}
   list.forEach((m,i)=>{movers.at.value[i].set(m.x,m.y,m.z,m.yaw);movers.way.value[i].set(m.dx,m.dy,m.dz,m.half);
-    let x0=2,y0=2,x1=-1,y1=-1,near=1e9;const s=Math.sin(m.yaw),c=Math.cos(m.yaw);
-    for(const a of [-1,1])for(const b of [-1,1])for(const h of [0,m.half>3.4?3.7:2.15]){
-      corner.set(m.x-m.dx+s*m.half*a+c*1.1*b,m.y-m.dy+h,m.z-m.dz+c*m.half*a-s*1.1*b,1).applyMatrix4(lens);if(corner.w<.1){near=1e9;x0=y0=0;x1=y1=1;continue}
-      const u=corner.x/corner.w*.5+.5,v=corner.y/corner.w*.5+.5;x0=Math.min(x0,u);x1=Math.max(x1,u);y0=Math.min(y0,v);y1=Math.max(y1,v);near=Math.min(near,corner.w);
-    }
-    movers.box.value[i].set(x0,y0,x1,y1);movers.from.value[i]=near;
+    const sine=Math.sin(m.yaw),cosine=Math.cos(m.yaw);movers.turn.value[i].set(sine,cosine);
+    movers.from.value[i]=frame(lens,m.x-m.dx,m.y-m.dy,m.z-m.dz,m.half,sine,cosine,0,movers.box.value[i]);
+    frame(now,m.x,m.y,m.z,m.half+.3,sine,cosine,.5,movers.here.value[i]);
   });
   movers.count.value=list.length;list.length=0;beat++;
   if(beat%600===0)for(const [key,v] of last)if(v.seen<beat-600)last.delete(key);

@@ -98,11 +98,15 @@ test("the drawing size follows the measured load and stays inside its limits", (
     assert.ok(first >= range[0] && first <= range[1]);
     let heavy = first, light = first;
     for (let i = 0; i < 40; i++) {
-      heavy = scaleForBudget(quality, heavy, gpuBudget[quality] * 2, 25, range);
+      heavy = scaleForBudget(quality, heavy, gpuBudget[quality] * 2, 1000 / (gpuBudget[quality] * 2.1), range);
       light = scaleForBudget(quality, light, gpuBudget[quality] * 0.4, 60, range);
     }
     assert.ok(Math.abs(heavy - range[0]) < 0.01 && Math.abs(light - range[1]) < 0.01, quality);
-    assert.equal(scaleForBudget(quality, first, gpuBudget[quality], 48, range), first, "no hunting around the target");
+    assert.equal(scaleForBudget(quality, first, 14.6, 60, range), first, "no hunting around the target");
+    // Slow frames while the graphics chip waits for something else: sharpness must not be given away for nothing.
+    let waiting = range[0];
+    for (let i = 0; i < 40; i++) waiting = scaleForBudget(quality, waiting, 12, 40, range);
+    assert.ok(waiting > range[0] + 0.1, quality + " stays sharp when the processor is the brake");
   }
 });
 test("the car stays on the road over crests and kerbs instead of jumping", () => {

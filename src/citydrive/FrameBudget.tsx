@@ -1,5 +1,6 @@
-import {gpuBudget,renderDpr,screenDpr,scaleForBudget,scaleRange,startScale} from "./GraphicsResolution";
+import {graphicsLoad,renderDpr,screenDpr,scaleForBudget,sharpRange,startScale} from "./GraphicsResolution";
 import * as T from "three";
+import {grassKeep} from "./Grass";
 import "./SteadyObjects";
 import {createDisplay,heroLayer} from "./Display";
 import {drawHiddenOnce,forgetViews,setPreparedMap,prepareParts,setShadersWarming,startShaders} from "./ShaderWarmup";
@@ -14,7 +15,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
   useLayoutEffect(()=>{raycaster.layers.enable(heroLayer)},[raycaster]);
   const display=useMemo(createDisplay,[]);
   const state=useMemo(()=>({
-    pending:0,dpr:0,signature:"",scale:.75,eased:false,lean:0,easy:0,strained:0,choice:"",
+    pending:0,dpr:0,signature:"",scale:.75,eased:false,lean:0,easy:0,strained:0,hard:0,rest:0,choice:"",
     start:0,elapsed:0,cpu:0,frames:0,gpu:0,samples:[] as number[],
     query:null as WebGLQuery|null,active:false,
     look:"",things:0,warm:null as ReturnType<typeof startShaders>|null,known:-1,calm:0,began:0,settled:0,
@@ -110,22 +111,29 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       dpr:gl.getPixelRatio(),scale:state.scale,drawn:[image.width,image.height],...gl.info.render,...gl.info.memory,
     }});
     // Give up the finest edge smoothing before any sharpness, and take it back late.
-    const [least,most]=scaleRange(c.quality),load=state.gpu>0?state.gpu/gpuBudget[c.quality]:fps<52?1.2:.8;
+    const range=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
     if(load>1.06)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
+    // Still too slow at the smallest size: leave out effects, one after the other, and take
+    // them back only after a long calm, so that nothing flickers on and off.
+    state.hard=load>1.05&&fps<53&&state.scale<least+.04?state.hard+1:Math.max(0,state.hard-1);
+    state.rest=load<.80&&fps>=56?state.rest+1:0;
+    if(state.hard>3&&(c.strain??0)<2){c.strain=(c.strain??0)+1;state.hard=0}
+    if(state.rest>14&&(c.strain??0)>0){c.strain=(c.strain??0)-1;state.rest=0}
+    grassKeep.value=(c.strain??0)>1?.62:1.12;
     // Twice in a row over budget at the smallest drawing size: first stop drawing more
     // pixels than the screen has, then give up a little output sharpness, step by step.
     // The filter that enlarges the picture hides most of it. A dropped frame it cannot hide.
     // Something else may only have borrowed the graphics chip. Take the sharpness back later.
     state.easy=state.lean>0&&load<.72&&state.scale>least+(most-least)*.6?state.easy+1:0;
     if(state.easy>5){state.easy=0;state.lean--;const {width,height}=size;state.pending=renderDpr(c.quality,width,height,window.devicePixelRatio||1,8192,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean)}
-    state.strained=load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased||state.lean<3)?state.strained+1:0;
-    if(state.strained>1){
+    state.strained=load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased?fps<56:fps<24&&state.lean<2)?state.strained+1:0;
+    if(state.strained>2){
       if(c.twoK&&!state.eased)state.eased=true;else state.lean++;
       const {width,height}=size,native=window.devicePixelRatio||1,full=renderDpr(c.quality,width,height,native,8192,c.weather==="rain-4k",c.twoK,state.eased);
       state.pending=Math.max(Math.min(1,full),full*(1-.11*state.lean));state.strained=0;
       state.scale=Math.min(1,state.scale*(state.dpr||full)/state.pending);state.gpu=0;state.frames=state.elapsed=state.cpu=state.samples.length=0;return;
     }
-    state.scale=scaleForBudget(c.quality,state.scale,state.gpu,fps,scaleRange(c.quality));
+    state.scale=scaleForBudget(c.quality,state.scale,state.gpu,fps,range);
     state.frames=state.elapsed=state.cpu=state.samples.length=0;
   },1);
   return null;
