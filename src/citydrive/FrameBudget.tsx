@@ -117,7 +117,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // them back only after a long calm, so that nothing flickers on and off.
     state.hard=load>1.05&&fps<53&&state.scale<least+.04?state.hard+1:Math.max(0,state.hard-1);
     state.rest=load<.80&&fps>=56?state.rest+1:0;
-    if(state.hard>3&&(c.strain??0)<2){c.strain=(c.strain??0)+1;state.hard=0}
+    if(state.hard>1&&(c.strain??0)<2){c.strain=(c.strain??0)+1;state.hard=0}
     if(state.rest>14&&(c.strain??0)>0){c.strain=(c.strain??0)-1;state.rest=0}
     grassKeep.value=(c.strain??0)>1?.62:1.12;
     // Twice in a row over budget at the smallest drawing size: first stop drawing more
@@ -126,7 +126,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // Something else may only have borrowed the graphics chip. Take the sharpness back later.
     state.easy=state.lean>0&&load<.72&&state.scale>least+(most-least)*.6?state.easy+1:0;
     if(state.easy>5){state.easy=0;state.lean--;const {width,height}=size;state.pending=renderDpr(c.quality,width,height,window.devicePixelRatio||1,8192,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean)}
-    state.strained=load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased?fps<56:fps<24&&state.lean<2)?state.strained+1:0;
+    state.strained=load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased?fps<56:(c.strain??0)>1&&(fps<48&&state.lean<1||fps<22&&state.lean<2))?state.strained+1:0;
     if(state.strained>2){
       if(c.twoK&&!state.eased)state.eased=true;else state.lean++;
       const {width,height}=size,native=window.devicePixelRatio||1,full=renderDpr(c.quality,width,height,native,8192,c.weather==="rain-4k",c.twoK,state.eased);
