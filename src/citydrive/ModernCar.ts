@@ -129,6 +129,31 @@ function liveryPaint(material:T.MeshStandardMaterial,color:{value:T.Color}){
   };
 }
 
+/** Bodies whose file holds a plain black block where the cabin is, in one piece with parts that
+ * must stay. half, top, front and back enclose the block, in metres. */
+const blocks:Partial<Record<ModernCar,{parts:RegExp;half:number;top:number;front:number;back:number}>>={
+  "bmw-m2":{parts:/^tex_trim$/,half:.78,top:1.12,front:-1.02,back:2},
+  huracan:{parts:/^(gloss|black|satin)$/,half:.80,top:1.0,front:-.78,back:1.1},
+};
+/** Cuts that block out of its mesh, so that it can make way for the detailed cockpit. */
+function insideOnly(root:T.Group,id:ModernCar,wheels:Set<T.Object3D>){
+  const block=blocks[id],cut:T.Object3D[]=[];if(!block)return cut;
+  root.updateMatrixWorld(true);const home=root.matrixWorld.clone().invert(),to=new T.Matrix4(),p=new T.Vector3(),middle=new T.Vector3(),meshes:T.Mesh[]=[];
+  root.traverse(o=>{if(o instanceof T.Mesh&&!wheels.has(o)&&block.parts.test((o.material as T.Material).name)&&o.geometry.index)meshes.push(o)});
+  for(const mesh of meshes){
+    const g=mesh.geometry as T.BufferGeometry,index=g.index!,at=g.attributes.position,inner:number[]=[],outer:number[]=[];to.multiplyMatrices(home,mesh.matrixWorld);
+    for(let i=0;i<index.count;i+=3){
+      middle.set(0,0,0);for(let k=0;k<3;k++)middle.add(p.fromBufferAttribute(at,index.getX(i+k)));middle.divideScalar(3).applyMatrix4(to);
+      const list=Math.abs(middle.x)<block.half&&middle.y<block.top&&middle.z>block.front&&middle.z<block.back?inner:outer;for(let k=0;k<3;k++)list.push(index.getX(i+k));
+    }
+    if(!inner.length)continue;
+    const part=(list:number[])=>{const q=new T.BufferGeometry();for(const [name,a] of Object.entries(g.attributes))q.setAttribute(name,a);q.setIndex(list);q.boundingSphere=g.boundingSphere?.clone()??null;return q};
+    const inside=new T.Mesh(part(inner),mesh.material);inside.name=mesh.name+" inside";inside.position.copy(mesh.position);inside.quaternion.copy(mesh.quaternion);inside.scale.copy(mesh.scale);inside.castShadow=mesh.castShadow;inside.receiveShadow=mesh.receiveShadow;
+    mesh.geometry=part(outer);mesh.parent!.add(inside);cut.push(inside);
+  }
+  return cut;
+}
+
 /** Gives every surface of a prepared car its real finish, and rigs its wheels. */
 export function prepareModernCar(scene:T.Group,id:ModernCar){
   const root=scene.clone(true);root.name=id;root.updateMatrixWorld(true);
@@ -249,5 +274,6 @@ export function prepareModernCar(scene:T.Group,id:ModernCar){
   // parts hold a plain copy of its cockpit, which would flicker through the real one.
   const hideInside:T.Object3D[]=[];root.traverse(o=>{if(o instanceof T.Mesh&&(id==="bmw-x5m"?/^(interior|leather|glass|black|satin)$/:/^(interior|leather|tex_cabin|glass)$/).test((o.material as T.Material).name))hideInside.push(o)});
   if(filler)hideInside.push(filler.mesh);
+  hideInside.push(...insideOnly(root,id,own));
   return {root,cabin:null,hideInside,livery,wheels,finishes,scratches,indicator,bmwLight:{value:new T.Vector2()},bmwPaint:{value:new T.Color()},lamps,glazing:[] as {mesh:T.Mesh;cabin:T.MeshStandardMaterial;tinted:T.MeshStandardMaterial}[],owned,reflective};
 }

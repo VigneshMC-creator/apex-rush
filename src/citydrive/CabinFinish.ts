@@ -60,7 +60,7 @@ export function seenAtNight(material:T.MeshStandardMaterial){
   material.onBeforeCompile=(s,gl)=>{
     compile.call(material,s,gl);s.uniforms.cabinGlow=cabinGlow;
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform vec3 cabinGlow;").replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
-      totalEmissiveRadiance+=(diffuseColor.rgb*(1.-.72*metalnessFactor)/(1.+dot(diffuseColor.rgb,vec3(.8)))+.006)*cabinGlow*(.30+.70*pow(clamp(dot(normal,normalize(viewMatrix[1].xyz*.75+vec3(0.,0.,.55))),0.,1.),1.4));`);
+      totalEmissiveRadiance+=(diffuseColor.rgb*(1.-.72*metalnessFactor)/(1.+dot(diffuseColor.rgb,vec3(.8)))+.026)*cabinGlow*(.30+.70*pow(clamp(dot(normal,normalize(viewMatrix[1].xyz*.75+vec3(0.,0.,.55))),0.,1.),1.4));`);
   };
   return material;
 }
