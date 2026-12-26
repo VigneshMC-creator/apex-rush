@@ -270,17 +270,18 @@ export function createDisplay(){
         float fade=1.-smoothstep(70.,150.,z);
         gl_FragColor=vec4(mix(1.,(.16+.84*open_)*mix(1.,.40+.60*sun,sunlit),fade));
       }`}),occludeQuad=new FullScreenQuad(occlude);
-  let bare=false;
+  // Plain white: no shade at all. A picture of its own and never drawn into, because whatever
+  // is drawn is lost when the scene is taken apart to load a cockpit, and lost shade is black.
+  const unshaded=new T.DataTexture(new Uint8Array([255,255,255,255]),1,1);unshaded.needsUpdate=true;
   function shadeCorners(gl:T.WebGLRenderer,camera:T.PerspectiveCamera,into:T.WebGLRenderTarget,c:Controls){
     // A chip that cannot keep up lets go of this shade first. The sharp picture stays.
-    if((c.strain??0)>0){if(!bare||shadeTarget.width!==8){bare=true;shadeTarget.setSize(8,8);const a=gl.getClearAlpha();gl.getClearColor(clear);gl.setRenderTarget(shadeTarget);gl.setClearColor(0xffffff,1);gl.clear();gl.setClearColor(clear,a);gl.setRenderTarget(null)}return}
-    bare=false;
+    if((c.strain??0)>0){gatherUp.uniforms.corners.value=unshaded;return}
     const k=Math.min(1,Math.sqrt((c.tight?.30e6:.55e6)/(into.width*into.height))),w=Math.round(into.width*k),h=Math.round(into.height*k);
     if(shadeTarget.width!==w||shadeTarget.height!==h)shadeTarget.setSize(w,h);
     shading.lens.value.set(camera.projectionMatrix.elements[0],camera.projectionMatrix.elements[5]);shading.texel.value.set(1/w,1/h);shading.moment.value=step;
     const [x,y,z]=skyDirection(c.time);shading.sunward.value.set(x,y,z).normalize().transformDirection(camera.matrixWorldInverse);
     shading.sunlit.value=c.weather==="clear"?c.time==="night"?.25:1:.15;
-    gl.setRenderTarget(shadeTarget);occludeQuad.render(gl);gl.setRenderTarget(null);
+    gl.setRenderTarget(shadeTarget);occludeQuad.render(gl);gl.setRenderTarget(null);gatherUp.uniforms.corners.value=shadeTarget.texture;
   }
   /** The order in which points inside a pixel are looked at: spread out, never twice the same soon. */
   const halton=(i:number,base:number)=>{let f=1,r=0;while(i>0){f/=base;r+=f*(i%base);i=Math.floor(i/base)}return r};
@@ -292,7 +293,7 @@ export function createDisplay(){
       for(let i=0;i<2;i++){const h=new T.WebGLRenderTarget(size.x,size.y,{type:slim?"UNSIGNED_INT_2_10_10_10_REV" as unknown as T.TextureDataType:T.HalfFloatType,depthBuffer:false,minFilter:T.LinearFilter,magFilter:T.LinearFilter});if(slim)h.texture.internalFormat="RGB10_A2";history.push(h)}
       primed=false;
     }
-    const to=history[turn^=1],q=gatherUp.uniforms;q.past.value=history[turn^1].texture;q.fresh.value=cut_||!primed?1:0;q.fleeting.value=fleeting;q.corners.value=shadeTarget.texture;q.cornerTexel.value.set(1/shadeTarget.width,1/shadeTarget.height);q.moment.value=step;q.turned.value=step&1;primed=true;
+    const to=history[turn^=1],q=gatherUp.uniforms;q.past.value=history[turn^1].texture;q.fresh.value=cut_||!primed?1:0;q.fleeting.value=fleeting;q.cornerTexel.value.set(1/shadeTarget.width,1/shadeTarget.height);q.moment.value=step;q.turned.value=step&1;primed=true;
     gl.setRenderTarget(to);gatherUpQuad.render(gl);gl.setRenderTarget(null);u.steady.value=to.texture;
   }
   // Glow: bright light is gathered into a small image and truly blurred there.
@@ -457,6 +458,6 @@ export function createDisplay(){
       quad.render(gl);
       return into;
     },
-    dispose(){quad.dispose();material.dispose();for(const d of [shadeTarget,occlude,occludeQuad,gatherUp,gatherUpQuad,...history,gather,gatherQuad,smear,smearQuad,...halos])d.dispose();mask.dispose();cover.dispose();target?.depthTexture?.dispose();target?.dispose();hero?.dispose()},
+    dispose(){primed=false;unshaded.dispose();quad.dispose();material.dispose();for(const d of [shadeTarget,occlude,occludeQuad,gatherUp,gatherUpQuad,...history,gather,gatherQuad,smear,smearQuad,...halos])d.dispose();mask.dispose();cover.dispose();target?.depthTexture?.dispose();target?.dispose();hero?.dispose()},
   };
 }

@@ -29,6 +29,14 @@ async function ready(page) {
   await page.waitForFunction(() => window.stats?.frame > 10);
 }
 const shot = (page, name) => page.screenshot({ path: `${dir}/${name}.jpg`, type: "jpeg", quality: 90 });
+/** How bright a strip across the middle of a screenshot is, from 0 to 255. */
+const brightness = (page, picture) => page.evaluate(async (data) => {
+  const image = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + data)).blob()), c = new OffscreenCanvas(100, 30), x = c.getContext("2d");
+  x.drawImage(image, image.width * 0.38, image.height * 0.28, image.width * 0.24, image.height * 0.16, 0, 0, 100, 30);
+  const p = x.getImageData(0, 0, 100, 30).data; let sum = 0;
+  for (let i = 0; i < p.length; i += 4) sum += Math.max(p[i], p[i + 1], p[i + 2]);
+  return sum / (p.length / 4);
+}, picture.toString("base64"));
 const speed = async (page) => parseInt(await page.locator(".speed-display").innerText());
 const camera = (page) => page.locator(".camera-cycle span").innerText();
 const menuOpen = (page) => page.locator(".drive-menu").isVisible();
@@ -78,7 +86,9 @@ const parts = {
       await key.press("c");
       await page.waitForFunction((v) => document.querySelector(".camera-cycle span")?.textContent.toLowerCase() === v, view, { timeout: 20000 });
       await page.waitForTimeout(350);
-      await shot(page, "camera-" + view);
+      // The road ahead, seen through the windscreen from inside. It once went black for good.
+      const light = await brightness(page, await shot(page, "camera-" + view));
+      assert.ok(light > 25, `the world is black in the ${view} view: ${light.toFixed(0)}`);
     }
     assert.equal((await camera(page)).toLowerCase(), "chase");
     const stall = await page.evaluate(() => window.longestFrame); console.log("longest frame", stall.toFixed(0), "ms");
