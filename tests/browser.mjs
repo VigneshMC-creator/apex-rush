@@ -167,7 +167,11 @@ const parts = {
       await page.waitForTimeout(3500); await lit(name);
     }
     await page.getByRole("button", { name: "Race", exact: true }).click();
-    await page.waitForTimeout(9000); await lit("desert-race");
+    // The button only opens the offer. Accepting it is what travels to the desert.
+    await page.getByRole("button", { name: /^Accept/ }).click();
+    await page.locator(".loading-drive", { hasText: "Sand Dunes" }).waitFor({ state: "visible", timeout: 15000 });
+    await page.locator(".loading-drive").waitFor({ state: "hidden" });
+    await page.waitForTimeout(6000); await lit("desert-race");
     await page.close();
   },
   async mobile() {
