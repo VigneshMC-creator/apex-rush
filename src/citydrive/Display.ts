@@ -192,7 +192,7 @@ export function createDisplay(){
         // Intersect the actual chassis-space pane with this camera ray. The
         // opaque dashboard, wheel, A-pillars and roof occlude the glass in depth.
         if(aoEnabled>.5)col*=mix(.68,1.,look(ao,v).r);
-        if(glass.w>.5){
+        if(glass.w>.5&&glass.x>.01){
           vec4 h=glassFromClip*vec4(v*2.-1.,1.,1.);
           vec3 ray=h.xyz/h.w-glassEye;
           float dy=glassShape.y-glassShape.x,dz=glassShape.w-glassShape.z;
@@ -205,19 +205,8 @@ export function createDisplay(){
           float paneDepth=-(glassToView*vec4(point,1.)).z;
           float visible=step(0.,hit)*step(0.,paneDepth)*step(paneDepth-.025,metres(depthNow));
           if(visible>.5&&uv.x>=0.&&uv.x<=1.&&uv.y>=0.&&uv.y<=1.){
-            float border=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
-            float edge=1.-smoothstep(.006,.075,border);
-            float upper=smoothstep(.67,1.,uv.y);
-            // Green-grey laminated automotive transmission and top sun strip.
-            vec3 tint=mix(vec3(.72,.82,.78),vec3(.48,.63,.59),upper*.68+edge*.23);
-            float grazing=pow(1.-clamp(abs(normalize(ray).z),0.,1.),3.);
-            float grain=rainHash(floor(uv*vec2(900.,480.)))-.5;
-            vec3 reflected=glassLight*(.023+.12*grazing+.026*upper);
-            float dash=exp(-pow((uv.y-.10-.035*cos(uv.x*5.))/ .075,2.));
-            reflected+=glassLight*.036*dash;
-            col=col*tint+reflected+grain*.004;
-            // Black ceramic frit around the edge makes the glazing boundary readable.
-            col=mix(col,vec3(.035,.046,.043),edge*.32);
+            // The mesh already contains the dry glass, ceramic edge and sun strip.
+            // Refract the rendered pane locally, leaving the dashboard untouched.
             if(glass.x>.01){
               float flow=1.;
               vec4 large=dropField(uv,16.,glass.y,flow),fine=dropField(uv+vec2(.081,.173),41.,glass.y*.44,flow*.30);
@@ -232,7 +221,7 @@ export function createDisplay(){
               // Bend the CURRENT frame only. Sharp background within each bead, not
               // a smeared screen; a bright curved rim and dark opposite meniscus.
               vec2 bend=normal*vec2(.014,.021);
-              vec3 behind=look(source,clamp(v+bend,0.,1.)).rgb*tint+reflected;
+              vec3 behind=look(source,clamp(v+bend,0.,1.)).rgb;
               col=mix(col,behind*.86,wetMask*.94);
               col+=glassLight*(large.w*.58+fine.w*.31)*wet;
               float trail=pow(max(0.,sin((uv.x+.013*uv.y)*173.)),24.)*smoothstep(.55,.97,uv.y)*glass.z;

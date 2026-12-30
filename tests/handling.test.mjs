@@ -264,3 +264,32 @@ test("cockpit glass lies in chassis space and leaves the instrument panel and si
   assert.equal(paneHit(p,eye,[0,0,1]),null);
   for(const car of cars){const glass=paneFor(car);assert.ok(glass.topY>glass.bottomY&&glass.topZ>glass.bottomZ&&glass.topHalf<glass.bottomHalf);}
 });
+
+import {frontGlassGeometry,frontGlassMaterial} from "../src/citydrive/FrontGlass.ts";
+import * as GlassThree from "three";
+test("physical windshield intercepts driver and dash sight lines at both seat limits",()=>{
+  const eyes={
+    "bmw-m2":[.372,.45,.24],"bmw-m4":[-.372,.45,.24],"evo-ix":[.4,.41,.12],
+    "bmw-x5m":[-.4,.70,.1],defender:[-.42,.98,.1],raptor:[-.45,1,-.3],
+    huracan:[-.36,.245,.17],"huracan-lp":[-.36,.245,.17],"audi-r8":[-.36,.325,.24],
+    "mercedes-e":[-.365,.45,.14],challenger:[-.38,.45,.28],mustang:[-.356,.26,.56],
+    porsche:[-.34,.392,.235],"bmw-e30":[-.34,.392,.235],amg:[-.35,.425,.155]
+  };
+  const material=frontGlassMaterial();
+  assert.ok(material.transparent&&material.depthTest&&!material.depthWrite);
+  for(const car of cars){
+    const mesh=new GlassThree.Mesh(frontGlassGeometry(car),material);
+    for(const seat of [-.12,.12])for(const lateral of [-.12,0,.12]){
+      const [x,y,z]=eyes[car];
+      for(const eye of [[x,y,z+seat],[0,y,z+.4]]){
+        const ray=new GlassThree.Raycaster(new GlassThree.Vector3(...eye),new GlassThree.Vector3(lateral,0,-1).normalize());
+        const result=ray.intersectObject(mesh)[0];
+        assert.ok(result&&result.distance>.035,car);
+        const expected=paneHit(paneFor(car),eye,ray.ray.direction.toArray());
+        assert.ok(expected&&Math.abs(result.distance-expected.t)<.001,car);
+      }
+    }
+    mesh.geometry.dispose();
+  }
+  material.dispose();
+});

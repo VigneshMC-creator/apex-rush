@@ -1,3 +1,4 @@
+import {FrontWindshield} from "./FrontWindshield";
 import {coastFuelNearby,coastFuelPump} from "./OpenWorldMap";
 import {beamDip} from "./HeadBeam";
 import type {MotionBlur} from "./settings";
@@ -738,6 +739,7 @@ function DriveSceneImpl({
       <FrameBudget controls={controls} />
       <TireEffects sim={sim} controls={controls} />
       <group ref={rig} name="Rig">
+        <FrontWindshield car={car} controls={controls}/>
         <Indicators controls={controls} />
         <CrashFX sim={sim} controls={controls} />
         <ExhaustFlames sim={sim} controls={controls} />
