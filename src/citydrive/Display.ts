@@ -1,3 +1,4 @@
+import {paneFor} from "./Windshield";
 import {badGlsl,dither} from "./SafeShading";
 import {skyDirection} from "./SkyDirection";
 import {mostMovers,movers,settleMovers} from "./Movers";
@@ -37,7 +38,7 @@ const samples={low:0,medium:2,high:4} as const;
  */
 export function createDisplay(){
   const size=new T.Vector2(),u={
-    mist:{value:new T.Vector4()},mistColor:{value:new T.Color()},worldBack:{value:new T.Matrix4()},previousView:{value:new T.Matrix4()},glass:{value:new T.Vector4()},glassWipe:{value:0},
+    mist:{value:new T.Vector4()},mistColor:{value:new T.Color()},worldBack:{value:new T.Matrix4()},previousView:{value:new T.Matrix4()},glass:{value:new T.Vector4()},glassWipe:{value:0},glassCoverage:{value:0},glassFromClip:{value:new T.Matrix4()},glassToView:{value:new T.Matrix4()},glassEye:{value:new T.Vector3()},glassShape:{value:new T.Vector4()},glassWidth:{value:new T.Vector2()},glassLight:{value:new T.Color()},ao:{value:null as T.Texture|null},aoEnabled:{value:0},
     movingCount:movers.count,movingAt:movers.at,movingWay:movers.way,movingHere:movers.here,movingTurn:movers.turn,
     source:{value:null as T.Texture|null},texels:{value:new T.Vector2()},sharp:{value:.5},strength:{value:0},rush:{value:0},glow:{value:0},shade:{value:.16},
     // Where each point of the last picture was, so that the road streaks by its own speed.
@@ -55,7 +56,7 @@ export function createDisplay(){
   /** The car, remembered: looking through a thousand names for it every frame takes time. */
   let rigAt:T.Object3D|null=null;
   let target:T.WebGLRenderTarget|undefined,hero:T.WebGLRenderTarget|undefined,beat=0;
-  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0,wipe=0,wiperPhase=0;const inverse1=new T.Matrix4();
+  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0,wipe=0,wiperPhase=0,coverage=0,glassWet=0,glassClock=0;const inverse1=new T.Matrix4();
   const probe=new T.Vector3(),corner=new T.Vector3(),clear=new T.Color(),box=new T.Vector4(),lens0=new T.Matrix4(),inverse0=new T.Matrix4(),cut=new T.Matrix4();
   // The car is drawn from a small scene of its own, which borrows the car, the
   // lights and the smoke. A second look at the whole world would cost time, and
@@ -70,7 +71,7 @@ export function createDisplay(){
       // Reading a fixed level lets the graphics chip truly skip the branches below.
       #define look(s,p) textureLod(s,p,0.)
       uniform sampler2D source;uniform vec2 texels;uniform float sharp,strength,rush,glow,shade;uniform mat4 travel;uniform sampler2D near,wide;
-      uniform mat4 worldBack,previousView;uniform vec4 mist,glass;uniform vec3 mistColor;uniform float glassWipe;
+      uniform mat4 worldBack,previousView;uniform vec4 mist,glass;uniform vec3 mistColor;uniform float glassWipe,glassCoverage,aoEnabled;uniform mat4 glassFromClip,glassToView;uniform vec3 glassEye,glassLight;uniform vec4 glassShape;uniform vec2 glassWidth;uniform sampler2D ao;
       uniform int movingCount;uniform vec4 movingAt[${mostMovers}],movingWay[${mostMovers}],movingHere[${mostMovers}];uniform vec2 movingTurn[${mostMovers}];
       uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;
       ${badGlsl}
@@ -79,17 +80,29 @@ export function createDisplay(){
       vec3 tap(vec2 p){vec3 c=look(source,p).rgb;return c/(1.+.5*max(c.r,max(c.g,c.b)));}
       vec3 open_(vec3 c){return c/max(.02,1.-.5*max(c.r,max(c.g,c.b)));}
       float rainHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      vec3 dropField(vec2 uv,float cells,float clock){
-        vec2 p=uv*vec2(cells,cells*.62);
-        p.y+=clock*(.035-.14*glass.z);
+      // Glass-local beads keep their identity while the car and camera turn.
+      // The ellipsoid produces a curved refracting normal and a thin meniscus.
+      vec4 dropField(vec2 uv,float cells,float clock,float flow){
+        vec2 p=uv*vec2(cells,cells*.72);
+        vec2 column=floor(vec2(p.x,0.));
+        p.y+=clock*flow*(.55+.9*rainHash(column+2.7));
         vec2 cell=floor(p);
-        float seed=rainHash(cell),r=.085+.17*seed*seed;
-        vec2 center=vec2(.16+.68*rainHash(cell+6.1),.19+.62*rainHash(cell+23.7));
-        vec2 delta=(fract(p)-center)/vec2(1.,1.15+glass.z*.9);
-        float d=length(delta)/r;
-        float mask=(1.-smoothstep(.75,1.04,d))*step(.29,seed);
-        float rim=smoothstep(.61,.84,d)*(1.-smoothstep(.85,1.06,d));
-        return vec3(delta*(1.-smoothstep(.15,1.,d))*mask,mask*(.22+.60*rim));
+        float seed=rainHash(cell+1.3),r=.10+.24*seed*seed;
+        vec2 center=vec2(.24+.52*rainHash(cell+6.1),.24+.52*rainHash(cell+23.7));
+        vec2 delta=(fract(p)-center)/vec2(1.,1.+glass.z*.7);
+        vec2 local=delta/r;float d=length(local);
+        float mask=(1.-smoothstep(.93,1.04,d))*step(.23,seed);
+        float rim=smoothstep(.72,.95,d)*(1.-smoothstep(.95,1.07,d));
+        float glint=exp(-38.*dot(local+vec2(.34,-.47),local+vec2(.34,-.47)))+rim*.20;
+        return vec4(local*sqrt(max(0.,1.-min(1.,d*d)))*mask,mask,glint*mask);
+      }
+      float blade(vec2 p,vec2 pivot,float a,float len){
+        vec2 d=p-pivot,along=vec2(cos(a),sin(a));float t=dot(d,along);
+        return (1.-smoothstep(.007,.012,abs(dot(d,vec2(-along.y,along.x)))))*smoothstep(.035,.07,t)*(1.-smoothstep(len-.025,len,t));
+      }
+      float swept(vec2 p,vec2 pivot,float a,float len){
+        vec2 d=p-pivot;float angle=atan(d.y,d.x);
+        return smoothstep(.06,.16,angle)*(1.-smoothstep(a-.03,a+.06,angle))*(1.-smoothstep(len-.04,len+.015,length(d)));
       }
       float covered(vec2 p){vec2 h=(p-heroAt.xy)/max(heroAt.zw,vec2(1e-4));return heroAt.z<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.?0.:look(hero,h*heroUse).a;}
       vec3 rebuild(vec2 uv){
@@ -176,28 +189,57 @@ export function createDisplay(){
           float veil=(1.-exp(-dist*density))*smoothstep(12.,30.,dist);
           col=mix(col,mistColor,min(.58,veil));
         }
-        // Laminated windshield: transmission and a subtle grazing reflection
-        // in the clear window only, before the opaque cabin is composited.
+        // Intersect the actual chassis-space pane with this camera ray. The
+        // opaque dashboard, wheel, A-pillars and roof occlude the glass in depth.
+        if(aoEnabled>.5)col*=mix(.68,1.,look(ao,v).r);
         if(glass.w>.5){
-          vec2 uv=v;
-          float edge=pow(clamp(length((uv-vec2(.5,.59))*vec2(1.2,.8)),0.,1.),2.);
-          float upper=smoothstep(.80,.99,uv.y),window_=smoothstep(.25,.39,uv.y);
-          vec3 tint=mix(vec3(.90,.96,.95),vec3(.78,.89,.88),upper*.55+edge*.30);
-          col=mix(col,col*tint+vec3(.022,.030,.029)*(.2+edge),window_);
-          if(glass.x>.01){
-            vec3 coarse=dropField(uv,29.,glass.y),fine=dropField(uv+vec2(.081,.173),73.,glass.y*.45);
-            vec2 pivot=vec2(.24,.23),d=(uv-pivot)*vec2(1.35,1.);
-            float angle=atan(d.y,d.x),sweep=.12+2.3*glassWipe;
-            float arc=smoothstep(.12,.24,angle)*(1.-smoothstep(sweep-.12,sweep+.03,angle))*(1.-smoothstep(.67,.77,length(d)));
-            vec2 delta=(uv-vec2(.69,.22))*vec2(1.35,1.);
-            float angle2=atan(delta.y,delta.x);
-            arc=max(arc,smoothstep(.10,.20,angle2)*(1.-smoothstep(sweep-.12,sweep+.03,angle2))*(1.-smoothstep(.58,.66,length(delta))));
-            float cleared=1.-arc*.94;
-            vec3 beads=(coarse+fine*.60)*glass.x*window_*cleared;
-            vec2 bend=beads.xy*.045;
-            vec3 behind=look(source,clamp(uv+bend,0.,1.)).rgb;
-            col=mix(col,behind*tint,clamp(beads.z*.85,0.,.9));
-            col+=vec3(.38,.53,.60)*beads.z*.10;
+          vec4 h=glassFromClip*vec4(v*2.-1.,1.,1.);
+          vec3 ray=h.xyz/h.w-glassEye;
+          float dy=glassShape.y-glassShape.x,dz=glassShape.w-glassShape.z;
+          float den=ray.y*dz-ray.z*dy;
+          float hit=((glassShape.x-glassEye.y)*dz-(glassShape.z-glassEye.z)*dy)/(abs(den)<1e-6?1e-6:den);
+          vec3 point=glassEye+ray*hit;
+          float vv=(point.y-glassShape.x)/dy;
+          float halfWidth=mix(glassWidth.x,glassWidth.y,clamp(vv,0.,1.));
+          vec2 uv=vec2(point.x/(2.*halfWidth)+.5,vv);
+          float paneDepth=-(glassToView*vec4(point,1.)).z;
+          float visible=step(0.,hit)*step(0.,paneDepth)*step(paneDepth-.025,metres(depthNow));
+          if(visible>.5&&uv.x>=0.&&uv.x<=1.&&uv.y>=0.&&uv.y<=1.){
+            float border=min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y));
+            float edge=1.-smoothstep(.006,.075,border);
+            float upper=smoothstep(.67,1.,uv.y);
+            // Green-grey laminated automotive transmission and top sun strip.
+            vec3 tint=mix(vec3(.72,.82,.78),vec3(.48,.63,.59),upper*.68+edge*.23);
+            float grazing=pow(1.-clamp(abs(normalize(ray).z),0.,1.),3.);
+            float grain=rainHash(floor(uv*vec2(900.,480.)))-.5;
+            vec3 reflected=glassLight*(.023+.12*grazing+.026*upper);
+            float dash=exp(-pow((uv.y-.10-.035*cos(uv.x*5.))/ .075,2.));
+            reflected+=glassLight*.036*dash;
+            col=col*tint+reflected+grain*.004;
+            // Black ceramic frit around the edge makes the glazing boundary readable.
+            col=mix(col,vec3(.035,.046,.043),edge*.32);
+            if(glass.x>.01){
+              float flow=1.;
+              vec4 large=dropField(uv,16.,glass.y,flow),fine=dropField(uv+vec2(.081,.173),41.,glass.y*.44,flow*.30);
+              vec2 p=uv*vec2(1.75,1.);
+              float angle=.085+2.16*glassWipe;
+              float cleanAngle=.085+2.16*glassCoverage;
+              vec2 a=vec2(.09,.045),b=vec2(.91,.045);
+              float cleared=max(swept(p,a,cleanAngle,.94),swept(p,b,cleanAngle,.84));
+              float wet=glass.x*(1.-cleared*.96);
+              float wetMask=clamp((large.z+fine.z*.50)*wet,0.,1.);
+              vec2 normal=(large.xy+fine.xy*.42)*wet;
+              // Bend the CURRENT frame only. Sharp background within each bead, not
+              // a smeared screen; a bright curved rim and dark opposite meniscus.
+              vec2 bend=normal*vec2(.014,.021);
+              vec3 behind=look(source,clamp(v+bend,0.,1.)).rgb*tint+reflected;
+              col=mix(col,behind*.86,wetMask*.94);
+              col+=glassLight*(large.w*.58+fine.w*.31)*wet;
+              float trail=pow(max(0.,sin((uv.x+.013*uv.y)*173.)),24.)*smoothstep(.55,.97,uv.y)*glass.z;
+              col+=glassLight*trail*.045*wet;
+              float arms=max(blade(p,a,angle,.94),blade(p,b,angle+.025,.84));
+              col=mix(col,vec3(.012,.016,.019),arms*.96);
+            }
           }
         }
         if(heroAt.z>0.){
@@ -405,7 +447,7 @@ export function createDisplay(){
     if(!target||target.width!==width||target.height!==height||target.samples!==wanted){
       // Eleven bits a colour and no alpha: half the memory traffic of the usual
       // format, which is what an integrated graphics chip runs out of first.
-      target?.depthTexture?.dispose();target?.dispose();target=new T.WebGLRenderTarget(width,height,{samples:wanted,type:T.HalfFloatType,format:gl.extensions.has("EXT_color_buffer_float")?T.RGBFormat:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+      target?.depthTexture?.dispose();target?.dispose();target=new T.WebGLRenderTarget(width,height,{samples:wanted,type:gl.extensions.has("EXT_color_buffer_float")?T.HalfFloatType:T.UnsignedByteType,format:T.RGBAFormat,minFilter:T.LinearFilter,magFilter:T.LinearFilter});
       target.depthTexture=new T.DepthTexture(width,height,T.UnsignedIntType);u.depth.value=target.depthTexture;
       if(target.texture.format===T.RGBFormat)target.texture.internalFormat="R11F_G11F_B10F";
       u.source.value=target.texture;u.texels.value.set(width,height);
@@ -467,27 +509,16 @@ export function createDisplay(){
   }
   /** The two drawings behind every frame: the car, then the world around it. */
   function draw(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,into:T.WebGLRenderTarget,c:Controls,inside:boolean,scale:number){
-    if(!rigAt?.parent||rigAt.name!=="Rig")rigAt=scene.getObjectByName("Rig")??null;const rig=rigAt??undefined,mask0=camera.layers.mask,lens=camera as T.PerspectiveCamera;
-    if(rig&&beat++%20===0)assign(scene,rig);
-    const car=()=>{if(rig&&lens.isPerspectiveCamera){camera.layers.set(heroLayer);drawHero(gl,scene,lens,rig,inside,scale,c.quality)}};
-    const world=()=>{
-      camera.layers.mask=mask0;camera.layers.disable(heroLayer);gl.setRenderTarget(into);
-      if(!u.gathered.value||!lens.isPerspectiveCamera){gl.render(scene,camera);return}
-      lens0.copy(lens.projectionMatrix);inverse0.copy(lens.projectionMatrixInverse);
-      lens.projectionMatrix.premultiply(cut.makeTranslation(nudge.x*2,nudge.y*2,0));lens.projectionMatrixInverse.copy(lens.projectionMatrix).invert();
-      try{gl.render(scene,camera)}finally{lens.projectionMatrix.copy(lens0);lens.projectionMatrixInverse.copy(inverse0)}
-    };
-    u.within.value=inside?1:0;u.range.value.set(lens.near,lens.far);
+    if(!rigAt?.parent||rigAt.name!=="Rig")rigAt=scene.getObjectByName("Rig")??null;
+    const mask0=camera.layers.mask,lens=camera as T.PerspectiveCamera;
+    // One coherent camera and one depth buffer: no projection jitter, no
+    // history reprojection, no separately resized foreground mask.
+    u.heroAt.value.set(0,0,0,0);u.within.value=inside?1:0;u.range.value.set(lens.near,lens.far);
     try{
-      // The car comes first. What it hides, a large part of a close or an inside
-      // view, then costs nothing when the world is drawn.
-      camera.updateMatrixWorld();rig?.updateWorldMatrix(true,false);rig?.updateMatrixWorld();car();
-      if(!u.heroAt.value.z){world();return}
-      // Only the car's own part of the picture can hide anything.
-      const h=u.heroAt.value;gl.setRenderTarget(into);gl.clear();
-      into.scissor.set(Math.floor(h.x*into.width),Math.floor(h.y*into.height),Math.ceil(h.z*into.width)+1,Math.ceil(h.w*into.height)+1);into.scissorTest=true;
-      const wipe=gl.autoClear;gl.autoClear=false;gl.setRenderTarget(into);mask.render(gl);into.scissorTest=false;gl.autoClear=wipe;gl.autoClearDepth=false;world();
-    }finally{gl.autoClearDepth=true;camera.layers.mask=mask0;gl.setRenderTarget(null)}
+      camera.layers.enable(heroLayer);camera.updateMatrixWorld();
+      gl.setRenderTarget(into);gl.clear();gl.render(scene,camera);
+    }finally{camera.layers.mask=mask0;gl.setRenderTarget(null)}
+
   }
   if(import.meta.env.DEV)Object.assign(window,{display:u,displayParts:{gatherUp,material,occlude}});
   return {
@@ -495,9 +526,9 @@ export function createDisplay(){
     /** Everything once, unseen, so that no first drawing falls into a drive. */
     rehearse(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,scale:number,c:Controls){draw(gl,scene,camera,prepare(gl,scale,c.quality),c,c.mode==="cockpit"||c.mode==="wide",scale)},
     render(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,scale:number,c:Controls){
-      sharp2k=!!c.twoK;burning=!!c.nitroGlow;tight=!!c.tight;bulk=vehicleSpecs[c.car];u.gathered.value=c.quality==="low"||c.plain?0:1;const into=prepare(gl,scale,c.quality),s=c.here as Drive|undefined,inside=c.mode==="cockpit"||c.mode==="wide";
+      sharp2k=!!c.twoK;burning=!!c.nitroGlow;tight=!!c.tight;bulk=vehicleSpecs[c.car];u.gathered.value=0;const into=prepare(gl,scale,c.quality),s=c.here as Drive|undefined,inside=c.mode==="cockpit"||c.mode==="wide";
       // More points are needed the smaller the world is drawn.
-      step=(step+1)%Math.max(8,Math.min(32,Math.round(8/(scale*scale))));dither.value=u.gathered.value?step:0;nudge.set((halton(step+1,2)-.5)/into.width,(halton(step+1,3)-.5)/into.height);u.outTexel.value.set(1/size.x,1/size.y);
+      step=0;dither.value=0;nudge.set(0,0);u.outTexel.value.set(1/size.x,1/size.y);
       draw(gl,scene,camera,into,c,inside,scale);
       const lens=camera as T.PerspectiveCamera,time=performance.now(),apart=time-drawnAt;drawnAt=time;
       now.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse);eye.setFromMatrixPosition(lens.matrixWorld);
@@ -505,27 +536,38 @@ export function createDisplay(){
       const cut_=fresh||apart>120||eye.distanceTo(seen)>9;fresh=false;seen.copy(eye);
       settleMovers(last,now);u.previousView.value.copy(last);gatherUp.uniforms.before.value.copy(last);u.travel.value.copy(last).multiply(inverse1.copy(now).invert());gatherUp.uniforms.back.value.copy(inverse1);u.worldBack.value.copy(inverse1);last.copy(now);
       const night=c.time==="night",wet=c.weather==="rain"||c.weather==="rain-4k";
-      u.mist.value.set(c.quality==="low"||!s?0:wet?(night?.0038:.0042):night?.0008:c.time==="evening"?.0018:.00075,
+      u.mist.value.set(c.quality==="low"||!s?0:wet?(night?.0015:.0018):night?.00035:c.time==="evening"?.0008:.00035,
         s?groundHeight(s.map,s.x,s.z):0,0,0);
       u.mistColor.value.set(night?"#303d51":wet?"#a2b8c8":c.time==="evening"?"#ebbb91":"#adc7d8");
-      const simulatedGlass=inside;
-      if(c.wipers)wiperPhase=(wiperPhase+Math.min(apart/1000,.05)*.85)%1;
-      wipe=T.MathUtils.damp(wipe,c.wipers?Math.sin(Math.PI*wiperPhase)**2:0,c.wipers?18:1.4,Math.min(apart/1000,.05));
-      u.glass.value.set(simulatedGlass&&wet?s?.wetness??1:0,time*.001,(s?.speed??0)/220,simulatedGlass?1:0);
-      u.glassWipe.value=wipe;
-      const pace=T.MathUtils.smoothstep(s?.speed??0,18,120),nitro=s?.nitroActive&&!inside?1:0;
-      // The shutter stays open for the same time at any frame rate.
-      const blur=c.motionBlur??"off";u.film.value=blur==="film"?1:0;
-      if(u.gathered.value)shadeCorners(gl,lens,into,c);
-      if(u.gathered.value)gather_(gl,cut_,c.weather==="clear"?0:.16);
-      u.strength.value=!cut_&&s&&c.quality!=="low"&&blur!=="off"&&pace>0?T.MathUtils.clamp(16.7/Math.max(6,apart),.3,1.5)*(inside?.35:c.mode==="front"?.12:.85)*pace:0;
-      kick+=(nitro-kick)*(1-Math.exp(-Math.min(apart,60)*.006));u.rush.value=blur==="off"||inside||c.mode==="front"?0:kick*.022+.006*T.MathUtils.smoothstep(s?.speed??0,110,245);
+      const frameTime=Math.min(Math.max(0,apart/1000),.05);
+      if(c.wipers||wiperPhase>0)wiperPhase=(wiperPhase+frameTime*.72)%1;
+      if(!c.wipers&&wiperPhase<.04)wiperPhase=0;
+      wipe=Math.sin(Math.PI*wiperPhase)**2;
+      coverage=c.wipers?Math.max(wipe,coverage-frameTime*.35):Math.max(0,coverage-frameTime*.44);
+      glassWet=T.MathUtils.damp(glassWet,wet?1:0,wet?3:.55,frameTime);
+      glassClock+=frameTime*T.MathUtils.lerp(.24,-.65,T.MathUtils.clamp((s?.speed??0)/120,0,1));
+      const pane=rigAt&&inside?paneFor(c.car):null;
+      u.glass.value.set(pane?glassWet:0,glassClock,(s?.speed??0)/220,pane?1:0);u.glassWipe.value=wipe;u.glassCoverage.value=coverage;
+      u.glassLight.value.set(night?"#6689a0":c.time==="evening"?"#e0bf98":"#b6d5dc").multiplyScalar(night?1.05:1.3);
+      if(pane&&rigAt){
+        rigAt.updateWorldMatrix(true,false);
+        u.glassFromClip.value.copy(rigAt.matrixWorld).invert().multiply(lens.matrixWorld).multiply(lens.projectionMatrixInverse);
+        u.glassToView.value.copy(lens.matrixWorldInverse).multiply(rigAt.matrixWorld);
+        u.glassEye.value.copy(eye).applyMatrix4(cut.copy(rigAt.matrixWorld).invert());
+        u.glassShape.value.set(pane.bottomY,pane.topY,pane.bottomZ,pane.topZ);u.glassWidth.value.set(pane.bottomHalf,pane.topHalf);
+      }
+      // Never blur a moving windshield or use history. Only a deliberate,
+      // subtle peripheral shutter option in exterior views is retained.
+      const blur=c.motionBlur??"off",pace=T.MathUtils.smoothstep(s?.speed??0,35,160),nitro=s?.nitroActive&&!inside?1:0;
+      u.film.value=0;u.rush.value=0;u.strength.value=!cut_&&!inside&&c.mode==="chase"&&blur==="edges"?.20*pace:0;
+      u.aoEnabled.value=c.quality!=="low"&&(c.strain??0)===0?1:0;
+      if(u.aoEnabled.value){shadeCorners(gl,lens,into,c);u.ao.value=shadeTarget.texture;}
       // In full daylight nothing outshines the sky, so the soft halos are left out with their five passes.
       u.glow.value=c.quality==="low"?0:c.time==="night"?.72:c.time==="evening"?.44:c.weather==="clear"&&!nitro&&!c.lights?0:.22;
       if(u.glow.value)halo(gl);
       // At 2K the screen has pixels enough that stepped edges barely show.
-      u.lean.value=tight&&size.x*size.y>1.5e6?1:0;
-      u.sharp.value=.16+.22*(1-scale);
+      u.lean.value=1;
+      u.sharp.value=.25+.15*(1-scale);
       u.shade.value=inside?.22:.10;
       quad.render(gl);
       return into;

@@ -12,7 +12,6 @@ import { badgeTexture, brandOf, type Brand } from "./Badge";
 import { visorSpace, withoutPieces } from "./pieces";
 import ranges from "./wheel.json";
 import {
-  WindshieldEffects,
   type WindshieldSurface,
 } from "../citydrive/WindshieldEffects";
 
@@ -528,11 +527,7 @@ export function Porsche({
       }}
         object={car.body}
       />
-      <WindshieldEffects
-        surface={car.windshield}
-        controls={controls}
-        sim={sim}
-      />
+
     </group>
   );
 }

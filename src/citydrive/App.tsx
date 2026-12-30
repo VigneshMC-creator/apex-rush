@@ -534,7 +534,7 @@ export function App() {
     c.keys.clear();
     changeCar(rain?"bmw-e30":"bmw-m2");changeTime(rain?"night":"day");changeWeather(rain?"rain":"clear");
     c.quality=c.quality==="low"?"medium":c.quality;setQuality(c.quality);
-    c.motionBlur="film";setBlur("film");storeBlur("film");
+    c.motionBlur="off";setBlur("off");storeBlur("off");
     c.neonColor=rain?"amber":"blue";setNeonColor(c.neonColor);
     if(c.map!=="kaido")c.travel?.("kaido");
     const place=openPlaces.find(p=>p.name===(rain?"Hoshina City":"Shiokaze Coast"));
@@ -734,7 +734,7 @@ export function App() {
             </Group>
             <Group title="Camera" wide><Slider label="Car size in chase view" value={chaseSize} min={80} max={140} step={5} onChange={v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)}}/><Slider label="Camera tilt in bends" value={tilt} min={0} max={10} step={1} format={v=>v?v+"°":"Off"} onChange={v=>{controls.current.chaseTilt=v;setTilt(v);storeTilt(v)}}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,{cockpit:"Cockpit",chase:"Chase",front:"Front",side:"Side",orbit:"Orbit",fpv:"Road",wide:"Dash",drone:"Drone"}[v]] as const)} onChange={cameraView}/></Group>
             <Group title="Motion blur" wide>
-              <Segment label="Motion blur" value={blur} options={[["off","Off"],["edges","Edges only"],["film","Film"]]} onChange={v=>{controls.current.motionBlur=v;setBlur(v);storeBlur(v)}}/>
+              <Segment label="Motion blur" value={blur} options={[["off","Off"],["edges","Subtle edges"]]} onChange={v=>{controls.current.motionBlur=v;setBlur(v);storeBlur(v)}}/>
               <p className="menu-hint">{{off:"Everything stays sharp at any speed.",edges:"The road ahead stays sharp. Only what rushes past at the edges streaks.",film:"The whole picture streaks at speed, like a film camera."}[blur]}</p>
             </Group>
             <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Resolution adapts to keep driving smooth.</p></Group>

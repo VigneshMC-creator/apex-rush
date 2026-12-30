@@ -58,7 +58,7 @@ import { ExhaustFlames } from "./ExhaustFlames";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
 import type { Settings,NeonColor, Weather } from "./settings";
-import { Rainfall, WindshieldRain } from "./Rain";
+import { Rainfall } from "./Rain";
 export type Controls = {
   friends?:Friends;
   race?:Race;
@@ -452,24 +452,24 @@ function DriveSceneImpl({
         a.v.z -= seat.current * (1 - zoom);
         // Belts give a little: braking carries the head forward, power presses
         // it back, and a corner pushes it towards the outside.
-        a.v.z += force.surge * .0042 * (1 - zoom);
-        a.v.x += force.sway * .0030 * (1 - zoom);
-        a.v.y -= Math.abs(force.sway) * .0007 * (1 - zoom);
+        a.v.z += force.surge * .0012 * (1 - zoom);
+        a.v.x += force.sway * .0008 * (1 - zoom);
+        a.v.y -= Math.abs(force.sway) * .0002 * (1 - zoom);
       }
       g.updateWorldMatrix(true, false);
       camera.position.copy(g.localToWorld(a.v));
       // Seated views keep the horizon: the eyes take up most of the body's roll and
       // pitch, so the cabin leans around the driver instead of the world tipping over.
       const seated=c.mode==="cockpit"||c.mode==="wide"||c.mode==="fpv";
-      const mount=cameraMount.current,frame=Math.min(dt,.05);
-      if(mount.fresh){mount.y=g.position.y;mount.pitch=g.rotation.x;mount.roll=g.rotation.z;mount.yaw=yaw;mount.fresh=false;}
-      mount.y=T.MathUtils.damp(mount.y,g.position.y,8,frame);
+      const mount=cameraMount.current,frame=Math.min(dt,.1),roadY=street.height+.72;
+      if(mount.fresh){mount.y=roadY;mount.pitch=g.rotation.x;mount.roll=g.rotation.z;mount.yaw=yaw;mount.fresh=false;}
+      mount.y=T.MathUtils.damp(mount.y,roadY,6,frame);
       mount.yaw+=Math.atan2(Math.sin(yaw-mount.yaw),Math.cos(yaw-mount.yaw))*(1-Math.exp(-10*frame));
       mount.pitch=T.MathUtils.damp(mount.pitch,g.rotation.x,5,frame);
       mount.roll=T.MathUtils.damp(mount.roll,g.rotation.z,5,frame);
       if(seated){
-        camera.position.y+=.72*(mount.y-g.position.y);
-        a.level.setFromEuler(a.e.set(mount.pitch*.26,g.rotation.y,mount.roll*.12,"YXZ"));
+        camera.position.y+=.94*(mount.y-g.position.y);
+        a.level.setFromEuler(a.e.set(mount.pitch*.10,g.rotation.y,mount.roll*.035,"YXZ"));
       }
       camera.quaternion
         .copy(seated?a.level:g.quaternion)
@@ -512,7 +512,7 @@ function DriveSceneImpl({
         const accel=T.MathUtils.clamp(s.surge,-13,11);
         swing.pull=T.MathUtils.damp(swing.pull,s.crashed?0:accel*(accel<0?.046:.050)+(s.nitroActive?.34:0),s.nitroActive?3.2:1.9,step);
         const theta =
-          (chasing?swing.yaw:c.mode==="front"?mount.yaw:g.rotation.y) +
+          mount.yaw +
           (c.mode === "front"
             ? Math.PI + 0.5
             : c.mode === "side"
@@ -524,7 +524,7 @@ function DriveSceneImpl({
         const spec = vehicleSpecs[car];
         const zoom=c.mobileView?c.mobileZoom??1.12:1;
         const radius = c.mode==="drone"?((c.mobileView?9:12)+pace*4)/zoom:
-          ((chasing ? (2.82+.22*T.MathUtils.smoothstep(s.speed,170,270)+swing.pull+(spec.height>1.7?.62:0))/(c.chaseSize??1) : 3) + spec.halfLength) *
+          ((chasing ? (2.82+(spec.height>1.7?.62:0))/(c.chaseSize??1) : 3) + spec.halfLength) *
           (c.mobileView?((camera as T.PerspectiveCamera).aspect<1?1.05:.88)/zoom:Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1)));
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
@@ -562,9 +562,9 @@ function DriveSceneImpl({
         }
         // Looking just ahead of the car's nose moves the car off centre in bends.
         // It tracks the road the car is about to take: further ahead with speed, and into the bend.
-        const free=Math.max(0,1-Math.abs(look.current.x)*.9),lead=c.mode==="drone"?4+pace*3:chasing?(4+2.6*pace)*free:0;
+        const free=Math.max(0,1-Math.abs(look.current.x)*.9),lead=c.mode==="drone"?4:chasing?4*free:0;
         swing.look=T.MathUtils.damp(swing.look,chasing?T.MathUtils.clamp(swing.turning*.42,-.30,.30)*T.MathUtils.smoothstep(s.speed,6,45)*free:0,3.2,step);
-        const towards=yaw+swing.look;
+        const towards=mount.yaw;
         a.v.set(g.position.x-lead*Math.sin(towards),mount.y+spec.height*.06,g.position.z-lead*Math.cos(towards));
         if(chasing){
           const reach=Math.hypot(a.v.x-camera.position.x,a.v.z-camera.position.z);
@@ -575,7 +575,7 @@ function DriveSceneImpl({
         if(chasing){
           // It leans into the bend like a camera on a flying crane: more with the pull of the
           // corner, never past the angle set in the menu, and in one soft movement either way.
-          const most=T.MathUtils.degToRad(c.chaseTilt??5),pull=swing.turning*s.speed/3.6,aim=s.crashed?0:most*Math.tanh(pull/6.5)*free;
+          const most=T.MathUtils.degToRad(c.chaseTilt??0),pull=swing.turning*s.speed/3.6,aim=s.crashed?0:most*Math.tanh(pull/6.5)*free;
           for(let k=0;k<4;k++){const q=step/4;swing.bankRate+=((aim-swing.bank)*2.6*2.6-swing.bankRate*2*2.6)*q;swing.bank+=swing.bankRate*q}
           camera.rotateZ(swing.bank);
         }
@@ -583,14 +583,14 @@ function DriveSceneImpl({
       const view=lens.current,now=performance.now()/1000;
       // The driver's eyes lead into a corner and the head leans against it.
       view.turn=T.MathUtils.damp(view.turn,T.MathUtils.clamp(s.renderSteer*1.1+s.yawRate*.1,-.3,.3),5,Math.min(dt,.05));
-      if(c.mode==="cockpit"||c.mode==="wide"){camera.rotateY(view.turn*.22*(1-zoom));camera.rotateZ(-view.turn*.04)}
+      // The driver can look freely; no artificial corner steering of the view.
       const surface=roadSurface(map,s.x,s.z);
       view.rough=T.MathUtils.damp(view.rough,surface==="grass"?1:0,9,Math.min(dt,.05));
       view.shake*=Math.exp(-Math.min(dt,.05)*4.6);
       c.phoneWheel?.buzz(view.shake*.9+view.rough*Math.min(1,s.speed/60)*.22);
       rumble(performance.now(),view.shake*.9+view.rough*Math.min(1,s.speed/60)*.35,Math.max(0,s.tireSlip-.12)*.7+s.wheelspin*.03);
       // Only a crash shakes the picture. At speed the shot stays as steady as a camera car.
-      const kick=view.shake*view.shake*(c.mode==="front"?.022:.045);
+      const kick=0; // impacts remain in the vehicle and haptics, never shake the lens
       if(kick>.0004){
         const wave=(a:number,b:number)=>Math.sin(now*a)+.6*Math.sin(now*b+1.7);
         camera.position.x+=wave(12,19)*kick*.6;camera.position.y+=wave(15,23)*kick;
@@ -610,7 +610,7 @@ function DriveSceneImpl({
             Math.min(39, Math.max(9, camera.aspect * 24)) * focus.current
           : outside(c.mode)
             ? (c.mode === "chase" ? (c.mobileView?64:60) : (c.mobileView?50:47))
-            : 65) + (c.mode==="chase"?4*T.MathUtils.smoothstep(s.speed,60,240):c.mode==="front"?0:Math.min(3, s.speed / 85))+(s.nitroActive&&c.mode==="chase"?3:0)-(c.mobileView&&!outside(c.mode)?((c.mobileZoom??1.12)-1)*22:0);
+            : 65) -(c.mobileView&&!outside(c.mode)?((c.mobileZoom??1.12)-1)*22:0);
       // Perspective projection scales with the cotangent of half the FOV.
       // Magnify the close-up exterior views without changing the car's dimensions.
       const targetFov = !c.mobileView && outside(c.mode) && c.mode!=="chase" && c.mode!=="drone"
@@ -741,7 +741,7 @@ function DriveSceneImpl({
         <Indicators controls={controls} />
         <CrashFX sim={sim} controls={controls} />
         <ExhaustFlames sim={sim} controls={controls} />
-        {car === "amg" && <WindshieldRain car={car} controls={controls} sim={sim} />}
+
         {car !== "porsche" && <PlayerVehicle key={car} id={car} controls={controls} sim={sim}/>}
         {car==="porsche" && loadPorscheExterior && <Exterior controls={controls} sim={sim}/>}
         {car!=="amg" && loadCabin && <group ref={cabin} name="Cabin">{hasOwnCabin(car)?<OwnCabin key={car} id={car} controls={controls} sim={sim}/>:<Porsche key={car} controls={controls} sim={sim}/>}</group>}

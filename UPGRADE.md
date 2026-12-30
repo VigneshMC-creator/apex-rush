@@ -34,3 +34,9 @@ The build splits the compressed Porsche cabin GLB only if it exceeds 25 MiB; Por
 - Wave slope and shore foam shader, layered object grain and bump detail, improved rain tyre spray.
 - Cockpit window transmission, subtle green-grey tint and rain refraction with swept clearing, reduced front-view motion blur.
 - Rendering stays on the existing Three.js WebGL2 pipeline with adaptive resolution and native hero pass. New scenery is merged or instanced and distance culled.
+
+## Stable camera and realistic windshield update
+- Render one coherent current-frame scene and depth buffer. Disable projection jitter, temporal upscaling/ghosting and separate hero compositing; MSAA and spatial sharpening replace temporal gathering. The existing AO and HDR bloom remain.
+- Remove automatic cabin head-turn, impact camera shake, speed FOV and chase distance pumping. Camera tilt and motion blur default off with migrated settings.
+- Raked vehicle-specific windshield plane intersection clips glass against actual cabin depth. Green-grey transmission, darker sun strip, ceramic fringe, dashboard reflection, glass-local sliding water beads with current-frame optical refraction, curved glints, wet streaks and wiper swept clearing.
+- Quantize adaptive drawing resolution and hold it until sustained load, preventing repeated texture size changes.

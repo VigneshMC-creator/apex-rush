@@ -253,3 +253,14 @@ test("steering preserves parking lock and progressively restricts motorway wheel
   assert.equal(wheel,0);
   assert.ok(impactSeverity(2)<.1&&impactSeverity(18)>.72);
 });
+
+import {paneFor,paneHit} from "../src/citydrive/Windshield.ts";
+test("cockpit glass lies in chassis space and leaves the instrument panel and side views uncoated",()=>{
+  const p=paneFor("bmw-m2"),eye=[.372,.45,.24];
+  const hit=paneHit(p,eye,[0,0,-1]);
+  assert.ok(hit&&hit.u>.5&&hit.u<.9&&hit.v>.25&&hit.v<.75&&hit.t>.3);
+  assert.equal(paneHit(p,eye,[0,-1,-.4]),null);
+  assert.equal(paneHit(p,eye,[2,0,-.1]),null);
+  assert.equal(paneHit(p,eye,[0,0,1]),null);
+  for(const car of cars){const glass=paneFor(car);assert.ok(glass.topY>glass.bottomY&&glass.topZ>glass.bottomZ&&glass.topHalf<glass.bottomHalf);}
+});

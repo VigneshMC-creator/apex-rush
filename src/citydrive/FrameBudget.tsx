@@ -15,7 +15,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
   useLayoutEffect(()=>{raycaster.layers.enable(heroLayer)},[raycaster]);
   const display=useMemo(createDisplay,[]);
   const state=useMemo(()=>({
-    pending:0,dpr:0,signature:"",scale:.75,eased:false,lean:0,easy:0,strained:0,hard:0,rest:0,choice:"",
+    pending:0,dpr:0,signature:"",scale:.75,scaleHold:0,eased:false,lean:0,easy:0,strained:0,hard:0,rest:0,choice:"",
     start:0,elapsed:0,cpu:0,frames:0,gpu:0,samples:[] as number[],
     query:null as WebGLQuery|null,active:false,
     look:"",things:0,warm:null as ReturnType<typeof startShaders>|null,known:-1,calm:0,began:0,settled:0,
@@ -48,7 +48,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       const choice=c.quality+c.twoK;if(choice!==state.choice){state.choice=choice;state.eased=false;state.lean=0}
       const limit=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
       state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean);
-      state.scale=startScale(c.quality,width*height*state.pending**2);
+      state.scale=Math.max(c.quality==="high"?.82:c.quality==="medium"?.75:.60,startScale(c.quality,width*height*state.pending**2));state.scaleHold=0;
       state.frames=state.elapsed=state.cpu=state.samples.length=0;state.gpu=0;
     }
     if(state.pending){screenDpr.value=state.dpr=state.pending;state.pending=0}
@@ -111,7 +111,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       dpr:gl.getPixelRatio(),scale:state.scale,drawn:[image.width,image.height],...gl.info.render,...gl.info.memory,
     }});
     // Give up the finest edge smoothing before any sharpness, and take it back late.
-    const range=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
+    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),range:[number,number]=[Math.max(base[0],c.quality==="high"?.78:c.quality==="medium"?.70:.55),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
     if(load>1.06)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
     // Still too slow at the smallest size: leave out effects, one after the other, and take
     // them back only after a long calm, so that nothing flickers on and off.
@@ -133,7 +133,16 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       state.pending=Math.max(Math.min(1,full),full*(1-.11*state.lean));state.strained=0;
       state.scale=Math.min(1,state.scale*(state.dpr||full)/state.pending);state.gpu=0;state.frames=state.elapsed=state.cpu=state.samples.length=0;return;
     }
-    state.scale=scaleForBudget(c.quality,state.scale,state.gpu,fps,range);
+    // Resolution changes are rare, quantised, and only after a persistent load.
+    // This avoids sharpness pumping and framebuffer rebuilds on every small bend.
+    const proposed=scaleForBudget(c.quality,state.scale,state.gpu,fps,range);
+    if(Math.abs(proposed-state.scale)>.027){
+      state.scaleHold++;
+      if(state.scaleHold>=4){
+        state.scale=Math.max(least,Math.min(most,Math.round(proposed*20)/20));
+        state.scaleHold=0;
+      }
+    }else state.scaleHold=0;
     state.frames=state.elapsed=state.cpu=state.samples.length=0;
   },1);
   return null;
