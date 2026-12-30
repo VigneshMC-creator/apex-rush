@@ -42,6 +42,11 @@ for (const name of ["porsche_911_with_interior.glb", "exterior.glb"]) {
   const body = Buffer.alloc(8);
   body.writeUInt32LE(offset);
   body.write("BIN",4);
-  writeFileSync("dist/"+name,Buffer.concat([header,metadata,body,...blocks]));
+  const packed=Buffer.concat([header,metadata,body,...blocks]);
+  if(packed.length>25*1024*1024){
+    const cutoff=20*1024*1024;
+    writeFileSync("dist/"+name,packed.subarray(0,cutoff));
+    writeFileSync("dist/"+name+".tail",packed.subarray(cutoff));
+  }else writeFileSync("dist/"+name,packed);
   console.log(name,source.length,"->",header.readUInt32LE(8));
 }

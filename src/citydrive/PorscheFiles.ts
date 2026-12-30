@@ -40,6 +40,14 @@ async function fetchModel(path:string){
     }
     downloadedAsset(path,bytes,total);
   }
+  // Static hosting limits individual files to 25 MiB. The normal GLB header
+  // still describes its full length; fetch the continuation only when needed.
+  if(path===cockpit&&total>bytes){
+    const tail=await fetch(path+".tail");
+    if(!tail.ok)throw Error("Could not load vehicle continuation");
+    const rest=new Uint8Array(await tail.arrayBuffer());
+    chunks.push(rest);bytes+=rest.length;downloadedAsset(path,bytes,total);
+  }
   if(total!==bytes)throw Error("Incomplete vehicle file");
   const buffer=new Uint8Array(bytes);
   let offset=0;

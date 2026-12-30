@@ -147,7 +147,7 @@ export function WindshieldRain({ car, controls, sim }: RainProps & { car: Car })
             vec3 water = mix(vec3(.18, .32, .44), vec3(.91, .98, 1.), glint);
             float edge = smoothstep(0., .035, vGlass.x) * smoothstep(0., .035, 1. - vGlass.x)
               * smoothstep(0., .045, vGlass.y) * smoothstep(0., .042, 1. - vGlass.y);
-            float opacity = max(arms * .94, droplet * (.33 + .52 * glint));
+            float opacity = max(arms * .94, droplet * (.08 + .18 * glint));
             gl_FragColor = vec4(mix(water, vec3(.020, .027, .035), arms), opacity * edge);
           }`}
       />

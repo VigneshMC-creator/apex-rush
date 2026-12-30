@@ -247,7 +247,8 @@ export function weathered(material:T.MeshStandardMaterial,night:{value:number}){
         float propFlat=smoothstep(.6,.9,abs(propUp)),propNear=1.-smoothstep(25.,120.,length(vViewPosition));
         float streak=landNoise(vec2((propPoint.x+propPoint.z)*4.3,propPoint.y*.55)),mottle=landNoise(propPoint.xz*1.3+propPoint.y*.7);
         float grit=landNoise((propPoint.xz+propPoint.y)*23.)*propNear;
-        diffuseColor.rgb*=mix(.78+.34*streak,.86+.24*mottle,propFlat)*(.78+.12*grit);
+        float broad=landNoise(propPoint.xz*.19+propPoint.y*.15);
+        diffuseColor.rgb*=mix(.78+.34*streak,.86+.24*mottle,propFlat)*(.80+.20*grit)*(.86+.24*broad);
         if(propUp>.95&&vColor.g>vColor.r*1.1){
           // A mown park lawn, not paving.
           diffuseColor.rgb*=(.72+.36*landNoise(propPoint.xz*.21))*(.70+.60*landNoise(propPoint.xz*9.)*propNear+.30*(1.-propNear));
@@ -255,7 +256,8 @@ export function weathered(material:T.MeshStandardMaterial,night:{value:number}){
           vec2 slab=fract(propPoint.xz/.6),w=fwidth(propPoint.xz/.6)+.001;vec2 gap=smoothstep(vec2(.0),w+.025,min(slab,1.-slab));
           float shade=.88+.22*landHash(floor(propPoint.xz/.6));diffuseColor.rgb*=mix(1.,mix(.62,1.,min(gap.x,gap.y))*shade,propNear)*(.46+.3*landNoise(propPoint.xz*.35));
         }`)
-      .replace("#include <roughnessmap_fragment>","float roughnessFactor=roughness*(.88+.24*mottle);");
+      .replace("#include <roughnessmap_fragment>","float roughnessFactor=roughness*(.88+.24*mottle);")
+      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal=normalize(normal+vec3(dFdx(grit),dFdy(grit),0.)*.30*propNear);");
   };
   return material;
 }

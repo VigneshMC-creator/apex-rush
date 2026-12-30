@@ -151,7 +151,7 @@ export function roadFinish(
         `#include <roughnessmap_fragment>
         vec2 roadXZ = roadPoint.xz;
         // Separate metres-scale resurfacing from the exposed millimetre-scale aggregate.
-        float patchTone = roadNoise(roadXZ * .43) - .5;
+        float patchTone = .48*roadNoise(roadXZ*.13)+.34*roadNoise(roadXZ*.43)+.18*roadNoise(roadXZ*1.9)-.5;
         float grit = roadNoise(roadXZ * 13.) - .5;
         float footprintSize = max(length(dFdx(roadXZ)), length(dFdy(roadXZ)));
         float nearby = 1. - smoothstep(8., 45., length(vViewPosition));
@@ -159,7 +159,7 @@ export function roadFinish(
         float aggregateFade = 1. - smoothstep(.006,.033,footprintSize);
         float wear = roadNoise(roadXZ * vec2(.22,.078)) - .5;
         diffuseColor.rgb *= .98 + wear*.13 + patchTone*.27 + nearby*grit*.23 + aggregate*aggregateFade*.30;
-        roughnessFactor = clamp(.90 + patchTone*.10 + grit*.06, .80, .99);
+        roughnessFactor = clamp(.85 + patchTone*.16 + grit*.06, .70, .99);
         // World-space seams with variable wear and antialiased edges.
         float gap = abs(fract((roadXZ.y + roadXZ.x*.31 + patchTone*.61 +
           (roadNoise(roadXZ*3.8)-.5)*.21 + grit*.047) / 11.)-.5)*11.;
@@ -186,7 +186,7 @@ export function roadFinish(
           stream = sin(roadXZ.x * 23. + sin(roadXZ.y * 4. - roadTime * 7.))
             * cos(roadXZ.y * 3.4 - roadTime * 5.3);
           diffuseColor.rgb *= 1. - .32 * roadWetness - water * .12;
-          roughnessFactor = mix(roughnessFactor, .45 - .22 * water + .017 * stream, roadWetness);
+          roughnessFactor = mix(roughnessFactor, mix(.20,.025,smoothstep(.42,.90,water)) + .008*stream, roadWetness);
         }`,
       )
       .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
@@ -200,7 +200,7 @@ export function roadFinish(
         `#if defined(USE_NORMALMAP_TANGENTSPACE) && defined(USE_MAP)
           vec3 stones = texture2D(normalMap, vNormalMapUv).xyz
             - textureGrad(normalMap, vNormalMapUv, roadX * roadBlur, roadY * roadBlur).xyz;
-          normal = normalize(tbn * vec3(stones.xy * 2. * normalScale, 1.));
+          normal = normalize(tbn * vec3(stones.xy * 2. * normalScale * mix(1.25,.46,roadWetness), 1.));
         #else
           #include <normal_fragment_maps>
         #endif
@@ -220,8 +220,14 @@ export function roadFinish(
             * (1. - smoothstep(.20, .85, abs(dot(roadPlane, vec4(roadPoint, 1.)))))
             * (1. - smoothstep(32., 78., length(vViewPosition)));
           float fresnel = .13 + .51 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
-          vec3 mirrorColor = texture2D(roadMirror, clamp(mirrorUV, 0., 1.)).rgb;
-          outgoingLight = mix(outgoingLight, mirrorColor * .86, fade * water * fresnel);
+          vec2 spread = vec2(.020,.032)*roughnessFactor;
+          vec3 mirrorColor = texture2D(roadMirror, clamp(mirrorUV, 0., 1.)).rgb*.40;
+          mirrorColor += .15*(texture2D(roadMirror,clamp(mirrorUV+vec2(spread.x,0.),0.,1.)).rgb
+            +texture2D(roadMirror,clamp(mirrorUV-vec2(spread.x,0.),0.,1.)).rgb
+            +texture2D(roadMirror,clamp(mirrorUV+vec2(0.,spread.y),0.,1.)).rgb
+            +texture2D(roadMirror,clamp(mirrorUV-vec2(0.,spread.y),0.,1.)).rgb);
+          // Standing water reflects more sharply than merely damp aggregate.
+          outgoingLight = mix(outgoingLight, mirrorColor * .86, fade * roadWetness * mix(.28,1.,water) * fresnel);
         }
         // Twin pools of reflected light follow the actual road surface.
         vec2 deltaTail = roadXZ - rearLights.xy;

@@ -344,6 +344,11 @@ export function openTunnelBlend(x:number,z:number){
 }
 
 /** Terrain heights on a 4 m grid, cut and filled around the road network. */
+export const coastFuel={x:-300,z:1559,y:6.05,halfX:32,halfZ:20};
+export const coastFuelNearby=(x:number,z:number)=>Math.abs(x-coastFuel.x)<55&&Math.abs(z-coastFuel.z)<48;
+export const coastFuelPump=(x:number,z:number)=>Math.abs(x-coastFuel.x)<17&&Math.abs(z-coastFuel.z)<9&&Math.abs(z-coastFuel.z)>1.5;
+export const coastForecourt=(x:number,z:number)=>Math.abs(x-coastFuel.x)<=coastFuel.halfX&&Math.abs(z-coastFuel.z)<=coastFuel.halfZ;
+const fuelSolids=[{x:-322,z:1571,halfX:8,halfZ:5},...[-310,-300,-290].map(x=>({x,z:1559,halfX:.65,halfZ:.55})),...[-315,-285].flatMap(x=>[1551,1567].map(z=>({x,z,halfX:.35,halfZ:.35})))];
 function buildTerrain(){
   const size=worldGrid,h=new Float32Array(size*size),near=new Uint8Array(size*size);
   // Natural relief is smooth, so evaluate every 8 m and interpolate between.
@@ -400,6 +405,11 @@ function buildTerrain(){
         else{near[k]=1;h[k]=max(h[k],road.y[n]+9.8)}
       }
   }
+  for(let j=Math.floor((1535+worldHalf)/worldCell);j<=Math.ceil((1586+worldHalf)/worldCell);j++)for(let i=Math.floor((-340+worldHalf)/worldCell);i<=Math.ceil((-260+worldHalf)/worldCell);i++){
+    const x=i*worldCell-worldHalf,z=j*worldCell-worldHalf,k=j*size+i;
+    const d=Math.max(Math.abs(x-coastFuel.x)-coastFuel.halfX,Math.abs(z-coastFuel.z)-coastFuel.halfZ);
+    h[k]=mix(coastFuel.y,h[k],smoothstep(d,0,8));
+  }
   return {heights:h,near};
 }
 const terrain=buildTerrain();
@@ -435,6 +445,7 @@ function roadHeight(road:OpenRoad,i:number,t:number){
   return (2*w-3*u+1)*a+(w-2*u+t)*m+(3*u-2*w)*b+(w-u)*n;
 }
 export function openGround(x:number,z:number){
+  if(coastForecourt(x,z))return coastFuel.y+.035;
   if(blockAt(x,z))return pavement;
   const hit=nearestRoad(x,z);
   if(!hit||hit.edge>=shoulder)return terrainAt(x,z);
@@ -444,6 +455,7 @@ export function openGround(x:number,z:number){
 export function openSurface(x:number,z:number):"asphalt"|"grass"|"concrete"{
   const hit=nearestRoad(x,z);
   if(hit&&hit.edge<=.35)return "asphalt";
+  if(coastForecourt(x,z))return "concrete";
   const block=blockAt(x,z);
   return block&&!block.park?"concrete":"grass";
 }
@@ -565,7 +577,7 @@ const coastLine=(x:number)=>{
   return coastRoad.z[low];
 };
 const houseCells=new Map<number,OpenSolid[]>();
-for(const solid of [...openHouses,...openBuildings,...openPoles,...landmarkSolids]){
+for(const solid of [...openHouses,...openBuildings,...openPoles,...landmarkSolids,...fuelSolids]){
   for(let a=floor((solid.x-solid.halfX-6)/treeTile);a<=floor((solid.x+solid.halfX+6)/treeTile);a++)
     for(let b=floor((solid.z-solid.halfZ-6)/treeTile);b<=floor((solid.z+solid.halfZ+6)/treeTile);b++){
       const key=cellKey(a,b),list=houseCells.get(key);if(list)list.push(solid);else houseCells.set(key,[solid]);
@@ -578,7 +590,7 @@ export function treesIn(a:number,b:number):Tree[]{
   const list:Tree[]=(avenueTrees.get(key)??[]).slice(),step=6.4,solids=houseCells.get(key)??[];
   for(let n=0;n<100;n++){
     const u=n%10,v=floor(n/10),id=hash(a*131+u,b*137+v),x=a*treeTile+(u+.1+.8*id)*step,z=b*treeTile+(v+.1+.8*hash(a*71+u,b*53+v+900))*step;
-    if(abs(x)>worldHalf-8||abs(z)>worldHalf-8||inWild(x,z))continue;
+    if(abs(x)>worldHalf-8||abs(z)>worldHalf-8||inWild(x,z)||coastFuelNearby(x,z)||Math.abs(x+350)<45&&z>1580&&z<1710)continue;
     const snow=snowMask(x,z),desert=desertMask(x,z);if(desert>.35&&hash(a*5+u,b*9+v)>.05)continue;
     const city=cityMask(x,z),field=fieldMask(x,z),woods=smoothstep(fbm(x/170+40,z/170,3),.36,.54);
     const hit=nearestRoad(x,z),edge=hit?.edge??99;
@@ -738,6 +750,8 @@ export const openPlaces:(Spot&{name:string;note:string})[]=[
   {name:"Tanzawa Tunnel",x:1235,z:-835,note:"Mountain bore"},
   {name:"Takamine Pass",x:34,z:-292,note:"Hairpin climb"},
   {name:"Kita Mountains",x:-1250,z:-905,note:"Northern forest"},
+  {name:"Apex Coast Fuel & Parking",x:-300,z:1528,note:"Fuel, parking and rest stop"},
+  {name:"Shiokaze Boatyard",x:-350,z:1527,note:"Marina, dock and boats beside the bay"},
   {name:"Shiokaze Coast",x:-300,z:1520,note:"Seaside cruise"},
   {name:"Frost Summit",x:-120,z:-3200,note:"Hairpins up into the snow"},
   {name:"Pine Hollow",x:760,z:-1840,note:"Quiet road under the peaks"},

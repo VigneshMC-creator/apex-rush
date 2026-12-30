@@ -62,3 +62,27 @@ export function roadTexture(x:number,z:number,surface:"asphalt"|"concrete"|"gras
   const patch=max(0,sin(x*.13+z*.071)+sin(z*.17-x*.05)-1.05);
   return (surface==="concrete"?.0022:.0013)*ripple+.006*patch*sin(z*1.15+x*.9);
 }
+
+
+/** Bicycle geometry with a modest understeer allowance. At parking speeds the
+ * physical rack reaches full lock; at speed the limit follows available tyre
+ * force, rather than retaining a fixed extra angle at motorway speeds. */
+export function steeringLock(speed:number,wheelbase:number,rack:number,grip:number){
+  const v=Math.abs(speed), lateral=Math.max(1,grip*gravity*.95);
+  const geometric=Math.atan(wheelbase*lateral/Math.max(1,v*v));
+  const slipAllowance=.065*smooth(v,3,12)*(1-smooth(v,24,65));
+  return Math.min(rack,geometric+slipAllowance);
+}
+/** A non-overshooting, rate-limited steering rack (rad/s). */
+export function steeringRack(current:number,target:number,speed:number,dt:number,direct=false){
+  const fast=smooth(speed,5,32), returning=Math.abs(target)<Math.abs(current)||current*target<0;
+  const response=(returning?30:9.5-3.4*smooth(speed,22,28))*(direct?3.2:1)*(1-.25*fast);
+  const rate=(returning?2.5:1.65)*(1-.48*fast)*(direct?1.6:1);
+  const change=(target-current)*(1-Math.exp(-response*dt));
+  const next=current+Math.max(-rate*dt,Math.min(rate*dt,change));
+  return Math.abs(target-next)<.00008?target:next;
+}
+/** Severity is based on closing delta-v, not speed along the obstacle. */
+export function impactSeverity(normalSpeed:number,threshold=22){
+  return Math.min(1,Math.max(0,normalSpeed)/threshold);
+}

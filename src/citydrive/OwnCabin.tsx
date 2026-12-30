@@ -34,7 +34,7 @@ export const ownCabins={
   "bmw-x5m":{eye:[-.40,1.42,.10],pitch:.12,wide:[0,1.44,.55],widePitch:.18,dials:{at:[-.418,1.082,-.690],size:[.235,.118],tilt:-.20,style:"digital"},centre:{at:[-.045,1.135,-.612],size:[.262,.098],tilt:-.17,turn:.02,style:"bmw"},mirror:{at:[-.028,1.463,-.488],size:[.205,.056],face:[-.278,-.032,.960]}},
   "mercedes-e":{eye:[-.365,1.17,.14],pitch:.10,wide:[0,1.19,.55],widePitch:.16,centre:{at:[0,.988,-.712],size:[.142,.080],tilt:-.20,style:"star"},mirror:{at:[-.019,1.236,-.362],size:[.250,.068],face:[-.327,-.056,.943]}},
   huracan:{from:"huracan-lp",eye:[-.36,.965,.17],pitch:.08,wide:[0,.98,.42],widePitch:.14,dials:{at:[-.36,.745,-.56],size:[.31,.115],tilt:-.32,style:"sport"},mirror:{at:[-.012,.985,-.434],size:[.178,.036],face:[-.258,-.020,.966]}},
-  "bmw-m2":{from:"bmw-m4",eye:[-.372,1.17,.24],pitch:.10,wide:[0,1.18,.62],widePitch:.16,dials:{at:[-.392,.888,-.553],size:[.285,.112],tilt:-.14,style:"digital"},centre:{at:[-.012,.905,-.484],size:[.262,.098],tilt:-.10,turn:.06,style:"bmw"}},
+  "bmw-m2":{from:"bmw-m4",eye:[.372,1.17,.24],pitch:.10,wide:[0,1.18,.62],widePitch:.16,dials:{at:[-.392,.888,-.553],size:[.285,.112],tilt:-.14,style:"digital"},centre:{at:[-.012,.905,-.484],size:[.262,.098],tilt:-.10,turn:.06,style:"bmw"}},
   // Their source models came without a cockpit, so each borrows one from its closest relative.
   "audi-r8":{from:"huracan-lp",shift:[0,.06,.06],eye:[-.36,1.045,.24],pitch:.08,wide:[0,1.06,.50],widePitch:.14,dials:{at:[-.36,.745,-.56],size:[.31,.115],tilt:-.32,style:"sport"},mirror:{at:[-.012,.985,-.434],size:[.178,.036],face:[-.258,-.020,.966]}},
   defender:{from:"bmw-x5m",shift:[0,.27,-.02],eye:[-.42,1.70,.10],pitch:.12,wide:[0,1.72,.55],widePitch:.18,dials:{at:[-.418,1.082,-.690],size:[.235,.118],tilt:-.20,style:"twin"},centre:{at:[-.045,1.135,-.612],size:[.262,.098],tilt:-.17,turn:.02,style:"star"},mirror:{at:[-.028,1.463,-.488],size:[.205,.056],face:[-.278,-.032,.960]}},
@@ -78,6 +78,7 @@ export function OwnCabin({id,controls,sim}:{id:CabinCar;controls:{current:Contro
     const display=(d:{at:Point;size:readonly [number,number];tilt:number;turn?:number},wide:number,name:string)=>{
       const canvas=document.createElement("canvas");canvas.width=wide;canvas.height=Math.round(wide*d.size[1]/d.size[0]);
       const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
+      if(id==="bmw-m2"){map.repeat.x=-1;map.offset.x=1;}
       const [w,h]=d.size,r=Math.min(w,h)*.07,shape=new T.Shape();shape.moveTo(-w/2+r,-h/2);shape.lineTo(w/2-r,-h/2);shape.quadraticCurveTo(w/2,-h/2,w/2,-h/2+r);shape.lineTo(w/2,h/2-r);shape.quadraticCurveTo(w/2,h/2,w/2-r,h/2);shape.lineTo(-w/2+r,h/2);shape.quadraticCurveTo(-w/2,h/2,-w/2,h/2-r);shape.lineTo(-w/2,-h/2+r);shape.quadraticCurveTo(-w/2,-h/2,-w/2+r,-h/2);
       const plane=new T.ShapeGeometry(shape,5),p=plane.attributes.position,uv=plane.attributes.uv;for(let i=0;i<p.count;i++)uv.setXY(i,p.getX(i)/w+.5,p.getY(i)/h+.5);
       const material=new T.MeshStandardMaterial({color:"#050607",roughness:.09,metalness:0,envMapIntensity:.35,emissive:"#ffffff",emissiveMap:map,emissiveIntensity:1.05});
@@ -101,7 +102,7 @@ export function OwnCabin({id,controls,sim}:{id:CabinCar;controls:{current:Contro
   useFrame(({clock})=>{
     const c=controls.current,s=sim.current;if(c.mode!=="cockpit"&&c.mode!=="wide")return;
     setCabinGlow(c.time,c.interior);
-    cabin.wheel?.o.quaternion.setFromAxisAngle(cabin.wheel.axis,s.renderSteeringWheel);
+    cabin.wheel?.o.quaternion.setFromAxisAngle(cabin.wheel.axis,s.renderSteeringWheel*(id==="bmw-m2"?-1:1));
     if(seat.needles){
       const {rpm,speed}=seat.needles;
       cabin.rpm?.o.quaternion.setFromAxisAngle(cabin.rpm.axis,rpm[0]+rpm[1]*Math.min(1,(c.engine?s.rpm:0)/rpm[2]));
@@ -115,5 +116,5 @@ export function OwnCabin({id,controls,sim}:{id:CabinCar;controls:{current:Contro
     drawCluster(cabin.screen.ctx,seat.dials!.style,{speed:s.speed,rpm:c.engine?s.rpm:0,top:redline[id],gear:c.engine?(s.gear<0?"R":String(Math.max(1,s.gear))):"P",lights:c.lights,left:!!c.signalOn&&!!c.left,right:!!c.signalOn&&!!c.right,fuel:s.fuel});
     cabin.screen.map.needsUpdate=true;
   });
-  return <primitive object={cabin.root} position={[seat.shift?.[0]??0,(seat.shift?.[1]??0)-.72,seat.shift?.[2]??0]} dispose={null}/>;
+  return <primitive object={cabin.root} scale={id==="bmw-m2"?[-1,1,1]:[1,1,1]} position={[seat.shift?.[0]??0,(seat.shift?.[1]??0)-.72,seat.shift?.[2]??0]} dispose={null}/>;
 }

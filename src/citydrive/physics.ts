@@ -1,9 +1,9 @@
 import {fleetMass,fleetOf,isBike} from "./Fleet.ts";
-import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre} from "./Handling.ts";
+import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre,steeringLock,steeringRack,impactSeverity} from "./Handling.ts";
 import {tyreGrip,type TyreId} from "./WheelSets.ts";
 import {inWild,nearestTrail,wildFeel,wildGround,wildDepth,wildNear,wildRadius,wildSolids} from "./WildMap.ts";
 import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
-import {driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
+import {coastFuelPump,driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
 export const cars = [
   "porsche",
   "bmw-e30",
@@ -904,11 +904,12 @@ export class Drive {
     const [r1x, r1z] = reach(this.yaw, own.halfWidth, own.halfLength, t.x - this.x, t.z - this.z), [r2x, r2z] = reach(t.yaw, kind.halfWidth, kind.halfLength, this.x + r1x - t.x, this.z + r1z - t.z);
     const known = this.wrecks.get(i), spin = known?.spin ?? 0;
     const vx = this.vx - (t.vx + spin * r2z), vz = this.vz - (t.vz - spin * r2x), into = -(vx * nx + vz * nz), along = vx * nz - vz * nx;
+    const i1=m1*(4*own.halfLength**2+4*own.halfWidth**2)/12, arm1=r1z*nx-r1x*nz;
     const i2 = m2 * (4 * kind.halfLength ** 2 + 4 * kind.halfWidth ** 2) / 12, arm = r2z * nx - r2x * nz, slide = r2z * nz + r2x * nx;
-    this.markContact(nx, nz, into, along, 20);
+    this.markContact(nx, nz, into * m2/(m1+m2)*1.14, along, 22);
     if (into <= 0) return;
     if (into < 1.6 && !known) { this.strike(nx, nz, 0); return; }
-    const push = 1.14 * into / (1 / m1 + 1 / m2 + arm * arm / i2);
+    const push = 1.14 * into / (1 / m1 + 1 / m2 + arm * arm / i2 + arm1*arm1/i1);
     const grab = Math.max(-.38 * push, Math.min(.38 * push, along / (1 / m1 + 1 / m2 + slide * slide / i2)));
     this.vx += (push * nx - grab * nz) / m1; this.vz += (push * nz + grab * nx) / m1;
     const wreck = known ?? { x: t.x, z: t.z, yaw: t.yaw, vx: t.vx, vz: t.vz, spin: 0, px: t.x, pz: t.z, pyaw: t.yaw, age: 0, force: 0, side: 0 };
@@ -919,8 +920,7 @@ export class Drive {
     this.wrecks.set(i, wreck);
     const hard = Math.min(1, into / 18);
     if (into > 4) {
-      const arm1 = r1z * nx - r1x * nz;
-      this.yawRate += Math.max(-1.9, Math.min(1.9, arm1 * push / m1 * .34)) * hard;
+      this.yawRate += Math.max(-1.9, Math.min(1.9, arm1 * push / i1 * .60)) * hard;
       this.rollRate += this.hitX * 1.5 * hard; this.pitchRate += this.hitZ * 1.7 * hard;
     }
   }
@@ -984,7 +984,7 @@ export class Drive {
   private tanks=Object.fromEntries(cars.map(c=>[c,1])) as Record<Car,number>;
   refuel(car:Car){ this.fuel=this.tanks[car]=1; }
   stationFuel(car:Car){
-    if(this.map!=="dunes"||!desertStationPump(this.x,this.z))return "Find the Apex Oasis pumps at 6 km.";
+    if(!(this.map==="dunes"&&desertStationPump(this.x,this.z)||this.map==="kaido"&&coastFuelPump(this.x,this.z)))return this.map==="dunes"?"Find the Apex Oasis pumps at 6 km.":"Find an Apex Fuel pump on the map.";
     if(this.crashed||this.speed>4||this.closedCourse)return "Park beside a fuel pump to refuel.";
     this.refuel(car);return "Refueled · Tank full";
   }
@@ -1127,8 +1127,8 @@ export class Drive {
   hitX=0;
   hitZ=-1;
 
-  private markContact(nx:number,nz:number,incoming:number,tangent:number,threshold=15){
-    const severity=Math.min(1,Math.max(0,incoming)/threshold);
+  private markContact(nx:number,nz:number,incoming:number,tangent:number,threshold=22){
+    const severity=impactSeverity(incoming,threshold);
     const scrape=incoming<2.6&&Math.abs(tangent)>2;
     if(incoming<.45&&!scrape)return;
     const hitX=-nx*Math.cos(this.yaw)+nz*Math.sin(this.yaw);
@@ -1152,12 +1152,12 @@ export class Drive {
     this.markContact(nx,nz,incoming,tangent);
     if(incoming<=0)return;
     const bounce=incoming>1?Math.min(5,incoming*restitution):0;
-    const slide=tangent*Math.max(.48,1-Math.max(0,incoming-5)*.022);
+    const slide=Math.sign(tangent)*Math.max(0,Math.abs(tangent)-.24*Math.max(0,incoming-4));
     this.vx=nx*bounce+nz*slide;
     this.vz=nz*bounce-nx*slide;
-    const severity=Math.min(1,incoming/15);
+    const severity=impactSeverity(incoming);
     if(incoming>5){
-      this.yawRate+=Math.max(-1.6,Math.min(1.6,tangent*.085))*severity;
+      this.yawRate+=Math.max(-.75,Math.min(.75,tangent*.035))*severity;
       this.rollRate+=this.hitX*1.5*severity;
       this.pitchRate+=this.hitZ*1.7*severity;
     }
@@ -1573,25 +1573,13 @@ export class Drive {
     const h = handling[car], moving = Math.abs(f) > .5;
     const windAcross = moving ? this.windX * cos - this.windZ * sin : 0, windAlong = moving ? -(this.windX * sin + this.windZ * cos) - .035 * this.storm * f : 0;
     const speed = Math.abs(f);
-    const lockTangent = Math.tan(spec.steer);
     const sensitivity=Math.max(.2,Math.min(1,k.steeringSensitivity??.5));
-    // Full steering asks for the angle at which the front tyres grip best, so a
-    // key gives a real cornering limit at any speed and never just scrubs.
-    const best = spec.wheelbase * h.mu * grip * gravity / Math.max(1, speed * speed);
-    const lock = Math.min(spec.steer, Math.atan(Math.min(lockTangent, best)) + (.075 + sensitivity * .06) * smooth(speed, 3, 14) + spec.steer * (1 - smooth(speed, 2, 9)));
-    const input = Math.max(-1, Math.min(1, k.turn));
-    const target = input * lock;
-    const pace = Math.min(1, speed / 24);
-    const reversing = target * this.wheel < 0;
-    const centering = Math.abs(target) < Math.abs(this.wheel);
-    // The wheel has weight: it starts to turn, moves and settles without a jerk,
-    // so a tap makes a small correction and a held key flows into the bend.
-    const response = (reversing ? 19 - pace * 3 : centering ? 23 - pace * 2 : 13.5 - pace * 4.8) * (.74 + sensitivity * .4) * (k.direct ? 2.4 : 1);
-    // Letting go stops the turn at once, then lets the wheel run back.
-    if (centering && this.wheelRate * this.wheel > 0) this.wheelRate *= Math.exp(-75 * dt);
-    this.wheelRate += (response * response * (target - this.wheel) - 2 * response * this.wheelRate) * dt;
-    this.wheel += this.wheelRate * dt;
-    if (!target && Math.abs(this.wheel) < .0006 && Math.abs(this.wheelRate) < .02) this.wheel = this.wheelRate = 0;
+    const lock=steeringLock(speed,spec.wheelbase,spec.steer,h.mu*grip);
+    const input=Math.max(-1,Math.min(1,k.turn));
+    const target=Math.sign(input)*Math.pow(Math.abs(input),1.35-.30*sensitivity)*lock;
+    const oldWheel=this.wheel;
+    this.wheel=steeringRack(this.wheel,target,speed,dt,k.direct);
+    this.wheelRate=(this.wheel-oldWheel)/dt;
     // Slip angle: how far the car points away from where it is going. In a
     // slide the driver holds opposite lock, so the front wheels follow the road.
     const beta = f > 1 ? Math.atan2(l, Math.max(1.5, f)) : 0;

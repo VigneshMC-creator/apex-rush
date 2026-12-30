@@ -1,3 +1,4 @@
+import {coastLife} from "./CoastLife";
 import {useEffect,useMemo,useRef} from "react";
 import {useFrame,useThree} from "@react-three/fiber";
 import * as T from "three";
@@ -14,7 +15,7 @@ import {createRoadReflection,roadFinish,roadVehicle} from "./WetRoad";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {frontMaterial,houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
 import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
-import {blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
+import {coastForecourt,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
 
 import {inWild} from "./WildMap";
 import {balloonGeometry,landmarkGeometry,roadSignGeometry,rotorGeometry,turbines} from "./Landmarks";
@@ -204,6 +205,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const solids:T.Mesh[]=[];
   const solid=(g:T.BufferGeometry,m:T.Material=props)=>{keep(g);const mesh=new T.Mesh(g,m);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh);return mesh};
   roadsideGeometry().forEach(g=>solid(g));
+  const updateCoast=coastLife(world,keep,props,shared.time);
   const signs=signGeometry();solid(signs.posts);keep(signs.map);keep(signs.signs);
   const signMaterial=keep(new T.MeshStandardMaterial({map:signs.map,roughness:.45,emissiveMap:signs.map,emissive:"#ffffff",emissiveIntensity:.06}));
   world.add(new T.Mesh(signs.signs,signMaterial));
@@ -266,11 +268,15 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
           diffuseColor.rgb=mix(vec3(.010,.052,.066),vec3(.085,.205,.165),clear_);
           float lap=landNoise(seaPoint.xz*.55+vec2(seaTime*.12,0.)),edge_=deep+.10*sin(seaTime*.8+lap*6.);
           float foam=(1.-smoothstep(.05,.30,edge_))*smoothstep(.38,.72,landNoise(seaPoint.xz*2.6+seaTime*.25)+.25*lap);
+          float swell=sin(dot(seaPoint.xz,vec2(.065,.27))-seaTime*1.6)+.48*sin(dot(seaPoint.xz,vec2(-.21,.40))-seaTime*2.2);
+          float breaker=smoothstep(.94,1.32,swell)*(1.-smoothstep(1.2,5.5,deep))*smoothstep(.37,.7,lap);
+          foam=max(foam,breaker*.85);
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.66,.65),foam*.75);diffuseColor.a=smoothstep(.0,.16,deep)*mix(1.,.62,clear_)+foam*.3;`)
         .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
           float seaFar=1.-smoothstep(40.,900.,length(vViewPosition));
           vec2 w=vec2(landNoise(seaPoint.xz*.21+seaTime*.5)-landNoise(seaPoint.xz*.21+vec2(1.7,0.)+seaTime*.5),landNoise(seaPoint.zx*.17-seaTime*.45)-landNoise(seaPoint.zx*.17+vec2(1.9,0.)-seaTime*.45));
           w+=.55*vec2(landNoise(seaPoint.xz*1.3-seaTime*.9)-.5,landNoise(seaPoint.zx*1.2+seaTime*.8)-.5);
+          w+=vec2(.065,.27)*cos(dot(seaPoint.xz,vec2(.065,.27))-seaTime*1.6)*2.1+vec2(-.21,.40)*cos(dot(seaPoint.xz,vec2(-.21,.40))-seaTime*2.2)*.8;
           normal=normalize(normal+(viewMatrix*vec4(w.x,0.,w.y,0.)).xyz*(.03+.15*seaFar)*${calm.toFixed(2)});`)
         .replace("#include <opaque_fragment>",`{
           vec3 look_=normalize(vViewPosition),up_=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz),back_=reflect(-look_,normal);
@@ -303,7 +309,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
 
   const grass=keep(createGrass(scans.grass,shared.time,shared.car,(x,z,tone,out)=>{
     const hit=nearestRoad(x,z),edge=hit?.edge??40,block=blockAt(x,z);
-    if(edge<=1.15||block||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
+    if(coastForecourt(x,z)||edge<=1.15||block||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
     if(fieldMask(x,z)>.5&&edge>7){out.tall=.5+.2*tone;out.tone=.15+tone*.3}
     else out.tall=(.34+.8*fbm(x/14,z/14,2)*(.45+.9*tone))*(edge<1.9?.62:1);
     const y=terrainAt(x,z);if(y<4.2||lakeShore(x,z)<1.07)out.tall=0;
@@ -317,7 +323,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     world,road,shared,night,bankTone,drift,ruleMaterial,lampGlow,lining,signMaterial,lands,
     /** Returns true when shadow casters moved. */
     update(camera:T.Camera,s:Drive,c:Controls){
-      const range=reach[c.quality],x=s.x,z=s.z;bay.visible=seaInSight(camera);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
+      const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
       for(const m of solids)if(m.material===props){const b=m.geometry.boundingSphere;if(b&&b.radius<450)m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<520}
       camera.updateMatrixWorld();matrix.multiplyMatrices((camera as T.PerspectiveCamera).projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
@@ -376,7 +382,7 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
     scene.drift(clock.elapsedTime);road.rear.update(s,c);road.wet.value=s.wetness;
     const yaw=s.previousYaw+(s.yaw-s.previousYaw)*s.alpha;
     shared.car.value.set(road.rear.value.x,road.rear.value.y,yaw,0);
-    if(c.quality==="high"&&(c.renderFps??60)>44)road.mirror.update(gl,root,camera,s,clock.elapsedTime);else road.mirror.enabled.value=0;
+    if(c.quality!=="low"&&(c.renderFps??60)>(c.quality==="high"?33:44))road.mirror.update(gl,root,camera,s,clock.elapsedTime);else road.mirror.enabled.value=0;
     if(look.current!==c.time+c.weather){
       look.current=c.time+c.weather;
       const air=atmosphere("kaido",c.time,c.weather);

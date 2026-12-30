@@ -528,6 +528,19 @@ export function App() {
     controls.current.car=next;setCar(next);setPaint(controls.current.paint[next]);setWheels(controls.current.wheels?.[next]??originalWheels);
     cameraView(vehicleCameras(next).includes(view)?view:"chase");
   }
+  function cinematicDrive(rain:boolean){
+    if(friends.sceneLocked)return;
+    const c=controls.current;
+    c.keys.clear();
+    changeCar(rain?"bmw-e30":"bmw-m2");changeTime(rain?"night":"day");changeWeather(rain?"rain":"clear");
+    c.quality=c.quality==="low"?"medium":c.quality;setQuality(c.quality);
+    c.motionBlur="film";setBlur("film");storeBlur("film");
+    c.neonColor=rain?"amber":"blue";setNeonColor(c.neonColor);
+    if(c.map!=="kaido")c.travel?.("kaido");
+    const place=openPlaces.find(p=>p.name===(rain?"Hoshina City":"Shiokaze Coast"));
+    if(place)fastTravel(c,place);
+    cameraView("cockpit");setMenu(false);
+  }
   function startRace(race:Race){
     const c=controls.current;
     c.race=race;
@@ -562,7 +575,7 @@ export function App() {
       {outside(mode) && <MiniMap controls={controls} />}
       {railwayWait>0&&<div className="railway-hud" role="status"><strong>RAILWAY CROSSING</strong><span>Gate closed · Wait {railwayWait}s</span></div>}
       {(station||fuelMessage)&&<div className="fuel-hud" role="status">
-        {station&&<><strong>APEX OASIS · FUEL & REST</strong><span>{station==="ready"?"Press K or tap to refuel":station==="stop"?"Stop beside the pump":"Turn into the forecourt and park beside a pump"}</span>{station==="ready"&&<button onClick={()=>controls.current.stationRefuel=true}>Refuel · K</button>}</>}
+        {station&&<><strong>APEX FUEL · PARK & REST</strong><span>{station==="ready"?"Press K or tap to refuel":station==="stop"?"Stop beside the pump":"Turn into the forecourt and park beside a pump"}</span>{station==="ready"&&<button onClick={()=>controls.current.stationRefuel=true}>Refuel · K</button>}</>}
         {fuelMessage&&<b>{fuelMessage}</b>}
       </div>}
       {crashed && <button className="wreck" onClick={() => controls.current.reset++}>
@@ -695,6 +708,12 @@ export function App() {
             </div></Group>
           </>}
           {tab==="world"&&<>
+            <Group title="Cinematic drives" wide>
+              <div className="region-cards places">
+                <button disabled={sceneLocked} onClick={()=>cinematicDrive(false)}><strong>Coastal day drive</strong><small>BMW M2 · right-hand cockpit · clear sky</small></button>
+                <button disabled={sceneLocked} onClick={()=>cinematicDrive(true)}><strong>Rainy night drive</strong><small>BMW E30 · wet roads · amber cabin light</small></button>
+              </div>
+            </Group>
             <Group title="Time of day" wide><Segment label="Time" value={time} disabled={sceneLocked} options={[["day","Day"],["evening","Sunset"],["night","Night"]]} onChange={changeTime}/></Group>
             <Group title="Weather" wide><Segment label="Weather" value={weather} disabled={sceneLocked}
               options={(Object.entries(weatherOptions) as [Settings["weather"],string][]).filter(([v])=>v!=="sandstorm"||map==="dunes")} onChange={changeWeather}/></Group>
@@ -707,7 +726,7 @@ export function App() {
           {tab==="graphics"&&<>
             <Group title="Quality" wide>
               <Segment label="Graphics" value={quality} options={[["low","Low"],["medium","Medium"],["high","High"]]} onChange={v=>{controls.current.quality=v;setQuality(v)}}/>
-              <p className="menu-hint">{{low:"Fastest. No shadows, shorter forest.",medium:"Real shadows, full forest and grass. Best for most laptops.",high:"Longest view, sharpest image and wet-road reflections."}[quality]}</p>
+              <p className="menu-hint">{{low:"Fastest. No shadows, shorter forest.",medium:"Real shadows, film lighting, rain glass and adaptive wet-road reflections.",high:"Longest view, sharpest image and wet-road reflections."}[quality]}</p>
             </Group>
             <Group title="Resolution" wide>
               <Segment label="Resolution" value={twoK?"2k":"screen"} options={[["screen","Match screen"],["2k","2K · 2560 × 1440"]]} onChange={v=>{const on=v==="2k";controls.current.twoK=on;setTwoK(on);storeTwoK(on)}}/>

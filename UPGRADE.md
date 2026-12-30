@@ -19,3 +19,18 @@ New sessions start at sunset on the Ember Valley mountain loop. Use Settings →
 
 ## Music
 Press M or click ♫ for the official Apple Music player. Pick a track or paste a public Apple Music song, album, or playlist link. Minimize keeps the player mounted. Use Stop to unload it. The optional companion reports track information from the separate Apple Music website. Full playback depends on Apple account access. The cabin bass slider processes local files and compatible radio streams only.
+
+## Cinematic driving reference update
+Settings → World → Cinematic drives opens either the right-hand BMW M2 coastal cockpit or a rainy city drive in the E30. The M2 borrows the M4 interior, mirrored to place the steering wheel on the right; the live screens compensate their texture orientation. This is not an exact manufacturer cabin scan.
+
+The existing renderer retains its separate sharp vehicle layer and temporal reconstruction. It now applies ACES after linear HDR compositing, height-dependent aerial perspective, independent motion estimates for nearby traffic, windscreen refraction on cabins without dedicated rain effects, a 14-degree sunset light, varied asphalt roughness and roughness-filtered planar reflections. The fog and glass are real-time screen-space approximations, not ray-traced simulations. Low graphics quality bypasses the more expensive effects.
+
+The build splits the compressed Porsche cabin GLB only if it exceeds 25 MiB; PorscheFiles reassembles its continuation before parsing. Source assets are unchanged.
+
+## Driving and coast update
+- Bicycle-model steering limit, progressive steering rack and separate smooth external camera mount.
+- Contact-normal collision severity and mass/inertia-aware traffic impulse; gentler glancing impacts.
+- Coastal fuel forecourt, parking bays, new navigation pins, marina, bobbing boats and instanced seabirds.
+- Wave slope and shore foam shader, layered object grain and bump detail, improved rain tyre spray.
+- Cockpit window transmission, subtle green-grey tint and rain refraction with swept clearing, reduced front-view motion blur.
+- Rendering stays on the existing Three.js WebGL2 pipeline with adaptive resolution and native hero pass. New scenery is merged or instanced and distance culled.

@@ -4,7 +4,7 @@ import {mostMovers,movers,settleMovers} from "./Movers";
 import * as T from "three";
 import {FullScreenQuad} from "three/examples/jsm/postprocessing/Pass.js";
 import type {Controls} from "./DriveScene";
-import {vehicleSpecs,type Drive} from "./physics";
+import {groundHeight,vehicleSpecs,type Drive} from "./physics";
 
 /** The player's car is drawn on its own layer, at full size, so it always stays
  * as sharp as the screen however small the world behind it is drawn. */
@@ -37,6 +37,8 @@ const samples={low:0,medium:2,high:4} as const;
  */
 export function createDisplay(){
   const size=new T.Vector2(),u={
+    mist:{value:new T.Vector4()},mistColor:{value:new T.Color()},worldBack:{value:new T.Matrix4()},previousView:{value:new T.Matrix4()},glass:{value:new T.Vector4()},glassWipe:{value:0},
+    movingCount:movers.count,movingAt:movers.at,movingWay:movers.way,movingHere:movers.here,movingTurn:movers.turn,
     source:{value:null as T.Texture|null},texels:{value:new T.Vector2()},sharp:{value:.5},strength:{value:0},rush:{value:0},glow:{value:0},shade:{value:.16},
     // Where each point of the last picture was, so that the road streaks by its own speed.
     travel:{value:new T.Matrix4()},near:{value:null as T.Texture|null},wide:{value:null as T.Texture|null},
@@ -53,7 +55,7 @@ export function createDisplay(){
   /** The car, remembered: looking through a thousand names for it every frame takes time. */
   let rigAt:T.Object3D|null=null;
   let target:T.WebGLRenderTarget|undefined,hero:T.WebGLRenderTarget|undefined,beat=0;
-  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0;const inverse1=new T.Matrix4();
+  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0,wipe=0,wiperPhase=0;const inverse1=new T.Matrix4();
   const probe=new T.Vector3(),corner=new T.Vector3(),clear=new T.Color(),box=new T.Vector4(),lens0=new T.Matrix4(),inverse0=new T.Matrix4(),cut=new T.Matrix4();
   // The car is drawn from a small scene of its own, which borrows the car, the
   // lights and the smoke. A second look at the whole world would cost time, and
@@ -68,12 +70,27 @@ export function createDisplay(){
       // Reading a fixed level lets the graphics chip truly skip the branches below.
       #define look(s,p) textureLod(s,p,0.)
       uniform sampler2D source;uniform vec2 texels;uniform float sharp,strength,rush,glow,shade;uniform mat4 travel;uniform sampler2D near,wide;
+      uniform mat4 worldBack,previousView;uniform vec4 mist,glass;uniform vec3 mistColor;uniform float glassWipe;
+      uniform int movingCount;uniform vec4 movingAt[${mostMovers}],movingWay[${mostMovers}],movingHere[${mostMovers}];uniform vec2 movingTurn[${mostMovers}];
       uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;
       ${badGlsl}
       float metres(float d){return range.x*range.y/(range.y-d*(range.y-range.x));}
       // Bright lamps are held back while filtering, so they never ring.
       vec3 tap(vec2 p){vec3 c=look(source,p).rgb;return c/(1.+.5*max(c.r,max(c.g,c.b)));}
       vec3 open_(vec3 c){return c/max(.02,1.-.5*max(c.r,max(c.g,c.b)));}
+      float rainHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      vec3 dropField(vec2 uv,float cells,float clock){
+        vec2 p=uv*vec2(cells,cells*.62);
+        p.y+=clock*(.035-.14*glass.z);
+        vec2 cell=floor(p);
+        float seed=rainHash(cell),r=.085+.17*seed*seed;
+        vec2 center=vec2(.16+.68*rainHash(cell+6.1),.19+.62*rainHash(cell+23.7));
+        vec2 delta=(fract(p)-center)/vec2(1.,1.15+glass.z*.9);
+        float d=length(delta)/r;
+        float mask=(1.-smoothstep(.75,1.04,d))*step(.29,seed);
+        float rim=smoothstep(.61,.84,d)*(1.-smoothstep(.85,1.06,d));
+        return vec3(delta*(1.-smoothstep(.15,1.,d))*mask,mask*(.22+.60*rim));
+      }
       float covered(vec2 p){vec2 h=(p-heroAt.xy)/max(heroAt.zw,vec2(1e-4));return heroAt.z<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.?0.:look(hero,h*heroUse).a;}
       vec3 rebuild(vec2 uv){
         // Catmull-Rom in five reads: the smallest filter that keeps edges crisp.
@@ -117,7 +134,20 @@ export function createDisplay(){
         if(strength>.001){
           // An open shutter: every point smears along the way it moved since the
           // last picture. Asphalt at the bumper streaks and the horizon stays still.
-          vec4 was=travel*vec4(vec3(v,look(depth,v).r)*2.-1.,1.);
+          float z=look(depth,v).r;
+          vec4 screen=vec4(vec3(v,z)*2.-1.,1.),was=travel*screen;
+          // The same moving-object data used by temporal reconstruction also
+          // contributes independent velocity to the film shutter.
+          if(z<.9998&&movingCount>0){
+            vec4 h=worldBack*screen;vec3 world=h.xyz/h.w;
+            for(int i=0;i<movingCount;i++){
+              if(v.x<movingHere[i].x||v.y<movingHere[i].y||v.x>movingHere[i].z||v.y>movingHere[i].w)continue;
+              vec3 r=world-movingAt[i].xyz;vec2 axis=movingTurn[i];
+              if(r.y>.02&&r.y<4.4&&abs(r.x*axis.x+r.z*axis.y)<movingWay[i].w+.25&&abs(r.x*axis.y-r.z*axis.x)<1.4){
+                was-=h.w*(previousView*vec4(movingWay[i].xyz,0.));break;
+              }
+            }
+          }
           move=was.w>0.?(v-(was.xy/was.w*.5+.5))*strength:vec2(0.);
           move+=p*rush*smoothstep(.12,.6,length(p));
           // The view ahead stays sharp. Only what rushes past close by, at the rim, streaks.
@@ -135,6 +165,39 @@ export function createDisplay(){
               float w=(heroAt.z>0.&&all(greaterThan(q,heroAt.xy))&&all(lessThan(q,heroAt.xy+heroAt.zw))?step(covered(q),.02):1.)*step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);blur+=look(source,q).rgb*w;sum+=w;
             }
             col=blur/sum;
+          }
+        }
+        // Height fog affects the world only, before the sharp cockpit is composited.
+        float depthNow=look(depth,v).r;
+        if(mist.x>0.&&depthNow<.999999){
+          vec4 world=worldBack*vec4(v*2.-1.,depthNow*2.-1.,1.);
+          float height=max(0.,world.y/world.w-mist.y),dist=metres(depthNow);
+          float density=mist.x*(.16+.84*exp(-height*.095));
+          float veil=(1.-exp(-dist*density))*smoothstep(12.,30.,dist);
+          col=mix(col,mistColor,min(.58,veil));
+        }
+        // Laminated windshield: transmission and a subtle grazing reflection
+        // in the clear window only, before the opaque cabin is composited.
+        if(glass.w>.5){
+          vec2 uv=v;
+          float edge=pow(clamp(length((uv-vec2(.5,.59))*vec2(1.2,.8)),0.,1.),2.);
+          float upper=smoothstep(.80,.99,uv.y),window_=smoothstep(.25,.39,uv.y);
+          vec3 tint=mix(vec3(.90,.96,.95),vec3(.78,.89,.88),upper*.55+edge*.30);
+          col=mix(col,col*tint+vec3(.022,.030,.029)*(.2+edge),window_);
+          if(glass.x>.01){
+            vec3 coarse=dropField(uv,29.,glass.y),fine=dropField(uv+vec2(.081,.173),73.,glass.y*.45);
+            vec2 pivot=vec2(.24,.23),d=(uv-pivot)*vec2(1.35,1.);
+            float angle=atan(d.y,d.x),sweep=.12+2.3*glassWipe;
+            float arc=smoothstep(.12,.24,angle)*(1.-smoothstep(sweep-.12,sweep+.03,angle))*(1.-smoothstep(.67,.77,length(d)));
+            vec2 delta=(uv-vec2(.69,.22))*vec2(1.35,1.);
+            float angle2=atan(delta.y,delta.x);
+            arc=max(arc,smoothstep(.10,.20,angle2)*(1.-smoothstep(sweep-.12,sweep+.03,angle2))*(1.-smoothstep(.58,.66,length(delta))));
+            float cleared=1.-arc*.94;
+            vec3 beads=(coarse+fine*.60)*glass.x*window_*cleared;
+            vec2 bend=beads.xy*.045;
+            vec3 behind=look(source,clamp(uv+bend,0.,1.)).rgb;
+            col=mix(col,behind*tint,clamp(beads.z*.85,0.,.9));
+            col+=vec3(.38,.53,.60)*beads.z*.10;
           }
         }
         if(heroAt.z>0.){
@@ -440,21 +503,30 @@ export function createDisplay(){
       now.multiplyMatrices(lens.projectionMatrix,lens.matrixWorldInverse);eye.setFromMatrixPosition(lens.matrixWorld);
       // A cut to another place or view is not movement.
       const cut_=fresh||apart>120||eye.distanceTo(seen)>9;fresh=false;seen.copy(eye);
-      settleMovers(last,now);gatherUp.uniforms.before.value.copy(last);u.travel.value.copy(last).multiply(inverse1.copy(now).invert());gatherUp.uniforms.back.value.copy(inverse1);last.copy(now);
+      settleMovers(last,now);u.previousView.value.copy(last);gatherUp.uniforms.before.value.copy(last);u.travel.value.copy(last).multiply(inverse1.copy(now).invert());gatherUp.uniforms.back.value.copy(inverse1);u.worldBack.value.copy(inverse1);last.copy(now);
+      const night=c.time==="night",wet=c.weather==="rain"||c.weather==="rain-4k";
+      u.mist.value.set(c.quality==="low"||!s?0:wet?(night?.0038:.0042):night?.0008:c.time==="evening"?.0018:.00075,
+        s?groundHeight(s.map,s.x,s.z):0,0,0);
+      u.mistColor.value.set(night?"#303d51":wet?"#a2b8c8":c.time==="evening"?"#ebbb91":"#adc7d8");
+      const simulatedGlass=inside;
+      if(c.wipers)wiperPhase=(wiperPhase+Math.min(apart/1000,.05)*.85)%1;
+      wipe=T.MathUtils.damp(wipe,c.wipers?Math.sin(Math.PI*wiperPhase)**2:0,c.wipers?18:1.4,Math.min(apart/1000,.05));
+      u.glass.value.set(simulatedGlass&&wet?s?.wetness??1:0,time*.001,(s?.speed??0)/220,simulatedGlass?1:0);
+      u.glassWipe.value=wipe;
       const pace=T.MathUtils.smoothstep(s?.speed??0,18,120),nitro=s?.nitroActive&&!inside?1:0;
       // The shutter stays open for the same time at any frame rate.
       const blur=c.motionBlur??"off";u.film.value=blur==="film"?1:0;
       if(u.gathered.value)shadeCorners(gl,lens,into,c);
       if(u.gathered.value)gather_(gl,cut_,c.weather==="clear"?0:.16);
-      u.strength.value=!cut_&&s&&c.quality!=="low"&&blur!=="off"&&pace>0?T.MathUtils.clamp(16.7/Math.max(6,apart),.3,1.5)*(inside?.9:1.7)*pace:0;
-      kick+=(nitro-kick)*(1-Math.exp(-Math.min(apart,60)*.006));u.rush.value=blur==="off"?0:kick*.055+(inside?0:.020*T.MathUtils.smoothstep(s?.speed??0,110,245));
+      u.strength.value=!cut_&&s&&c.quality!=="low"&&blur!=="off"&&pace>0?T.MathUtils.clamp(16.7/Math.max(6,apart),.3,1.5)*(inside?.35:c.mode==="front"?.12:.85)*pace:0;
+      kick+=(nitro-kick)*(1-Math.exp(-Math.min(apart,60)*.006));u.rush.value=blur==="off"||inside||c.mode==="front"?0:kick*.022+.006*T.MathUtils.smoothstep(s?.speed??0,110,245);
       // In full daylight nothing outshines the sky, so the soft halos are left out with their five passes.
-      u.glow.value=c.quality==="low"?0:c.time==="night"?.62:c.time==="evening"?.5:c.weather==="clear"&&!nitro&&!c.lights?0:.22;
+      u.glow.value=c.quality==="low"?0:c.time==="night"?.72:c.time==="evening"?.44:c.weather==="clear"&&!nitro&&!c.lights?0:.22;
       if(u.glow.value)halo(gl);
       // At 2K the screen has pixels enough that stepped edges barely show.
       u.lean.value=tight&&size.x*size.y>1.5e6?1:0;
       u.sharp.value=.16+.22*(1-scale);
-      u.shade.value=inside?.34:.16;
+      u.shade.value=inside?.22:.10;
       quad.render(gl);
       return into;
     },

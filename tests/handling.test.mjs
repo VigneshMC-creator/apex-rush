@@ -240,3 +240,16 @@ test("the phone steers fully after a modest turn, and every step of the slider i
   for (let i = 0; i < 9; i++) quick = steadyTurn(quick, 1, 10, 1 / 60);
   assert.ok(most < 0.02, `it shakes by ${most.toFixed(3)}`); assert.ok(quick > 0.9, `it reaches ${quick.toFixed(2)} in 150 ms`);
 });
+
+import {steeringLock,steeringRack,impactSeverity} from "../src/citydrive/Handling.ts";
+test("steering preserves parking lock and progressively restricts motorway wheel angle",()=>{
+  const lock=v=>steeringLock(v,2.7,.57,1.25);
+  assert.equal(lock(0),.57);
+  assert.ok(lock(15)>lock(28)&&lock(28)>lock(55)&&lock(55)<.025);
+  assert.ok(steeringLock(28,2.7,.57,.65)<lock(28));
+  let wheel=0;
+  for(let i=0;i<180;i++){const next=steeringRack(wheel,.1,28,1/120);assert.ok(next>=wheel&&next<=.1);wheel=next;}
+  for(let i=0;i<180;i++){wheel=steeringRack(wheel,0,28,1/120);assert.ok(wheel>=0);}
+  assert.equal(wheel,0);
+  assert.ok(impactSeverity(2)<.1&&impactSeverity(18)>.72);
+});

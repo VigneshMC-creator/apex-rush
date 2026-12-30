@@ -12,7 +12,7 @@ export const trafficLamps=(time:Settings["time"],weather:Settings["weather"])=>t
 export function atmosphere(map:RoadMap,time:Settings["time"],weather:Settings["weather"]){
   const open=openAir(map),clear=weather==="clear",storm=map==="dunes"&&weather==="sandstorm",kaido=map==="kaido";
   const day=time==="day",evening=time==="evening",night=time==="night";
-  const fog=storm?(night?"#251b13":"#b79a70"):!clear&&!night?"#a0b1bf":night?(open?"#131c2c":"#000000"):evening?(open?"#f8b48c":"#c79b79"):"#a9c8e6";
+  const fog=storm?(night?"#251b13":"#b79a70"):!clear&&!night?"#a0b1bf":night?(open?"#111923":"#080a0e"):evening?(open?"#f8b48c":"#c79b79"):"#a9c8e6";
   let near=map==="snow"?35:map==="alpine"?14:clear?map==="valley"?90:38:32;
   let far=map==="snow"?(clear?425:230):map==="alpine"?(clear?275:165):clear?map==="dunes"?575:map==="valley"?675:315:235;
   // Crisp midday air carries much further than the old grey haze.
@@ -21,10 +21,10 @@ export function atmosphere(map:RoadMap,time:Settings["time"],weather:Settings["w
   if(kaido){near=night?20:clear?150:40;far=night?1500:clear?(evening?3800:5200):900}
   return {
     fog,near,far,view:kaido?14000:open?900:540,
-    sun:night?"#b7d3ee":evening?"#ffb475":"#fff0d8",
+    sun:night?"#a7b9d7":evening?"#ffb477":"#fff4e4",
     sky:evening?"#c7d6ff":day&&clear?"#cfdff2":"#e6f2ff",
     ground:evening?"#886177":day&&clear?"#74705a":"#898278",
-    sunLevel:night?(open?.95:.16):!clear?.72:evening?(open?3.45:1.85):5.25,
-    ambient:night?(open?.85:.32):evening?(open?1.28:.88):clear?1.0:1.05,
+    sunLevel:night?(open?.4:.10):!clear?.80:evening?(open?3.65:2.1):4.6,
+    ambient:night?(open?.43:.22):evening?(open?1.0:.78):clear?.82:1.12,
   };
 }

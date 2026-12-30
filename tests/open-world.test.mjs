@@ -123,3 +123,10 @@ test("the lake holds water, keeps clear of roads and stops a car without shaking
   assert.ok(terrainAt(d.x, d.z) > lake.level - 1.2, `the car goes ${(lake.level - terrainAt(d.x, d.z)).toFixed(1)} m deep`);
   assert.ok(flips < 40, `${flips} changes of direction`);
 });
+
+import {coastFuel,coastFuelPump,coastForecourt,openSurface as fuelSurface} from "../src/citydrive/OpenWorldMap.ts";
+test("coast fuel forecourt is paved and its pump bays are usable",()=>{
+  assert.equal(fuelSurface(coastFuel.x,coastFuel.z+4),"concrete");
+  assert.ok(coastForecourt(coastFuel.x,coastFuel.z+4)&&coastFuelPump(coastFuel.x,coastFuel.z+4));
+  assert.ok(!coastFuelPump(coastFuel.x,coastFuel.z));
+});

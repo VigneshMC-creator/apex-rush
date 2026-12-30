@@ -18,8 +18,8 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     roughness: 0.24,
     metalness: source.vertexColors ? 0.34 : 0.56,
     clearcoat: 1,
-    clearcoatRoughness: 0.01,
-    envMapIntensity: 1.85,
+    clearcoatRoughness: 0.035,
+    envMapIntensity: 1.62,
   });
 }
 

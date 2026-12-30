@@ -48,7 +48,7 @@ const fragmentShader = `
   void main() {
     vec2 p = gl_PointCoord * 2.0 - 1.0;
     float cloud = length(p) + sin(10.0*p.x + 3.0*p.y) * 0.065
-      + sin(12.0*p.y - 2.0*p.x) * 0.07;
+      + sin(12.0*p.y - 2.0*p.x) * 0.07 + sin(23.*p.x+19.*p.y)*.028;
     // Thin out downwards, or the road would cut each puff off in a straight line.
     float alpha = abs(opacity) * (1.0 - smoothstep(0.06, 0.95, cloud)) * (1.0 - smoothstep(-0.30, 0.42, p.y));
     // Mud and water fly as torn clots and drops, not as smoke.
@@ -260,15 +260,16 @@ export function TireEffects({
           puff.vx = s.vx * (0.095 + burn * .12) + (Math.random() - 0.5) * (0.28 + burn * 1.5);
           puff.vz = s.vz * (0.095 + burn * .12) + (Math.random() - 0.5) * (0.28 + burn * 1.5);
           if (feel && !wet && !sticky) puff.opacity *= feel.sand > .4 ? .8 : 1;
-          if (wet || sticky) {
+          if (wet || sticky || spray>.16 && paved) {
             // A sheet of drops leaves each wheel, outwards and up, and falls again.
             const force = Math.min(1, s.speed / 55), many = c.quality === "low" ? 2 : 4;
             for (let q = 0; q < many; q++) {
               const k = q ? e.nextPuff++ % puffLimit : slot, b = e.puffs[k], out = (side ? 1 : -1) * (.8 + Math.random() * 2.6) * force, back = Math.random() * 2.2;
-              const front = wet && q % 2 ? -2.5 : 0;
+              const water=wet||spray>.16&&paved;
+              const front = water && q % 2 ? -2.5 : 0;
               e.puffPosition.setXYZ(k, tireX + front * sin, groundHeight(s.map, tireX, tireZ) + .12 + (wet ? feel!.water : 0), tireZ + front * cos);
-              e.earth.setX(k, wet ? 3 : 2);
-              b.exhaust = false; b.grow = wet ? 1.5 : .85; b.duration = b.life = .55 + Math.random() * .45; b.opacity = (wet ? .75 : .95) * (.35 + .65 * force);
+              e.earth.setX(k, water ? 3 : 2);
+              b.exhaust = false; b.grow = water ? 1.5 : .85; b.duration = b.life = .55 + Math.random() * .45; b.opacity = (water ? .65 : .95) * (.35 + .65 * force);
               b.vx = s.vx * .42 + cos * out + sin * back; b.vz = s.vz * .42 - sin * out + cos * back; b.vy = (1.6 + Math.random() * 3.4) * (.35 + .65 * force);
             }
           }
