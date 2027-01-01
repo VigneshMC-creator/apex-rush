@@ -9,7 +9,7 @@ import type { Settings } from "./settings";
 // The rolling local reflection probe adds the actual scenery when available.
 export function DrivingEnvironment({ time, weather, map }: Pick<Settings, "time" | "weather"> & { map: RoadMap }) {
   const texture = useMemo(() => {
-    const width = 256, height = 128;
+    const width = 512, height = 256;
     const pixels = new Uint16Array(width * height * 4);
     const sun = new T.Vector3(...skyDirection(time)).normalize();
     const night = time === "night", evening = time === "evening";
@@ -43,7 +43,7 @@ export function DrivingEnvironment({ time, weather, map }: Pick<Settings, "time"
           if (!night) color.multiplyScalar(1 + T.MathUtils.smoothstep(clouds, .4, 1.15) * .22);
           const distance = 1 - direction.dot(sun);
           const halo = Math.exp(-distance * 33) * (night ? .12 : overcast ? .13 : 1.1);
-          const disc = Math.exp(-distance * 2600) * (night ? 1 : overcast ? .25 : 13);
+          const disc = Math.exp(-distance * 4200) * (night ? 1 : overcast ? .40 : 23);
           color.r += solar.r * (halo + disc);
           color.g += solar.g * (halo + disc);
           color.b += solar.b * (halo + disc);

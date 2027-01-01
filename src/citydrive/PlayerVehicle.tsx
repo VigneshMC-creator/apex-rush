@@ -11,7 +11,7 @@ import {
 } from "./physics";
 
 import { outside, useShadow } from "./Vehicles";
-import { automotivePaint, exteriorGlass, paintDetail, rubberDetail, scratchFinish, setPaint } from "./VehicleFinish";
+import { smoothPaintSeams,automotivePaint, exteriorGlass, paintDetail, rubberDetail, scratchFinish, setPaint } from "./VehicleFinish";
 import { createVehicleReflection, mirrorCoat } from "./VehicleReflection";
 import { bodyFiller } from "./BodyFiller";
 import type { Controls } from "./DriveScene";
@@ -128,6 +128,7 @@ function prepareCar(scene: T.Group, id: GarageCar) {
       pane.roughness=.085;pane.metalness=.16;
       object.material=pane;owned.add(pane);
     } else if (/^body$/i.test(original.name)) {
+      smoothPaintSeams(object.geometry);
       let finish = finishes.get(original);
       if (!finish) {
         finish = automotivePaint(original);
@@ -164,7 +165,7 @@ function prepareCar(scene: T.Group, id: GarageCar) {
         if(finish instanceof T.MeshPhysicalMaterial && id==="amg"){
           finish.clearcoatRoughness=.018;
           finish.roughness=.22;
-          finish.envMapIntensity=1.6;
+          finish.envMapIntensity=1.92;
         }
         paintDetail(finish);
         scratches.apply(finish);

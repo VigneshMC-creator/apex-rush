@@ -43,8 +43,17 @@ export function OwnCabin({id,controls,sim}:{id:CabinCar;controls:{current:Contro
         if(matched[cabinFile(id)]?.test(from))trim.push(m);
         const look=finishes[cabinFile(id)]?.find(([name])=>name.test(from))?.[1];
         if(look){if(look.color)m.color.set(look.color);if(look.roughness!==undefined)m.roughness=look.roughness;m.metalness=look.metalness??0;m.envMapIntensity=look.env??.8;if(look.hide)grained(m,.105,look.hide);else if(look.soft)grained(m,.055,look.soft)}
-        else if(m.metalness<.4&&!/glass|screen|gauge|panel|Black|Windows/i.test(from))grained(m,/leather|Interior|seat/i.test(from)?.085:.05,/leather|Interior|seat/i.test(from)?.55:.30);
-        contactShade(m,.8);seenAtNight(m);made.set(o.material,m);owned.push(m);
+        else if(!m.normalMap&&m.metalness<.4&&!/glass|screen|gauge|panel|Black|Windows/i.test(from))grained(m,/leather|Interior|seat/i.test(from)?.085:.05,/leather|Interior|seat/i.test(from)?.55:.30);
+        // The BMW atlas contains opaque panels as well as texture-mask data.
+        // Keep its native normal map and use the standard HDR lighting path.
+        if(cabinFile(id)==="bmw-m4" && /InteriorA_Material1/i.test(from)){
+          m.dispose();
+          m=new T.MeshStandardMaterial({name:from,map:o.material.map,normalMap:o.material.normalMap,
+            side:T.DoubleSide,metalness:.08,roughness:.64,envMapIntensity:.85});
+        }else{
+          contactShade(m,.8);seenAtNight(m);
+        }
+        made.set(o.material,m);owned.push(m);
       }
       o.material=m;o.receiveShadow=true;o.castShadow=false;
     });

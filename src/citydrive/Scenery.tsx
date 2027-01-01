@@ -317,7 +317,7 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
               float cirrus=texture2D(noiseMap,uv*vec2(1.6,9.)).r;
               col+=vec3(.64,.22,.1)*smoothstep(.52,.77,cirrus)*smoothstep(.04,.18,y);
               col+=vec3(1.9,.79,.17)*exp(-dist*13.);
-              col+=vec3(8.,5.,1.8)*(1.-smoothstep(.033,.035,dist));
+              col+=vec3(13.,7.8,2.8)*(1.-smoothstep(.024,.028,dist));
             }
             if (!evening) {
               // Angular streaks in the sky shader avoid a separate full-screen lighting pass.
@@ -334,7 +334,7 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
                 * smoothstep(.016,.085,dist) * smoothstep(.01,.22,y);
               float glow = 1.4 * exp(-dist * 12.) + .23 * exp(-dist * 3.6);
               col += vec3(1.,.84,.57) * (glow + shafts * 1.48) * (1. - cover * .72);
-              col += vec3(5.,4.3,3.1) * (1. - smoothstep(.018,.022,dist));
+              col += vec3(15.,13.,9.5) * (1. - smoothstep(.009,.014,dist)) * (1.-cover*.84);
             }
             if (glow > .001) {
               // Beach sky: rose at the horizon through coral to violet, with lit clouds.

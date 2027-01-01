@@ -2,6 +2,16 @@ import * as T from "three";
 
 /** Fine leather, drawn once: small pebbles with creases between them. Red and green
  * hold the slope, blue the height. It repeats without a seam. */
+let trimNormal:T.Texture|undefined;
+export function leatherNormal(){
+  if(!trimNormal){
+    trimNormal=new T.TextureLoader().load("./surfaces/leather-normal.jpg");
+    trimNormal.wrapS=trimNormal.wrapT=T.RepeatWrapping;
+    trimNormal.anisotropy=8;
+  }
+  return trimNormal;
+}
+
 let hide:T.DataTexture|undefined;
 function leather(){
   if(hide)return hide;
@@ -30,16 +40,23 @@ export function grained(material:T.MeshStandardMaterial,size:number,strength:num
   material.customProgramCacheKey=()=>key+"/grain"+size+"/"+strength;
   material.onBeforeCompile=(s,gl)=>{
     compile.call(material,s,gl);s.uniforms.hideMap={value:leather()};
+    s.uniforms.trimNormal={value:leatherNormal()};
     s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 grainAt,grainOut;").replace("#include <begin_vertex>",`#include <begin_vertex>\ngrainAt=position*${(1/units/size).toFixed(9)};grainOut=normal;`);
     s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>
-      varying vec3 grainAt,grainOut;uniform sampler2D hideMap;
+      varying vec3 grainAt,grainOut;uniform sampler2D hideMap,trimNormal;
+      vec4 trimGrain(vec2 uv){
+        vec4 g=texture2D(hideMap,uv);
+        vec2 leatherSlope=texture2D(trimNormal,uv*.31).rg;
+        g.rg=mix(g.rg,leatherSlope,${strength>=.5?".66":".20"});
+        return g;
+      }
       #ifndef USE_NORMALMAP_OBJECTSPACE
         uniform mat3 normalMatrix;
       #endif
       vec4 grain_(out vec3 lean){vec3 n=abs(grainOut);vec4 g;
-        if(n.x>n.y&&n.x>n.z){g=texture2D(hideMap,grainAt.zy);lean=vec3(0.,g.y-.502,g.x-.502);}
-        else if(n.y>n.z){g=texture2D(hideMap,grainAt.xz);lean=vec3(g.x-.502,0.,g.y-.502);}
-        else{g=texture2D(hideMap,grainAt.xy);lean=vec3(g.x-.502,g.y-.502,0.);}
+        if(n.x>n.y&&n.x>n.z){g=trimGrain(grainAt.zy);lean=vec3(0.,g.y-.502,g.x-.502);}
+        else if(n.y>n.z){g=trimGrain(grainAt.xz);lean=vec3(g.x-.502,0.,g.y-.502);}
+        else{g=trimGrain(grainAt.xy);lean=vec3(g.x-.502,g.y-.502,0.);}
         return g;}
       vec3 lean_;float height_;`).replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
       height_=grain_(lean_).b;diffuseColor.rgb*=mix(1.,.80+.26*height_,${Math.min(1,strength).toFixed(2)});roughnessFactor=clamp(roughnessFactor+(.5-height_)*${(strength*.22).toFixed(3)},.08,1.);`)

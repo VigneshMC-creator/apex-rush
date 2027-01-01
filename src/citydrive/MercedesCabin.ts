@@ -1,3 +1,4 @@
+import {leatherNormal} from "./CabinFinish";
 import * as T from "three";
 import {drawCockpitDisplay,operateCockpitDisplay} from "./CockpitDisplay";
 import {setCabinNeon} from "./CabinNeon";
@@ -115,7 +116,8 @@ export function mercedesCabin(root:T.Group){
     }
     if(/^(Leather|material_53|material_66|Material_+1048(\.001)?|Material_1049|Black\.001|15_-_Default|material_63|plastic\.001|wire_176026026)$/.test(name)){
       const mat=new T.MeshPhongMaterial({side:o.material.side,specular:0x020304,shininess:12});
-      mat.color.set(name==="Leather"?"#202329":"#22252a");mat.map=texture;mat.bumpMap=texture;mat.bumpScale=.00018;
+      mat.color.set(name==="Leather"?"#202329":"#22252a");mat.map=texture;if(name==="Leather"){mat.normalMap=leatherNormal();mat.normalScale.set(.34,.34)}
+      else{mat.bumpMap=texture;mat.bumpScale=.00018}
       {
         const geom=o.geometry.clone(),pos=geom.attributes.position;
         const uv=new T.Float32BufferAttribute(new Float32Array(pos.count*2),2);

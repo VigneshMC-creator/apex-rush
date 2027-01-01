@@ -12,7 +12,7 @@ import {
 } from "./physics";
 import type { Controls } from "./DriveScene";
 import { radiatorTexture } from "./Scenery";
-import { automotivePaint, exteriorGlass, paintDetail, rearWindowHeater, rubberDetail, scratchFinish, setPaint } from "./VehicleFinish";
+import { smoothPaintSeams,automotivePaint, exteriorGlass, paintDetail, rearWindowHeater, rubberDetail, scratchFinish, setPaint } from "./VehicleFinish";
 import { createVehicleReflection, mirrorCoat } from "./VehicleReflection";
 import { bodyFiller } from "./BodyFiller";
 import { customWheels, sortWheel } from "./CustomWheels";
@@ -145,6 +145,7 @@ export function Exterior({
             : source.clone());
       owned.add(m);
       if (name === "body_main") {
+        smoothPaintSeams(o.geometry);
         paintDetail(m, 100);
         scratches.apply(m);
         paints.add(m);
@@ -166,7 +167,7 @@ export function Exterior({
       if (name === "windows" || name === "body_main") {
         reflective.push(m);
         m.envMap = null;
-        m.envMapIntensity = name === "windows" ? 1.5 : 1.6;
+        m.envMapIntensity = name === "windows" ? 1.5 : 1.92;
       }
     });
     if (signalMesh) {

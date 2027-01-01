@@ -247,6 +247,12 @@ export function createDisplay(){
                 vec2 q=h*heroUse;vec3 near=(look(hero,q+vec2(heroTexel.x,0.)).rgb+look(hero,q-vec2(heroTexel.x,0.)).rgb+look(hero,q+vec2(0.,heroTexel.y)).rgb+look(hero,q-vec2(0.,heroTexel.y)).rgb)*.25;
                 car.rgb=max(vec3(0.),car.rgb+clamp((car.rgb-near)*crisp,-.22*car.rgb,.22*car.rgb));
               }
+              // Lift shadowed trim in linear light without boosting emissive
+              // instruments or specular highlights before the ACES pass.
+              if(within>.5){
+                float peak=max(car.r,max(car.g,car.b))/max(car.a,.01);
+                car.rgb*=1.+.22*(1.-smoothstep(.025,.35,peak));
+              }
               col=mix(col,col*(1.-car.a)+car.rgb,seen);
             }
           }

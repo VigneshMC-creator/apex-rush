@@ -139,3 +139,6 @@ https://creativecommons.org/licenses/by/4.0/
 Cockpits of cars whose files have none
 The BMW M2 uses the cockpit of the BMW M4 by knitro_builds. The Huracan Black-Panther and the Audi R8 use the one of the 2016 Lamborghini Huracan by RBLXSupercars. The Land Rover Defender uses the one of the BMW X5 M by David_Holiday. All CC BY 4.0, moved and recoloured to fit.
 https://creativecommons.org/licenses/by/4.0/
+
+Fabric Leather 02, Poly Haven, CC0. OpenGL normal map, 1K.
+https://polyhaven.com/a/fabric_leather_02

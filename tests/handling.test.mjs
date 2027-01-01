@@ -332,3 +332,72 @@ test("driver eyes line up with each imported steering column on the left",()=>{
     assert.ok(x<0&&Math.abs(x-seat.eye[0])<.04,car);
   }
 });
+
+import {airLoads} from "../src/citydrive/Aerodynamics.ts";
+import {carMass} from "../src/citydrive/physics.ts";
+
+test("aerodynamic drag opposes travel, scales quadratically and vanishes at rest",()=>{
+  for(const car of cars){
+    const load=(f,l=0)=>airLoads(car,carMass[car],f,l);
+    assert.deepEqual(load(0),{drag:0,cross:0,front:0,rear:0});
+    assert.ok(load(25).drag>0 && load(25).drag<1,car);
+    assert.equal(load(50).drag,4*load(25).drag);
+    assert.equal(load(-50).drag,-load(50).drag);
+    assert.equal(load(-50).rear,0);
+  }
+});
+
+test("air resistance dissipates energy at all yaw angles without creating lateral thrust",()=>{
+  for(const car of cars)for(const f of [-12,0,15,45,80])for(const l of [-20,-2,0,2,20]){
+    const a=airLoads(car,carMass[car],f,l);
+    assert.ok(a.drag*f+a.cross*l>=0,car);
+    assert.ok(a.front>=0 && a.rear>=0 && a.front+a.rear<1.5,car);
+    assert.equal(a.cross,-airLoads(car,carMass[car],f,-l).cross);
+  }
+});
+
+test("sports car aero loses load in a slide and trucks coast with more drag",()=>{
+  const at=(car,l=0)=>airLoads(car,carMass[car],55,l);
+  assert.ok(at("huracan").rear>at("huracan",15).rear);
+  assert.ok(at("huracan").rear>at("huracan").front);
+  assert.ok(at("raptor").drag>at("porsche").drag);
+  assert.ok(at("defender").drag>at("mercedes-e").drag);
+});
+
+test("wet braking extends stopping distance for the whole fleet",()=>{
+  for(const car of cars){
+    const stop=wet=>{
+      const {d,go}=road(car,100);d.wetness=wet;
+      let distance=0;
+      for(let i=0;i<900&&d.speed>1;i++){distance+=d.speed/432;go(1/120,{gas:-1})}
+      assert.ok(d.speed<=1,car);
+      return distance;
+    };
+    assert.ok(stop(1)>stop(0),car);
+  }
+});
+
+import {smoothPaintSeams,automotivePaint,setPaint} from "../src/citydrive/VehicleFinish.ts";
+
+test("clearcoat preserves pigment differences and highlights on solid and metallic finishes",()=>{
+  const paint=automotivePaint(new GlassThree.MeshStandardMaterial());
+  setPaint(paint,"#ffffff",.56);
+  const solid=paint.metalness;
+  setPaint(paint,"#253654",.56);
+  assert.ok(paint.metalness>solid && paint.clearcoat===1);
+  assert.ok(paint.clearcoatRoughness<.04 && paint.envMapIntensity>1.6);
+  paint.dispose();
+});
+
+test("paint joins shallow seams but keeps creases, positions and rig indices",()=>{
+  const g=new GlassThree.BufferGeometry();
+  g.setAttribute("position",new GlassThree.Float32BufferAttribute([0,0,0,0,0,0,0,0,0],3));
+  g.setAttribute("normal",new GlassThree.Float32BufferAttribute([0,0,1,.1,0,.995,0,1,0],3));
+  g.setIndex([0,1,2]);
+  smoothPaintSeams(g);
+  const n=g.attributes.normal;
+  assert.equal(n.getX(0),n.getX(1));assert.ok(n.getX(1)>.04);
+  assert.equal(n.getY(2),1);
+  assert.deepEqual([...g.index.array],[0,1,2]);
+  assert.ok(g.attributes.position.array.every(v=>v===0));
+});
