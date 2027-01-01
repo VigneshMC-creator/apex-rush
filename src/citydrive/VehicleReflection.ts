@@ -21,8 +21,8 @@ export function mirrorCoat(material:T.MeshStandardMaterial){
       ${badGlsl}
       vec3 mirrored(samplerCube map,vec3 r,vec3 from){
         // Trees and barriers stand near the car, the sky does not.
-        float near_=mix(11.,160.,smoothstep(.10,.55,abs(r.y)));vec3 d=r*near_+from;
-        vec3 c=textureCube(map,normalize(d)).rgb;
+        float near_=mix(16.,155.,smoothstep(.04,.65,abs(r.y)));vec3 d=r*near_+from;
+        vec3 c=textureCube(map,normalize(d),.45).rgb;
         // One bad pixel in the scene must never blacken the paint.
         return bad_(c)?vec3(.2):clamp(c,vec3(0.),vec3(24.));
       }
@@ -98,9 +98,9 @@ export function createVehicleReflection() {
       if (configured && mirror.mirrorA.value !== targets[0].texture) { mirror.mirrorA.value = targets[0].texture; mirror.mirrorB.value = targets[1].texture; mirror.mirrorOn.value = 0; sceneKey = ""; }
       body.parent.getWorldPosition(position);
       // Ease towards the newest picture, and tell both how far the car has moved on.
-      const age = T.MathUtils.clamp((now - fadeFrom) / .32, 0, 1), newest = 1 - buffer;
+      const age = T.MathUtils.smoothstep(now-fadeFrom,0,.34), newest = 1 - buffer;
       mirror.mirrorMix.value = newest === 1 ? age : 1 - age;
-      for (const [k, from] of [mirror.mirrorFromA.value, mirror.mirrorFromB.value].entries()) from.copy(position).sub(taken[k]).setY(0).clampLength(0, 16);
+      for (const [k, from] of [mirror.mirrorFromA.value, mirror.mirrorFromB.value].entries()) from.copy(position).sub(taken[k]).setY(0).clampLength(0, 4);
       const key = `${controls.time}/${controls.map}/${controls.weather}/${controls.quality}`;
       const changed = key !== sceneKey;
       if (changed) {

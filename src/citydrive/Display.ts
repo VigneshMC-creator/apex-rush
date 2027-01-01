@@ -559,7 +559,10 @@ export function createDisplay(){
       // Never blur a moving windshield or use history. Only a deliberate,
       // subtle peripheral shutter option in exterior views is retained.
       const blur=c.motionBlur??"off",pace=T.MathUtils.smoothstep(s?.speed??0,35,160),nitro=s?.nitroActive&&!inside?1:0;
-      u.film.value=0;u.rush.value=0;u.strength.value=!cut_&&!inside&&c.mode==="chase"&&blur==="edges"?.20*pace:0;
+      const edges=!cut_&&!inside&&blur==="edges";
+      u.film.value=0;
+      u.rush.value=edges?.028*nitro*pace:0;
+      u.strength.value=edges?pace*(c.mode==="chase"?.26:c.mode==="drone"?.1:.16):0;
       u.aoEnabled.value=c.quality!=="low"&&(c.strain??0)===0?1:0;
       if(u.aoEnabled.value){shadeCorners(gl,lens,into,c);u.ao.value=shadeTarget.texture;}
       // In full daylight nothing outshines the sky, so the soft halos are left out with their five passes.

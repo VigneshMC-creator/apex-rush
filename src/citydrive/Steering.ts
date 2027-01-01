@@ -19,3 +19,46 @@ export function smoothTilt(current:number,target:number,dt:number,speed:number){
   const rate=settling?15:12-4*Math.min(1,Math.max(0,speed/150));
   return current+(target-current)*(1-Math.exp(-rate*Math.max(0,Math.min(.1,dt))));
 }
+function direction(code:string){
+  if(code==="KeyA"||code==="ArrowLeft")return 1;
+  if(code==="KeyD"||code==="ArrowRight")return -1;
+  return 0;
+}
+
+/** Keyboard and touch have distinct owners. Repeated keydown events never
+ * move an older key ahead of the latest steering command. */
+export class DriveButtons {
+  private held=new Map<string|number,string>();
+  private pending=0;
+  private pressedAt=0;
+
+  add(code:string,owner:string|number=code,now=performance.now()){
+    if(this.held.get(owner)===code)return;
+    this.held.delete(owner);
+    this.held.set(owner,code);
+    const turn=direction(code);
+    if(turn){this.pending=turn;this.pressedAt=now}
+  }
+  delete(owner:string|number){this.held.delete(owner)}
+  clear(){this.held.clear();this.pending=0}
+  has(code:string){
+    if(this.held.has(code))return true;
+    for(const value of this.held.values())if(value===code)return true;
+    return false;
+  }
+  /** A complete tap between two frames still gets one simulation update.
+   * Discard old taps after a stall, focus loss or pause. */
+  steering(consume:boolean,now=performance.now()){
+    let turn=0;
+    for(const code of this.held.values())turn=direction(code)||turn;
+    if(!turn && now-this.pressedAt<=120)turn=this.pending;
+    if(consume)this.pending=0;
+    return turn;
+  }
+}
+
+export function steeringInput(buttons:number,wheel:number|undefined,stick:number,tilt:number){
+  if(buttons)return {turn:buttons,direct:false};
+  if(wheel && Math.abs(wheel)>.003)return {turn:wheel,direct:true};
+  return {turn:stick||tilt,direct:false};
+}

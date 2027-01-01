@@ -950,7 +950,7 @@ export class Drive {
   /** 0 with full grip, 1 in a held slide. */
   drift = 0;
   private wheel = 0;
-  private wheelRate = 0;
+  private heldTurn = 0;
   /** How far the pedals are down, from 0 to 1. Feet are not switches. */
   throttle = 0;
   brake = 0;
@@ -1048,7 +1048,7 @@ export class Drive {
     this.dents=[];this.dentSerial++;this.stun=this.pitchRate=this.rollRate=this.leanPitch=this.leanRoll=0;
     this.vx=this.vz=this.speed=this.yawRate=this.steer=this.previousSteer=0;
     this.pitch=this.previousPitch=this.roll=this.previousRoll=this.tireSlip=0;
-    this.handbrake=this.drift=this.wheel=0;this.braking=false;this.gear=1;this.rpm=0;
+    this.handbrake=this.drift=this.wheel=this.heldTurn=0;this.braking=false;this.gear=1;this.rpm=0;
     this.previousX=this.x;this.previousZ=this.z;this.previousYaw=this.yaw;
     this.acc=0;
   }
@@ -1577,10 +1577,10 @@ export class Drive {
     const sensitivity=Math.max(.2,Math.min(1,k.steeringSensitivity??.5));
     const lock=steeringLock(speed,spec.wheelbase,spec.steer,h.mu*grip);
     const input=Math.max(-1,Math.min(1,k.turn));
-    const target=Math.sign(input)*Math.pow(Math.abs(input),1.35-.30*sensitivity)*lock;
-    const oldWheel=this.wheel;
-    this.wheel=steeringRack(this.wheel,target,speed,dt,k.direct);
-    this.wheelRate=(this.wheel-oldWheel)/dt;
+    const target=Math.sign(input)*Math.pow(Math.abs(input),1.18-.31*sensitivity)*lock;
+    const reversing=this.heldTurn*input<0;
+    this.heldTurn=Math.abs(input)<.99?0:Math.sign(input)*(reversing?.18:Math.min(.2,Math.abs(this.heldTurn)+dt));
+    this.wheel=steeringRack(this.wheel,target,speed,dt,k.direct,sensitivity,Math.abs(this.heldTurn));
     // Slip angle: how far the car points away from where it is going. In a
     // slide the driver holds opposite lock, so the front wheels follow the road.
     const beta = f > 1 ? Math.atan2(l, Math.max(1.5, f)) : 0;

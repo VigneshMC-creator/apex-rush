@@ -1,9 +1,9 @@
-import {trackHeading} from "./CameraSpring";
+import {trackHeading,bendPreview} from "./CameraSpring";
 import {FrontWindshield} from "./FrontWindshield";
 import {coastFuelNearby,coastFuelPump} from "./OpenWorldMap";
 import {beamDip} from "./HeadBeam";
 import type {MotionBlur} from "./settings";
-import {smoothTilt} from "./Steering";
+import {smoothTilt,steeringInput,type DriveButtons} from "./Steering";
 import {RailwayCrossing} from "./RailwayCrossing";
 import {railwayState} from "./Railway";
 import {Tunnels} from "./Tunnels";
@@ -111,7 +111,7 @@ export type Controls = {
   /** Alloys, tyres and brakes fitted in the garage. */
   wheels?: Partial<Record<Car,WheelSet>>;
   here?: { x: number; z: number };
-  keys: Set<string>;
+  keys: DriveButtons;
   steeringSensitivity?:number;
   gyroTurn?:number;
   gyroTarget?:number;
@@ -322,26 +322,26 @@ function DriveSceneImpl({
     s.windX=crosswind*(.65+.42*Math.sin(gust*.72)+.24*Math.sin(gust*2.1+s.z*.006));
     s.windZ=crosswind*.21*Math.sin(gust*.38);
     s.wetness = T.MathUtils.damp(s.wetness, (c.weather === "rain"||c.weather === "rain-4k" ? 1 : 0)*(1-shelter), 1.5, Math.min(dt, 0.05));
-    const nitroKey=k.has("ShiftLeft")||k.has("ShiftRight")||readPad().boost;
     const pad=readPad();
+    const nitroKey=k.has("ShiftLeft")||k.has("ShiftRight")||pad.boost;
     // A phone on a real wheel steers. Its pedals only count while they are used.
     const wheel=c.phoneWheel?.read(),pedals=wheel?wheel.gas-wheel.brake:0;
     const gas = pedals || pad.gas ||
         Number(k.has("KeyW") || k.has("ArrowUp") || (nitroKey&&!k.has("KeyS")&&!k.has("ArrowDown"))) -
-        Number(k.has("KeyS") || k.has("ArrowDown")),
-      turn = wheel ? wheel.turn : pad.steer ||
-        Number(k.has("KeyA") || k.has("ArrowLeft")) -
-        Number(k.has("KeyD") || k.has("ArrowRight"));
+        Number(k.has("KeyS") || k.has("ArrowDown"));
     if(c.refuel){s.refuel(c.car);c.refuel=false;}
     if(c.stationRefuel){c.stationRefuel=false;c.onFuelMessage?.(s.stationFuel(c.car))}
     c.gyroTurn=c.gyroEnabled?smoothTilt(c.gyroTurn??0,c.gyroTarget??0,dt,s.speed):0;
+    const elapsed=shadersWarming()?0:dt;
+    const digital=k.steering(waiting||s.alpha+elapsed*120>=1);
+    const {turn,direct}=steeringInput(digital,wheel?.turn,pad.steer,c.gyroTurn);
     s.step(
       {
         powered:c.engine,
         gas: !waiting && c.engine && performance.now() >= (c.startUntil ?? 0) ? gas : 0,
-        turn:waiting?0:turn||(c.gyroEnabled&&!wheel?c.gyroTurn??0:0),
+        turn:waiting?0:turn,
         steeringSensitivity:c.steeringSensitivity,
-        direct:!!wheel,
+        direct,
         drift: k.has("Space")||pad.drift||!!wheel?.drift,
         boost: nitroKey||!!wheel?.boost,
         tyre: c.wheels?.[c.car]?.tyre,
@@ -349,7 +349,7 @@ function DriveSceneImpl({
       },
       c.car,
       // Nothing is drawn while a region is prepared, so the car waits too.
-      shadersWarming()?0:dt,
+      elapsed,
     );
     if(waiting){s.vx=s.vz=0;race!.place(s)}
     race?.advance(Math.min(dt,.05),s);
@@ -428,6 +428,7 @@ function DriveSceneImpl({
         dt,
       );
       const zoom = focus.current;
+      const preview=s.crashed?0:bendPreview(s.renderSteer,s.yawRate,s.speed,vehicleSpecs[car].wheelbase,s.drift);
 
       a.v.set(
         c.mode === "cockpit" ? -0.34 : 0,
@@ -529,12 +530,12 @@ function DriveSceneImpl({
         const baseRadius = c.mode==="drone"?((c.mobileView?9:12)+pace*4)/zoom:
           ((chasing ? (2.82+(spec.height>1.7?.62:0))/(c.chaseSize??1) : 3) + spec.halfLength) *
           (c.mobileView?((camera as T.PerspectiveCamera).aspect<1?1.05:.88)/zoom:Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1)));
-        const radius=baseRadius+tracking*free*(.32*pace+.52*swing.pull);
+        const radius=baseRadius*(c.mode==="side"||c.mode==="orbit"?1.09:1)+tracking*free*(.46*pace+.55*swing.pull);
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           mount.y +
-            (chasing ? spec.height + .60 - .72 : radius *
-              (c.mode==="drone"?.84:c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19)) +
+            (chasing ? spec.height + .71 - .72 + .16*pace - .09*swing.pull : radius *
+              (c.mode==="drone"?.72:c.mode === "side" ? (s.crashed ? 0.39 : 0.12) : 0.19)) +
             look.current.y * 3,
           g.position.z + radius * Math.cos(theta),
         );
@@ -567,12 +568,12 @@ function DriveSceneImpl({
         // Looking just ahead of the car's nose moves the car off centre in bends.
         // It tracks the road the car is about to take: further ahead with speed, and into the bend.
         const lead=(c.mode==="drone"?3+3*pace:chasing?2.5+2*pace:0)*free;
-        swing.look=T.MathUtils.damp(swing.look,(chasing||c.mode==="drone")?T.MathUtils.clamp(swing.turning*.18,-.14,.14)*T.MathUtils.smoothstep(s.speed,6,45)*free:0,3.2,step);
+        swing.look=T.MathUtils.damp(swing.look,(chasing||c.mode==="drone")?preview*free:0,6.5,step);
         const towards=theta-look.current.x+turnTo(yaw-(theta-look.current.x))*.48+swing.look;
         a.v.set(g.position.x-lead*Math.sin(towards),mount.y+spec.height*.06,g.position.z-lead*Math.cos(towards));
         if(chasing){
           const reach=Math.hypot(a.v.x-camera.position.x,a.v.z-camera.position.z);
-          const dip=.130,slope=(view.ahead-view.rise)/(20+radius);
+          const dip=.148+.012*pace,slope=(view.ahead-view.rise)/(20+radius);
           a.v.y=camera.position.y-reach*(dip-slope*.8)-look.current.y*2;
         }
         camera.lookAt(a.v);
@@ -586,11 +587,12 @@ function DriveSceneImpl({
       }
       const view=lens.current,now=performance.now()/1000;
       // The driver's eyes lead into a corner and the head leans against it.
-      view.turn=T.MathUtils.damp(view.turn,T.MathUtils.clamp(s.yawRate*.12,-.105,.105),5,Math.min(dt,.05));
+      view.turn=T.MathUtils.damp(view.turn,preview*.72,7,Math.min(dt,.05));
       if(seated && !s.crashed){
         const assist=(1-zoom)*T.MathUtils.smoothstep(s.speed,5,42)*
           Math.max(0,1-2*Math.abs(look.current.x));
-        camera.rotateY(view.turn*assist*(c.mode==="fpv"?.75:.52));
+        camera.rotateY(view.turn*assist*(c.mode==="fpv"?.82:.6));
+        camera.rotateX(T.MathUtils.clamp(force.surge*.00085,-.012,.01)*assist);
       }
       const surface=roadSurface(map,s.x,s.z);
       view.rough=T.MathUtils.damp(view.rough,surface==="grass"?1:0,9,Math.min(dt,.05));
@@ -598,7 +600,7 @@ function DriveSceneImpl({
       c.phoneWheel?.buzz(view.shake*.9+view.rough*Math.min(1,s.speed/60)*.22);
       rumble(performance.now(),view.shake*.9+view.rough*Math.min(1,s.speed/60)*.35,Math.max(0,s.tireSlip-.12)*.7+s.wheelspin*.03);
       // Only a crash shakes the picture. At speed the shot stays as steady as a camera car.
-      const kick=0; // impacts remain in the vehicle and haptics, never shake the lens
+      const kick=seated||c.mode==="drone"?0:Math.min(.025,view.shake*.018);
       if(kick>.0004){
         const wave=(a:number,b:number)=>Math.sin(now*a)+.6*Math.sin(now*b+1.7);
         camera.position.x+=wave(12,19)*kick*.6;camera.position.y+=wave(15,23)*kick;

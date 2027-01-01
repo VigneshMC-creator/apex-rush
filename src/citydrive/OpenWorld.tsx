@@ -79,7 +79,7 @@ const laneFragment=`
     if(max(cold_,dry_)>.01){
       float tracks=exp(-pow((abs(laneSide-laneHalf*.48)-.78)*2.1,2.)),rim_=smoothstep(laneHalf-2.2,laneHalf+.1,laneSide),blown=roadNoise(roadPoint.xz*.31)*.6+roadNoise(roadPoint.xz*1.9)*.4;
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.68,.74,.83)*(.92+.1*blown),cold_*max(turf,smoothstep(.36,.66,blown+.62*rim_-.34*tracks)*.88));
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.50,.275,.14),dry_*max(turf,smoothstep(.62,.95,blown+.55*rim_-.25*tracks)*.75));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.50,.275,.14),dry_*max(turf,smoothstep(.56,.97,blown+.38*rim_-.27*tracks)*(.10+.55*rim_)));
     }
   }`;
 
@@ -113,15 +113,21 @@ const terrainFragment=`
     ground=mix(ground,mix(crop*rows*(.86+.28*patchy),vec3(.13,.16,.05),bank),cover.g*smoothstep(.93,.985,slopeUp));
   }
   ground=mix(ground,vec3(.27,.265,.25)*(.9+.2*fine),smoothstep(.72,.97,cover.b));
-  float rock=smoothstep(.80,.62,slopeUp+patchy*.12-.04)*.85;
+  float rock=(1.-smoothstep(.62,.80,slopeUp+patchy*.12-.04))*.85;
   ground=mix(ground,mix(vec3(.17,.155,.13),vec3(.30,.28,.24),landNoise(vec2(landFace>0.?at.y:at.x,landPoint.y*1.7)*.23))*(.85+.4*patchy),rock);
   float snow_=snowAt(at),desert_=desertAt(at);
   if(desert_>.003){
-    // Wind ripples on the dunes, and cliffs in bands of red, ochre and cream.
-    float ripple=.5+.5*sin(dot(at,vec2(.44,.90))*2.1+4.*landNoise(at*.13)),band=landPoint.y*.34+1.6*landNoise(at*.03)+.5*landNoise(at*.21);
-    vec3 dune=mix(vec3(.46,.235,.115),vec3(.60,.355,.185),broad*.6+patchy*.4)*(.93+.10*ripple*(1.-smoothstep(40.,140.,distanceTo)));
-    vec3 cliff=mix(vec3(.37,.150,.080),vec3(.58,.33,.19),smoothstep(.25,.75,fract(band)))*(.72+.45*landNoise(vec2(at.x+at.y,landPoint.y*3.)*.6));
-    ground=mix(ground,mix(dune,cliff,smoothstep(.90,.72,landUp)),desert_);
+    // Eroded sandstone: vary the beds in world space, with shorter
+    // fractures crossing them. Fade the smaller ripples with distance.
+    float ripple=sin(dot(at,vec2(.44,.90))*3.6+5.*patchy+9.*broad);
+    float strata=landPoint.y*.23+1.7*broad+.73*patchy+.17*fine;
+    float beds=landNoise(vec2(strata,at.x*.015+at.y*.022));
+    float faults=landNoise(vec2(at.x*.28+at.y*.19,landPoint.y*.071)+broad*3.);
+    vec3 dune=mix(vec3(.46,.235,.115),vec3(.60,.355,.185),broad*.6+patchy*.4);
+    dune*=.98+.06*ripple*(1.-smoothstep(18.,82.,distanceTo))+.06*(fine-.5);
+    vec3 cliff=mix(vec3(.255,.104,.058),vec3(.56,.302,.158),smoothstep(.12,.86,beds));
+    cliff*=.80+.34*faults+.11*fine;
+    ground=mix(ground,mix(dune,cliff,1.-smoothstep(.69,.92,landUp+.09*(patchy-.5))),desert_);
   }
   if(snow_>.003){
     float held=smoothstep(.56,.78,landUp+.16*(patchy-.5));
@@ -140,7 +146,7 @@ const terrainFragment=`
     if(woods<.99)grain+=(1.-woods)*landGrain(landLawn,at*.42,stepX*.42,stepY*.42);
     if(woods>.01)grain+=woods*landGrain(landForest,at*.29,stepX*.29,stepY*.29);
     if(stone>.01)grain=mix(grain,landGrain(landRock,wall*.13,wallX*.13,wallY*.13),stone);
-    ground*=mix(vec3(1.),clamp(pow(grain,vec3(1.4)),vec3(.10),vec3(2.8)),(1.-smoothstep(50.,260.,distanceTo)*.8)*(1.-smoothstep(300.,420.,distanceTo))*(1.-.86*max(snow_,desert_)));
+    ground*=mix(vec3(1.),clamp(pow(grain,vec3(1.4)),vec3(.10),vec3(2.8)),(1.-smoothstep(50.,260.,distanceTo)*.8)*(1.-smoothstep(300.,420.,distanceTo))*(1.-.86*max(snow_,desert_*(1.-stone))));
   }
   if(close>0.)ground*=mix(1.,.80+.4*landNoise(at*3.7),close*.5);
   diffuseColor.rgb=ground;

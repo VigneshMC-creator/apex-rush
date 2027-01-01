@@ -167,6 +167,7 @@ export function TireEffects({
       nextMark: 0,
       nextPuff: 0,
       lastReset: -1,
+      lastCar: controls.current.car,
       nextEmission: 0,
       nextExhaust: 0,
     };
@@ -186,7 +187,8 @@ export function TireEffects({
       c = controls.current,
       now = clock.elapsedTime,
       e = effects;
-    if (e.lastReset !== c.reset) {
+    if (e.lastReset !== c.reset || e.lastCar!==c.car) {
+      e.lastCar=c.car;
       e.lastReset = c.reset;
       e.nextExhaust = now;
       e.markOpacity.array.fill(0);
@@ -202,17 +204,22 @@ export function TireEffects({
     const spray = s.wetness * T.MathUtils.smoothstep(s.speed, 14, 75);
     const emit = now >= e.nextEmission;
     // Loose ground is thrown up by speed alone.
-    const dirt = roadSurface(s.map, s.x, s.z) === "grass" && s.map !== "snow" ? T.MathUtils.smoothstep(s.speed, inWild(s.x, s.z) && s.map === "kaido" ? 4 : 12, inWild(s.x, s.z) && s.map === "kaido" ? 45 : 70) : 0;
-    if (slip > 0.1 || spray > 0.1 || dirt > 0.05) {
+    const spec=vehicleSpecs[c.car];
+    const wild=s.map==="kaido"&&inWild(s.x,s.z);
+    const dustSpeed=s.map==="snow"?0:T.MathUtils.smoothstep(s.speed,wild?4:12,wild?45:70);
+    // Check both tyre patches, so driving along the shoulder throws a
+    // plume from just the wheels that actually leave the asphalt.
+    const dirt=dustSpeed*(1-.85*s.wetness);
+    if (slip > 0.1 || spray > 0.1 || (emit && dirt > 0.05)) {
       const x = T.MathUtils.lerp(s.previousX, s.x, s.alpha);
       const z = T.MathUtils.lerp(s.previousZ, s.z, s.alpha);
       const yaw = T.MathUtils.lerp(s.previousYaw, s.yaw, s.alpha);
       const sin = Math.sin(yaw),
         cos = Math.cos(yaw);
       for (let side = 0; side < 2; side++) {
-        const lateral = side ? 0.78 : -0.78;
-        const tireX = x + 1.19 * sin + lateral * cos;
-        const tireZ = z + 1.19 * cos - lateral * sin;
+        const lateral = side ? spec.track : -spec.track;
+        const tireX = x - spec.rear * sin + lateral * cos;
+        const tireZ = z - spec.rear * cos - lateral * sin;
         const last = e.contact[side];
         const dx = tireX - last.x,
           dz = tireZ - last.z;
@@ -233,10 +240,10 @@ export function TireEffects({
           e.markPosition.setXYZ(i + 5, tireX - edgeX, y1, tireZ - edgeZ);
           e.markPosition.needsUpdate = true;
           e.born[slot] = now;
-          e.darkness[slot] = Math.min(0.99, 0.73 + slip * 0.35);
+          e.darkness[slot] = Math.min(.92,.32+slip*.76)*(1-.62*s.wetness);
         }
-        if (!last.valid || !paved || distance >= 0.22)
-          Object.assign(last, { x: tireX, z: tireZ, valid: paved });
+        if (!last.valid || !paved || slip<=.1 || distance >= 0.22)
+          Object.assign(last, { x: tireX, z: tireZ, valid: paved && slip>.1 });
         if (emit && (paved ? slip > 0.22 || spray > 0.1 : dirt > 0.05)) {
           const slot = e.nextPuff++ % puffLimit;
           const puff = e.puffs[slot];
@@ -259,6 +266,11 @@ export function TireEffects({
           puff.opacity = paved ? puff.opacity * (1 + burn * .8) : .10 + dirt * .34;
           puff.vx = s.vx * (0.095 + burn * .12) + (Math.random() - 0.5) * (0.28 + burn * 1.5);
           puff.vz = s.vz * (0.095 + burn * .12) + (Math.random() - 0.5) * (0.28 + burn * 1.5);
+          if(!paved){
+            const spread=(side?1:-1)*(.4+1.1*dirt);
+            puff.vx+=cos*spread+s.windX;
+            puff.vz+=-sin*spread+s.windZ;
+          }
           if (feel && !wet && !sticky) puff.opacity *= feel.sand > .4 ? .8 : 1;
           if (wet || sticky || spray>.16 && paved) {
             // A sheet of drops leaves each wheel, outwards and up, and falls again.
@@ -266,8 +278,9 @@ export function TireEffects({
             for (let q = 0; q < many; q++) {
               const k = q ? e.nextPuff++ % puffLimit : slot, b = e.puffs[k], out = (side ? 1 : -1) * (.8 + Math.random() * 2.6) * force, back = Math.random() * 2.2;
               const water=wet||spray>.16&&paved;
-              const front = water && q % 2 ? -2.5 : 0;
-              e.puffPosition.setXYZ(k, tireX + front * sin, groundHeight(s.map, tireX, tireZ) + .12 + (wet ? feel!.water : 0), tireZ + front * cos);
+              const front = water && q % 2 ? spec.rear-spec.front : 0;
+              const px=tireX+front*sin,pz=tireZ+front*cos;
+              e.puffPosition.setXYZ(k,px,groundHeight(s.map,px,pz)+.12+(wet?feel!.water:0),pz);
               e.earth.setX(k, water ? 3 : 2);
               b.exhaust = false; b.grow = water ? 1.5 : .85; b.duration = b.life = .55 + Math.random() * .45; b.opacity = (water ? .65 : .95) * (.35 + .65 * force);
               b.vx = s.vx * .42 + cos * out + sin * back; b.vz = s.vz * .42 - sin * out + cos * back; b.vy = (1.6 + Math.random() * 3.4) * (.35 + .65 * force);

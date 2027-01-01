@@ -401,3 +401,86 @@ test("paint joins shallow seams but keeps creases, positions and rig indices",()
   assert.deepEqual([...g.index.array],[0,1,2]);
   assert.ok(g.attributes.position.array.every(v=>v===0));
 });
+
+import {DriveButtons,steeringInput} from "../src/citydrive/Steering.ts";
+import {bendPreview} from "../src/citydrive/CameraSpring.ts";
+
+test("the latest steering key wins across overlaps, key repeats and mixed controls",()=>{
+  for(const [left,right] of [["KeyA","KeyD"],["ArrowLeft","ArrowRight"],["KeyA","ArrowRight"]]){
+    const keys=new DriveButtons();
+    keys.add(left);keys.add(right);keys.add(left);
+    assert.equal(keys.steering(true),-1);
+    keys.delete(right);assert.equal(keys.steering(true),1);
+    keys.add(right,17);keys.delete(17);
+    assert.equal(keys.steering(true),1);
+    keys.clear();assert.equal(keys.steering(true),0);
+  }
+});
+
+test("a brief steering tap survives a frame without physics but never repeats after blur",()=>{
+  const keys=new DriveButtons();
+  keys.add("KeyA","KeyA",0);keys.delete("KeyA");
+  assert.equal(keys.steering(false,10),1);
+  assert.equal(keys.steering(true,40),1);
+  assert.equal(keys.steering(true,50),0);
+  keys.add("KeyD","KeyD",70);keys.delete("KeyD");
+  assert.equal(keys.steering(true,220),0);
+  keys.add("KeyA");keys.clear();assert.equal(keys.steering(true),0);
+});
+
+test("keyboard overrides connected wheels and stick drift, analog control resumes on release",()=>{
+  assert.deepEqual(steeringInput(1,0,-.1,0),{turn:1,direct:false});
+  assert.equal(steeringInput(-1,.45,.12,.2).turn,-1);
+  assert.deepEqual(steeringInput(0,.45,.12,.2),{turn:.45,direct:true});
+  assert.equal(steeringInput(0,0,-.2,.1).turn,-.2);
+  assert.equal(steeringInput(0,undefined,0,.1).turn,.1);
+});
+
+test("all cars respond to keyboard sensitivity, reverse direction and recover at motorway speed",()=>{
+  for(const car of cars){
+    const press=steeringSensitivity=>road(car,25).go(.1,{turn:1,steeringSensitivity}).steer;
+    assert.ok(press(1)>press(.65)&&press(.65)>press(.2),car);
+    for(const kmh of [40,100,160,200]){
+      const {d,go}=road(car,kmh);
+      go(.3,{turn:1,steeringSensitivity:.65});
+      assert.ok(d.yawRate>.12,car+" turns at "+kmh);
+      go(.25,{turn:-1,steeringSensitivity:.65});
+      assert.ok(d.yawRate<0&&d.steer<0,car+" countersteers at "+kmh);
+      go(.75,{});
+      assert.ok(Math.abs(d.steer)<.001&&Math.abs(d.yawRate)<.01,car+" settles at "+kmh);
+    }
+  }
+});
+
+test("camera leads into bends but ignores opposite lock during a slide",()=>{
+  assert.equal(bendPreview(.5,1,0,2.7,0),0);
+  assert.ok(bendPreview(.2,0,55,2.7,0)>0);
+  assert.ok(bendPreview(-.5,.4,75,2.7,1)>0);
+  assert.ok(Math.abs(bendPreview(.5,2,180,2.7,0))<=.16);
+});
+
+test("keyboard steering and countersteering agree at 20, 30, 60 and 120 fps",()=>{
+  for(const car of cars){
+    const results=[20,30,60,120].map(fps=>{
+      const {d}=road(car,95);
+      const sample=[];
+      for(const turn of [1,-1,0]){
+        for(let n=0;n<fps*.3;n++)
+          d.step({...idle,gas:.35,steeringSensitivity:.65,turn},car,1/fps);
+        sample.push(d.steer,d.yawRate);
+      }
+      return sample;
+    });
+    for(const row of results)row.forEach((v,i)=>assert.ok(Math.abs(v-results[0][i])<.001,car+" sample "+i));
+  }
+});
+
+test("a short keyboard correction stays below 35 cm at 100 km/h at default sensitivity",()=>{
+  for(const car of cars)for(const turn of [-1,1]){
+    const d=new Drive("highway");d.closedCourse=true;d.speed=100;d.vz=-100/3.6;
+    const x=d.x;
+    for(let i=0;i<70;i++)d.step({...idle,turn:i<10?turn:0,steeringSensitivity:.65},car,1/120);
+    const correction=(x-d.x)*turn;
+    assert.ok(correction>.1&&correction<.35,car+" "+correction);
+  }
+});

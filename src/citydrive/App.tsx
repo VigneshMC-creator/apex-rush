@@ -1,5 +1,5 @@
 import {filmExposure,filmGrade} from "./FilmGrade";
-import {steeringPreference,gyroInput,tiltTurn} from "./Steering";
+import {DriveButtons,steeringPreference,gyroInput,tiltTurn} from "./Steering";
 import {partReady,preparedMap,shadersWarming,viewPrepared} from "./ShaderWarmup";
 import {prepareStartupAssets,startupSnapshot,markSceneReady} from "./AssetProgress";
 import {FullscreenButton} from "./FullscreenButton";
@@ -143,7 +143,7 @@ export function App() {
       apple,
       music: false,
       mode: initial.car === "porsche" && !openAir(initial.map) ? "cockpit" : "chase",
-      keys: new Set(),
+      keys: new DriveButtons(),
       steeringSensitivity:steering/100,
       mobileZoom:mobileZoom/100,
       mobileView:matchMedia("(pointer:coarse),(max-width:700px)").matches,
@@ -503,11 +503,14 @@ export function App() {
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
+    const hidden=()=>{if(document.hidden)blur()};
     window.addEventListener("blur", blur);
+    document.addEventListener("visibilitychange",hidden);
     return () => {
       window.removeEventListener("keydown", down);
       window.removeEventListener("keyup", up);
       window.removeEventListener("blur", blur);
+      document.removeEventListener("visibilitychange",hidden);
     };
   }, []);
   const onReady = useCallback(() => {
@@ -745,6 +748,7 @@ export function App() {
               <p className="menu-hint">{manual?"Shift up with . and down with , or use the bumpers on a controller and the gear buttons on the phone wheel.":"The car changes gear for you."}</p>
             </Group>
             <Group title="Steering">
+              <p className="menu-hint">Use A/D or ←/→. Higher sensitivity turns the wheels faster. Press the opposite key to change direction immediately.</p>
               <Slider label="Steering sensitivity" value={steering} min={20} max={100} step={5} onChange={setSteering}/>
               <Toggle label="Tilt steering" on={gyro} onChange={()=>void toggleGyro()}/>
               {gyro&&<Toggle label="Reverse tilt" on={invertGyro} onChange={()=>setInvertGyro(v=>!v)}/>}
@@ -900,14 +904,14 @@ export function App() {
               e.preventDefault();
               e.currentTarget.dataset.held = "1";
               e.currentTarget.setPointerCapture(e.pointerId);
-              controls.current.keys.add(key);
+              controls.current.keys.add(key,e.pointerId);
             }}
-            onPointerUp={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(key)}}
-            onPointerCancel={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(key)}}
+            onPointerUp={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(e.pointerId)}}
+            onPointerCancel={e => {delete e.currentTarget.dataset.held;controls.current.keys.delete(e.pointerId)}}
             onContextMenu={(e) => e.preventDefault()}
             onLostPointerCapture={(e) => {
               delete e.currentTarget.dataset.held;
-              controls.current.keys.delete(key);
+              controls.current.keys.delete(e.pointerId);
             }}
           >
             <DrivingIcon icon={icon}/><span>{caption}</span>

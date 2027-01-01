@@ -70,14 +70,24 @@ export function roadTexture(x:number,z:number,surface:"asphalt"|"concrete"|"gras
 export function steeringLock(speed:number,wheelbase:number,rack:number,grip:number){
   const v=Math.abs(speed), lateral=Math.max(1,grip*gravity*.95);
   const geometric=Math.atan(wheelbase*lateral/Math.max(1,v*v));
-  const slipAllowance=.065*smooth(v,3,12)*(1-smooth(v,24,65));
+  // Keep some steering travel for tyre slip on fast bends. The yaw and
+  // combined tyre-force limits still cap lateral acceleration.
+  const slipAllowance=.065*smooth(v,3,12)*(1-.82*smooth(v,24,60));
   return Math.min(rack,geometric+slipAllowance);
 }
 /** A non-overshooting, rate-limited steering rack (rad/s). */
-export function steeringRack(current:number,target:number,speed:number,dt:number,direct=false){
-  const fast=smooth(speed,5,32), returning=Math.abs(target)<Math.abs(current)||current*target<0;
-  const response=(returning?30:9.5-3.4*smooth(speed,22,28))*(direct?3.2:1)*(1-.25*fast);
-  const rate=(returning?2.5:1.65)*(1-.48*fast)*(direct?1.6:1);
+export function steeringRack(current:number,target:number,speed:number,dt:number,direct=false,sensitivity=.65,heldSeconds=1){
+  const fast=smooth(Math.abs(speed),5,38);
+  const reversing=current*target<0;
+  const returning=Math.abs(target)<Math.abs(current)||reversing;
+  const gain=.58+.75*Math.max(.2,Math.min(1,sensitivity));
+  // For keys the target is always full lock. Vary how quickly it builds,
+  // keeping the same maximum angle and predictable release at every setting.
+  // Keep the first part of a motorway correction precise. A sustained
+  // press ramps up continuously, and countersteer bypasses the ramp.
+  const correction=smooth(Math.abs(speed),21,27)*(1-smooth(heldSeconds,.07,.18));
+  const response=direct?38:returning?32:(12-3*fast)*gain*(1-.55*correction);
+  const rate=(returning?3.9:2.65)*(1-.46*fast)*(direct?1.8:returning?1:gain);
   const change=(target-current)*(1-Math.exp(-response*dt));
   const next=current+Math.max(-rate*dt,Math.min(rate*dt,change));
   return Math.abs(target-next)<.00008?target:next;
