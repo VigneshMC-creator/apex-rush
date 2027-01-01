@@ -859,8 +859,10 @@ export class Drive {
       if (this.wrecks.has(i)) { this.slideWreck(i, dt); continue; }
       // Far from the player a vehicle keeps its pace and looks around it a few
       // times a second. Nobody can tell, and it saves most of the work.
-      if (this.map === "kaido" && this.trafficTime > .5 && (this.trafficBeat + i) % 12 && Math.abs(t.x - this.x) + Math.abs(t.z - this.z) > 260) {
-        t.previous = t.time; t.time += dt * t.rate; continue;
+      if (this.map === "kaido" && this.trafficTime > .5) {
+        const apart = Math.abs(t.x - this.x) + Math.abs(t.z - this.z), every = apart > 260 ? 12 : apart > 75 ? 4 : 1;
+        if (i >= openTraffic && every > 1) continue;
+        if ((this.trafficBeat + i) % every) { t.previous = t.time; t.time += dt * t.rate; continue; }
       }
       trafficPose(this.map, i, t.time, t);
       if (parkedTraffic(this.map,i)) { t.rate = 1; continue; }
@@ -875,7 +877,7 @@ export class Drive {
       const width = spec.halfWidth * cos + spec.halfLength * sin;
       const length = spec.halfLength * cos + spec.halfWidth * sin;
       // Vehicles far away only get a look in now and then, and must not miss it.
-      const updateGap=this.map==="kaido"&&Math.abs(t.x-this.x)+Math.abs(t.z-this.z)>260||Math.floor(this.trafficTime*15)!==Math.floor((this.trafficTime-dt)*15)||this.trafficTime<dt*2;
+      const updateGap=this.map==="kaido"&&Math.abs(t.x-this.x)+Math.abs(t.z-this.z)>75||Math.floor(this.trafficTime*15)!==Math.floor((this.trafficTime-dt)*15)||this.trafficTime<dt*2;
       const own = fleetOf(this.map, i);
       let gap = ahead >= 0 && across < width + own.halfWidth + .25 ? ahead - length - own.halfLength - (this.map==="kaido"?10:1.35) : Infinity;
       // Start with clear space behind the car, where the chase camera sits.
@@ -926,7 +928,7 @@ export class Drive {
         }
       } else if(open) {
         // Feet on real pedals: speed builds and falls over seconds, and only an emergency brakes hard.
-        const far=Math.abs(t.x-this.x)+Math.abs(t.z-this.z)>260,step=far?dt*12:dt,heavy=own.height>2.5,top=roadAhead.top,now=t.rate*top,room=updateGap?(t.room=gap):Math.min(gap,t.room-=now*dt*.5);
+        const apart_=Math.abs(t.x-this.x)+Math.abs(t.z-this.z),step=apart_>260?dt*12:apart_>75?dt*4:dt,heavy=own.height>2.5,top=roadAhead.top,now=t.rate*top,room=updateGap?(t.room=gap):Math.min(gap,t.room-=now*step*.5);
         const want=Math.min(roadAhead.pace*(heavy?.9:.94+.06*((i*7)%11)/10)*(1-.14*this.wetness)*top,room>200?99:Math.min(Math.sqrt(Math.max(0,room)*5),Math.max(0,room)/.85));
         const hard=room<now*now/9;t.rate=(want>now?Math.min(want,now+(heavy?1:1.8)*step):Math.max(want,now-(hard?8.5:3)*step))/top;
         t.held=t.rate*top<.4?t.held+dt:0;t.time+=dt*t.rate;

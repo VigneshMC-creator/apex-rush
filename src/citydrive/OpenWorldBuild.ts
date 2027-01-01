@@ -66,6 +66,25 @@ export class Merge{
     g.computeBoundingSphere();return g;
   }
 }
+/** Every separate shape costs the processor time in every picture, however small it is. Shapes that
+ * look alike and lie in the same square become one. All of them have to carry the same data. */
+export function joinSquares(list:readonly T.BufferGeometry[],size=512){
+  const cells=new Map<string,T.BufferGeometry[]>();
+  for(const g of list){if(!g.boundingSphere)g.computeBoundingSphere();const c=g.boundingSphere!.center,k=Math.floor(c.x/size)+","+Math.floor(c.z/size),l=cells.get(k);if(l)l.push(g);else cells.set(k,[g])}
+  return [...cells.values()].map(group=>{
+    if(group.length===1)return group[0];
+    const out=new T.BufferGeometry(),corners=group.reduce((n,g)=>n+g.attributes.position.count,0),first=group[0];
+    for(const name of Object.keys(first.attributes)){
+      const a=first.attributes[name],loose=(a as T.InterleavedBufferAttribute).isInterleavedBufferAttribute,width=loose?(a as T.InterleavedBufferAttribute).data.stride:a.itemSize;
+      const from=(g:T.BufferGeometry)=>{const q=g.attributes[name];return ((q as T.InterleavedBufferAttribute).isInterleavedBufferAttribute?(q as T.InterleavedBufferAttribute).data.array:q.array) as Float32Array};
+      const all=new (from(first).constructor as Float32ArrayConstructor)(corners*width);let at=0;for(const g of group){const q=from(g);all.set(q,at);at+=q.length}
+      out.setAttribute(name,loose?new T.InterleavedBufferAttribute(new T.InterleavedBuffer(all,width),a.itemSize,0,a.normalized):new T.BufferAttribute(all,width,a.normalized));
+    }
+    const index=new Uint32Array(group.reduce((n,g)=>n+g.index!.count,0));let at=0,base=0;
+    for(const g of group){const i=g.index!.array;for(let k=0;k<i.length;k++)index[at++]=i[k]+base;base+=g.attributes.position.count;g.dispose()}
+    out.setIndex(new T.BufferAttribute(corners<65536?Uint16Array.from(index):index,1));out.computeBoundingSphere();return out;
+  });
+}
 /** Once the graphics card has a shape that never changes, the computer's own copy is let go. */
 export function handOver<G extends T.BufferGeometry>(g:G){
   const drop=(a:{array:ArrayLike<number>;onUploadCallback:()=>void})=>{a.onUploadCallback=function(this:{array:ArrayLike<number>|null}){this.array=null}};

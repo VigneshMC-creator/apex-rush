@@ -22,7 +22,7 @@ import {grovePictures,nearTrees,shadowReach} from "./Woods";
 import {createRoadReflection,roadFinish,roadVehicle} from "./WetRoad";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {berlinShops,houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
-import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,handOver,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
+import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,handOver,joinSquares,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
 import {openBuildings,openTunnelBlend,smoothstep,nearPad,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
 
 import {inWild} from "./WildMap";
@@ -216,12 +216,17 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
         if(townNight>.01&&laneKind>2.5)totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.74,.46)*townNight*townLight(roadPoint.xz)*1.6;`)
       .replace("#include <roughnessmap_fragment>",laneFragment+"\n#include <roughnessmap_fragment>");
   };
-  for(const g of [...roadRibbons().map(lightRibbon),...yardRibbons()]){keep(g);const m=new T.Mesh(g,road.material);m.receiveShadow=true;world.add(m)}
+  const pavingSquares:T.Mesh[]=[];
+  for(const g of joinSquares([...roadRibbons().map(lightRibbon),...yardRibbons()],560)){keep(g);const m=new T.Mesh(handOver(g),road.material);m.receiveShadow=true;world.add(m);pavingSquares.push(m)}
 
   // Props share one material, split into 512 m cells for culling.
   const night={value:0},props=keep(weathered(new T.MeshStandardMaterial({vertexColors:true,roughness:.78,metalness:.02}),night,{concrete:scan("concrete"),relief:scan("concrete-normal")}));
   const solids:T.Mesh[]=[];
-  const solid=(g:T.BufferGeometry,m:T.Material=props)=>{keep(g);if(!g.boundingSphere)g.computeBoundingSphere();const mesh=new T.Mesh(handOver(g),m);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh);return mesh};
+  // Plain solids wait until all of them are there, and are then joined by squares.
+  const plain:T.BufferGeometry[]=[],isPlain=(g:T.BufferGeometry)=>!!g.index&&!g.attributes.uv&&(g.attributes.color as unknown as T.InterleavedBufferAttribute|undefined)?.isInterleavedBufferAttribute===true;
+  const solid=(g:T.BufferGeometry,m:T.Material=props)=>{
+    if(m===props&&isPlain(g)){plain.push(g);return new T.Mesh(g,m)}
+    keep(g);if(!g.boundingSphere)g.computeBoundingSphere();const mesh=new T.Mesh(handOver(g),m);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh);return mesh};
   roadsideGeometry().forEach(g=>solid(g));
   const updateCoast=coastLife(world,keep,props,shared.time);
   const signs=signGeometry();solid(signs.posts);keep(signs.map);keep(signs.signs);
@@ -267,7 +272,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
       if(d>reach+420){for(const m of q.small){world.remove(m);m.dispose();m.geometry.dispose()}for(const m of q.large!){world.remove(m);m.geometry.dispose()}q.small=q.large=undefined}
     }
     if(!next)return false;
-    const p=facadeParts(next.ids);next.small=p.near.meshes(props);next.large=[...p.green,...p.always].map(g=>{const m=new T.Mesh(handOver(g),props);m.castShadow=m.receiveShadow=true;return m});for(const m of [...next.small,...next.large])world.add(m);
+    const p=facadeParts(next.ids);next.small=p.near.meshes(props);next.large=joinSquares([...p.green,...p.always],1e6).map(g=>{const m=new T.Mesh(handOver(g),props);m.castShadow=m.receiveShadow=true;return m});for(const m of [...next.small,...next.large])world.add(m);
     if(all)while(dressQuarters(x,z,reach,false));return true;
   };
   solid(town.shops,keep(shopMaterial(keep(shopSigns()),night)));solid(town.roofs);
@@ -399,6 +404,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
 
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   let nearX=1e9,nearZ=1e9,nearR=0,first=true;
+  for(const g of joinSquares(plain)){keep(g);const mesh=new T.Mesh(handOver(g),props);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh)}
   return {
     world,road,shared,night,fine:[grass.mesh,meadow.mesh,...world.children.filter(o=>o.name==="Petals"||o.name==="People")] as T.Object3D[],bankTone,glowing,warning,boardMaterial,drift,ruleMaterial,lampGlow,lining,signMaterial,lands,
     /** Returns true when shadow casters moved. */
@@ -406,6 +412,8 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
       const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);bay.position.set(camera.position.x,0,camera.position.z);
       const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);regions.update(camera,shared.time.value);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
+      // A road is a hair's breadth long before this distance.
+      const roadTo=c.quality==="high"?2300:1500;for(const m of pavingSquares){const b=m.geometry.boundingSphere!;m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<roadTo}
       // At most one block per frame once the drive is under way.
       dressQuarters(camera.position.x,camera.position.z,c.quality==="high"?400:c.quality==="medium"?300:180,first);
       const seenTo=c.quality==="high"?92:c.quality==="medium"?66:36;

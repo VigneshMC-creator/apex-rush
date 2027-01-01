@@ -78,7 +78,10 @@ function build(map:RoadMap,shadow:T.Texture,shapes:FleetShapes){
     update(sim:Drive,camera:T.Camera,dt:number){
       const reach=openAir(map)?520:240,counts=new Map<number,[number,number]>();rolling.clear();let wheelCount=0,shades=0,lit=0,pools=0;const on=night.value;camera.getWorldDirection(ahead);
       for(let i=0;!sim.closedCourse&&i<total;i++){
-        const s=state[i],k=kinds[i],kind=fleet[k];sim.renderTraffic(i,pose);
+        const s=state[i],k=kinds[i],kind=fleet[k],rough=sim.traffic[i];
+        // Most vehicles are far away, and a rough look is enough to leave them out.
+        if(map==="kaido"&&abs(rough.x-camera.position.x)+abs(rough.z-camera.position.z)>reach*1.42+20){s.x=NaN;continue}
+        sim.renderTraffic(i,pose);
         const dx=pose.x-camera.position.x,dz=pose.z-camera.position.z,d=hypot(dx,dz);
         if(d>reach){s.x=NaN;continue}
         const wreck=sim.wrecks.get(i);
