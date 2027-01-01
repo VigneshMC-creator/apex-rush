@@ -1,3 +1,4 @@
+import {airLoads} from "./Aerodynamics.ts";
 import {fleetMass,fleetOf,isBike} from "./Fleet.ts";
 import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre,steeringLock,steeringRack,impactSeverity} from "./Handling.ts";
 import {tyreGrip,type TyreId} from "./WheelSets.ts";
@@ -1602,8 +1603,9 @@ export class Drive {
     const grade=height?(height(this.z-1)-height(this.z+1))*.5*cos:
       this.map==="kaido"?Math.max(-.6,Math.min(.6,(groundHeight("kaido",this.x-sin*1.5,this.z-cos*1.5)-groundHeight("kaido",this.x+sin*1.5,this.z+cos*1.5))/3)):0;
     const normal=1/Math.hypot(1,grade);
-    const mu = h.mu * grip * normal * (1 - .6 * Math.min(1, this.stun * 2)) * (1 + speed * speed * .000028);
-    const capFront = mu * this.loadFront, capRear = mu * this.loadRear;
+    const air=airLoads(car,carMass[car],f,l);
+    const mu = h.mu * grip * normal * (1 - .6 * Math.min(1, this.stun * 2));
+    const capFront = mu * (this.loadFront+air.front), capRear = mu * (this.loadRear+air.rear);
 
     // ---- Along the car: engine, brakes, air and slope ----
     const way = ask < 0 || f < -.3 ? -1 : 1;
@@ -1628,7 +1630,7 @@ export class Drive {
     const alongRear = way * Math.min(toRear, capRear * .93) * (1 - locked) - facing * (stopRear * (1 - locked) + capRear * .62 * locked);
     // Lifting off lets the engine hold the car back, harder in a low gear.
     const engineBrake = (1 - Math.min(1, this.throttle * 4)) * (.25 + .75 * Math.min(1, this.rpm / redline[car])) * smooth(speed, 1, 6);
-    const drag = .00046 * f * Math.abs(f) + facing * (.13 + engineBrake) + (surface === "asphalt" ? 0 : rollingResistance * f / (1 + speed / 27));
+    const drag = air.drag + facing * (.13 + engineBrake) + (surface === "asphalt" ? 0 : rollingResistance * f / (1 + speed / 27));
 
     // ---- Across the car: each axle slides at its own angle ----
     const ahead = (1 - h.frontWeight) * spec.wheelbase, behind = h.frontWeight * spec.wheelbase;
@@ -1639,7 +1641,7 @@ export class Drive {
     const sideFront = -capFront * cornering(alongFront, capFront) * tyre(slipFront, 12.5);
     const sideRear = -capRear * cornering(alongRear, capRear) * (1 - .3 * Math.min(1, spin)) * (1 - .5 * locked) * tyre(slipRear, 15.5);
     const acrossFront = sideFront * cd - alongFront * sd;
-    let forward = alongFront * cd + sideFront * sd + alongRear, right = acrossFront + sideRear;
+    let forward = alongFront * cd + sideFront * sd + alongRear, right = acrossFront + sideRear - air.cross;
     let twist = (-acrossFront * ahead + sideRear * behind) / 1.42;
 
     // The handbrake, or too much power in a rear-driven car, breaks the tail

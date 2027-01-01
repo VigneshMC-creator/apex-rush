@@ -18,8 +18,8 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     roughness: 0.24,
     metalness: source.vertexColors ? 0.34 : 0.56,
     clearcoat: 1,
-    clearcoatRoughness: 0.035,
-    envMapIntensity: 1.62,
+    clearcoatRoughness: 0.022,
+    envMapIntensity: 1.92,
   });
 }
 
@@ -33,7 +33,7 @@ export function setPaint(material:T.MeshStandardMaterial,color:string,metal:numb
   // in them they would turn to gold and copper.
   const warm=(tone.h<.19||tone.h>.95)?T.MathUtils.smoothstep(tone.s,.55,.85)*T.MathUtils.smoothstep(tone.l,.26,.40):0;
   const solid=Math.max(pale,warm);
-  material.metalness=metal*(1-solid*.95);material.roughness=T.MathUtils.lerp(.24,.42,solid);
+  material.metalness=metal*(1-solid*.95);material.roughness=T.MathUtils.lerp(.205,.36,solid);
 }
 
 // Metallic flakes far finer than a grain of sand. They only show with the camera
@@ -239,4 +239,30 @@ export function scratchFinish(){
       if(rig){rig.updateWorldMatrix(true,false);carSpace.value.copy(rig.matrixWorld).invert()}
     }
   };
+}
+
+// Across UV splits, treat nearly parallel normals at the same point as one
+// painted surface. Preserve hard folds, panel gaps, original UVs and rig indices.
+const polished=new WeakSet<T.BufferGeometry>();
+export function smoothPaintSeams(geometry:T.BufferGeometry){
+  const {position:p,normal:n}=geometry.attributes;
+  if(!p||!n||polished.has(geometry)||geometry.morphAttributes.normal)return;
+  polished.add(geometry);
+  const first=new Map<number,number>();
+  const left=new T.Vector3(),right=new T.Vector3();
+  let changed=false;
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+    const hash=Math.imul(Math.round(x*4096),73856093)^Math.imul(Math.round(y*4096),19349663)^Math.imul(Math.round(z*4096),83492791);
+    const j=first.get(hash);
+    if(j===undefined){first.set(hash,i);continue}
+    if(x!==p.getX(j)||y!==p.getY(j)||z!==p.getZ(j))continue;
+    left.fromBufferAttribute(n,j).normalize();right.fromBufferAttribute(n,i).normalize();
+    const dot=left.dot(right);
+    if(dot<.978||dot>.999999)continue;
+    left.add(right).normalize();
+    n.setXYZ(j,left.x,left.y,left.z);n.setXYZ(i,left.x,left.y,left.z);
+    changed=true;
+  }
+  if(changed)n.needsUpdate=true;
 }

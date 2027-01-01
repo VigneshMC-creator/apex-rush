@@ -274,13 +274,16 @@ export function Alpine({sim,controls,onScenery}:Props&{onScenery:()=>void}){
  useEffect(()=>{
    if(road){m.asphalt.map=road.color;m.asphalt.normalMap=road.normal;m.asphalt.normalScale.setScalar(.72);m.asphalt.color.setRGB(2.95,3.24,3.43);m.asphalt.needsUpdate=true}
  },[road,m]);
- useFrame(({clock})=>{
+ useFrame(({clock,scene,camera})=>{
     const s=sim.current, tile=Math.floor(s.z/span);
     if(tile!==center)set(tile);
     if(flora.update(s,controls.current,clock.elapsedTime))onScenery();
     m.water.uniforms.light.value=controls.current.time==="night"?.012:controls.current.time==="evening"?.45:1;
     m.t.value=clock.elapsedTime;m.wet.value=s.wetness;
     m.rear.update(s,controls.current);
+    const c=controls.current;
+    if(c.quality!=="low"&&(c.renderFps??60)>38)m.mirror.update(gl,scene,camera,s,clock.elapsedTime);
+    else m.mirror.enabled.value=0;
  });
  return <><primitive object={flora.group} dispose={null}/>{m.desert&&<><DesertWrecks center={center}/><DesertStation sim={sim} controls={controls}/></>} {m.snow&&<Snowfall sim={sim} controls={controls}/>}<SunShafts controls={controls}/>{Array.from({length:7},(_,i)=>center+i-3).filter(i=>i<=1&&i*span>=-(m.snow?snowLength:m.desert?12000:passLength)-2*span).map(i=><Tile key={i} start={i*span} m={m} flora={flora}/>)}</>;
 }

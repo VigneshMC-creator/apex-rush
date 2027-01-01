@@ -1,5 +1,5 @@
 import * as T from "three";
-import { vehicleSpecs, groundHeight, slope, tunnelBlend, type Drive } from "./physics";
+import { vehicleSpecs, groundHeight, tunnelBlend, type Drive } from "./physics";
 import { skyDirection } from "./SkyDirection";
 import { shadersWarming } from "./ShaderWarmup";
 
@@ -16,16 +16,27 @@ export function createRoadReflection() {
     direction = new T.Vector3(), up = new T.Vector3();
   const clip = new T.Plane();
   const clipVector = new T.Vector4(), corner = new T.Vector4();
-  let next = 0;
+  let next = 0, hdrChecked=false;
+  const lastEye=new T.Vector3(),lastAim=new T.Quaternion();
   function update(gl: T.WebGLRenderer, scene: T.Scene, view: T.Camera, drive: Drive, now: number) {
     if (shadersWarming() || drive.wetness < 0.08 || !(view instanceof T.PerspectiveCamera)) {
       enabled.value = 0;
       return;
     }
-    if (now < next) return;
+    // Reproject between refreshes, but never reuse a stale view after a cut.
+    if(enabled.value && now<next && lastEye.distanceToSquared(view.position)<16
+      && Math.abs(lastAim.dot(view.quaternion))>.998)return;
+    lastEye.copy(view.position);lastAim.copy(view.quaternion);
+    if(!hdrChecked){
+      hdrChecked=true;
+      if(gl.extensions.has("EXT_color_buffer_float"))target.texture.type=T.HalfFloatType;
+    }
     next = now + (gl.getPixelRatio() < 0.75 ? 0.17 : 0.11);
     point.set(drive.x, groundHeight(drive.map, drive.x, drive.z), drive.z);
-    normal.set(0, 1, drive.map === "city" ? -slope(drive.z) : 0).normalize();
+    // Fit the local tangent plane along both axes, including banked corners.
+    const {x,z,map}=drive;
+    normal.set(groundHeight(map,x-1,z)-groundHeight(map,x+1,z),2,
+      groundHeight(map,x,z-1)-groundHeight(map,x,z+1)).normalize();
     clip.setFromNormalAndCoplanarPoint(normal, point);
     ground.value.set(normal.x, normal.y, normal.z, clip.constant);
     camera.position.copy(view.position).addScaledVector(normal, -2 * clip.distanceToPoint(view.position));
@@ -43,7 +54,9 @@ export function createRoadReflection() {
     const e = camera.projectionMatrix.elements;
     corner.set((Math.sign(clipVector.x) + e[8]) / e[0],
       (Math.sign(clipVector.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
-    clipVector.multiplyScalar(2 / clipVector.dot(corner));
+    const divisor=clipVector.dot(corner);
+    if(Math.abs(divisor)<1e-5){enabled.value=0;return}
+    clipVector.multiplyScalar(2/divisor);
     e[2] = clipVector.x;
     e[6] = clipVector.y;
     e[10] = clipVector.z + 0.999;
@@ -213,12 +226,12 @@ export function roadFinish(
       )
       .replace(
         "#include <opaque_fragment>",
-        `if (roadMirrorReady > 0.5 && water > .025) {
+        `if (roadMirrorReady > 0.5 && roadWetness > .08) {
           vec4 reflected = roadProjection * vec4(roadPoint, 1.);
           vec2 mirrorUV = reflected.xy / max(reflected.w, .01) * .5 + .5;
           mirrorUV += vec2(stream, sin(roadXZ.y * 27. + roadTime * 9.)) * .0035 * water;
           float margin = min(min(mirrorUV.x, 1. - mirrorUV.x), min(mirrorUV.y, 1. - mirrorUV.y));
-          float fade = smoothstep(0., .075, margin)
+          float fade = step(.01,reflected.w)*smoothstep(0., .075, margin)
             * (1. - smoothstep(.20, .85, abs(dot(roadPlane, vec4(roadPoint, 1.)))))
             * (1. - smoothstep(32., 78., length(vViewPosition)));
           float fresnel = .13 + .51 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
@@ -229,7 +242,7 @@ export function roadFinish(
             +texture2D(roadMirror,clamp(mirrorUV+vec2(0.,spread.y),0.,1.)).rgb
             +texture2D(roadMirror,clamp(mirrorUV-vec2(0.,spread.y),0.,1.)).rgb);
           // Standing water reflects more sharply than merely damp aggregate.
-          outgoingLight = mix(outgoingLight, mirrorColor * .86, fade * roadWetness * mix(.28,1.,water) * fresnel);
+          outgoingLight = mix(outgoingLight, mirrorColor * .86, fade * roadWetness * mix(.19,1.,water) * fresnel);
         }
         // Twin pools of reflected light follow the actual road surface.
         vec2 deltaTail = roadXZ - rearLights.xy;
@@ -240,15 +253,18 @@ export function roadFinish(
           vec2 edge=abs(local)-footprint.xy+vec2(.10,.22);
           float bodyDistance=length(max(edge,0.))+min(max(edge.x,edge.y),0.);
           float under=1.-smoothstep(-.18,.46,bodyDistance);
+          // Short dark tyre prints with a softer rubber contact halo.
+          vec2 tyreDelta=vec2(abs(abs(local.x)-footprint.z),min(abs(local.y+footprint.w),abs(local.y+sunCast.w)));
+          float tyreCore=1.-smoothstep(.065,.155,length(tyreDelta*vec2(.92,1.25)));
           float ambientShade=1.-smoothstep(.08,.82,bodyDistance);
-          vec2 wheel=vec2(abs(local.x)-footprint.z,min(abs(local.y+footprint.w),abs(local.y+sunCast.w)));
+          vec2 wheel=tyreDelta;
           float contact=exp(-dot(wheel*vec2(6.,4.2),wheel*vec2(6.,4.2)));
           vec2 drift=vec2(dot(sunCast.xy,rightAxis),dot(sunCast.xy,axis));
           float castAlong=clamp(dot(local,drift)/max(dot(drift,drift),.001),0.,1.);
           vec2 castEdge=abs(local-drift*castAlong)-footprint.xy*mix(vec2(.94,.92),vec2(.59,.55),castAlong);
           float castDistance=length(max(castEdge,0.))+min(max(castEdge.x,castEdge.y),0.);
           float penumbra=1.-smoothstep(-.10,.24+castAlong*.44,castDistance);
-          outgoingLight*=(1.-ambientShade*.22)*(1.-under*.64)*(1.-contact*.85)*(1.-penumbra*sunCast.z);
+          outgoingLight*=(1.-ambientShade*.22)*(1.-under*.64)*(1.-contact*.72)*(1.-tyreCore*.65)*(1.-penumbra*sunCast.z);
         }
         if (rearLights.w > 0. && dot(deltaTail, deltaTail) < 49.) {
           vec2 back = vec2(sin(rearLights.z), cos(rearLights.z));

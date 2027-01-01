@@ -1,5 +1,5 @@
 import * as T from "three";
-import {automotivePaint,paintDetail,rubberDetail,scratchFinish} from "./VehicleFinish";
+import {smoothPaintSeams,automotivePaint,paintDetail,rubberDetail,scratchFinish} from "./VehicleFinish";
 import {bodyFiller} from "./BodyFiller";
 import {lampOptics} from "./LampOptics";
 import type {GarageCar} from "./physics";
@@ -246,6 +246,7 @@ export function prepareModernCar(scene:T.Group,id:ModernCar){
   root.traverse(o=>{
     if(!(o instanceof T.Mesh)||!(o.material instanceof T.MeshStandardMaterial))return;
     const source=o.material,name=source.name;o.castShadow=!/glass/.test(name);o.receiveShadow=!/glass/.test(name);
+    if(name==="body"||name==="tex_livery")smoothPaintSeams(o.geometry);
     if(name==="tyre"){
       const wheel=wheels.find(w=>{for(let p=o.parent;p;p=p.parent)if(p===w.spin||p===w.axle)return true;return false});
       source.color.set("#0e0f10");

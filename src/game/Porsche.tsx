@@ -1,3 +1,4 @@
+import {leatherNormal} from "../citydrive/CabinFinish";
 import { drawCockpitDisplay, operateCockpitDisplay, resizeCockpitDisplay } from "../citydrive/CockpitDisplay";
 import { setCabinNeon } from "../citydrive/CabinNeon";
 import { cockpit, usePorscheFile } from "../citydrive/PorscheFiles";
@@ -238,7 +239,7 @@ function prepare(file: { scene: T.Group },brand:Brand) {
       let paint=panels.get(mat);
       if(!paint){
         paint=new T.MeshPhysicalMaterial({side:mat.side,aoMap:mat.aoMap,
-          metalness:.62,roughness:.225,clearcoat:1,clearcoatRoughness:.105,envMapIntensity:1.26});
+          metalness:.62,roughness:.225,clearcoat:1,clearcoatRoughness:.025,envMapIntensity:1.92});
         panels.set(mat,paint);owned.add(paint);
       }
       mat=paint;
@@ -315,6 +316,10 @@ function prepare(file: { scene: T.Group },brand:Brand) {
       return;
     }
     if (mat.name === "upholstery" || mat.name === "pl_leather_int") {
+      if(!mat.normalMap && geo.attributes.uv){
+        mat=mat.clone();owned.add(mat);mat.normalMap=leatherNormal();
+        mat.normalScale.set(.25,.25);
+      }
       // Fold the sun visors and their clips away: they hung in the driver's view.
       part(withoutPieces(geo, o.matrixWorld, visorSpace));
       return;
