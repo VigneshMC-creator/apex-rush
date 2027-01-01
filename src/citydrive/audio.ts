@@ -36,7 +36,7 @@ export function ignition(on: boolean,silent=false) {
 let ctx: AudioContext | undefined;
 /** Each car has two sets of rev layers, with and without load, on one exhaust. */
 type Rig={out:GainNode;exhaust:BiquadFilterNode;body:BiquadFilterNode;drive:GainNode;intake:GainNode;intakeBand:BiquadFilterNode;turbo:GainNode;turboTone:OscillatorNode;
-  road:GainNode;roadTone:BiquadFilterNode;wind:GainNode;squeal:GainNode;squealBand:BiquadFilterNode;gravel:GainNode;
+  road:GainNode;roadTone:BiquadFilterNode;wind:GainNode;windBand:BiquadFilterNode;squeal:GainNode;squealBand:BiquadFilterNode;gravel:GainNode;
   car:string;layers:({source:AudioBufferSourceNode;gain:GainNode}|undefined)[]};
 let rig:Rig|undefined,master:DynamicsCompressorNode|undefined,boost=0,load=0,lastTime=0,lastGear=1,shiftUntil=0,lastPedal=0,pedalTime=0,nextCrackle=0;
 /** The last pedal position fades over a fifth of a second, to notice a lift. */
@@ -130,7 +130,7 @@ function buildRig(context:AudioContext,engineOut:GainNode,effectsOut:GainNode):R
   air.connect(roadTone).connect(road).connect(effectsOut);air.connect(windBand).connect(wind).connect(effectsOut);
   air.connect(squealBand).connect(squeal);air.connect(second).connect(squeal);squeal.connect(effectsOut);air.connect(gravelBand).connect(gravel).connect(effectsOut);
   nitroWhoosh=gain();const rush=filter("bandpass",1250,.65);air.connect(rush).connect(nitroWhoosh).connect(effectsOut);air.start();
-  return {out,exhaust,body,drive,intake,intakeBand,turbo,turboTone,road,roadTone,wind,squeal,squealBand,gravel,car:"",layers:[]};
+  return {out,exhaust,body,drive,intake,intakeBand,turbo,turboTone,road,roadTone,wind,windBand,squeal,squealBand,gravel,car:"",layers:[]};
 }
 function chooseEngine(context:AudioContext,r:Rig,car:string){
   if(r.car===car)return;r.car=car;
@@ -188,7 +188,9 @@ export function engineAudio(e:EngineState){
   }else r.turbo.gain.setTargetAtTime(0,t,.05);
   const pace=min(1,abs(e.speed)/62),hush=e.inside?.6:1;
   r.road.gain.setTargetAtTime(pace*(.2+.12*e.wet)*hush*(1-e.rough*.4),t,.1);r.roadTone.frequency.setTargetAtTime(170+pace*430+e.wet*900,t,.15);
-  r.wind.gain.setTargetAtTime(pace*pace*.15*hush,t,.15);
+  const shelter=1-.48*e.tunnel;
+  r.windBand.frequency.setTargetAtTime((350+700*pace)*(e.inside?.65:1)*shelter,t,.18);
+  r.wind.gain.setTargetAtTime(pace*pace*.15*hush*shelter,t,.15);
   r.gravel.gain.setTargetAtTime(e.rough*min(1,abs(e.speed)/13)*.13*hush,t,.06);
   const slide=max(0,e.slip-.16)*(1-e.rough)*(1-e.wet*.75);
   r.squeal.gain.setTargetAtTime(min(1.5,slide*2.6)*hush,t,.05);r.squealBand.frequency.setTargetAtTime(820+min(1,e.slip)*320+Math.sin(t*31)*26,t,.03);
