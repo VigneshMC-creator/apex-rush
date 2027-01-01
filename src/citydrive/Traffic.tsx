@@ -17,7 +17,7 @@ import {openTraffic} from "./OpenWorldMap";
 const {abs,atan,atan2,cos,exp,hypot,max,min,sin}=Math;
 /** Full models up to this distance, then a lighter one with fixed wheels. */
 const fineReach=75,realReach=58;
-type Batch={mesh:T.InstancedMesh;slowing:T.InstancedBufferAttribute};
+type Batch={mesh:T.InstancedMesh;slowing:T.InstancedBufferAttribute;bent:T.InstancedBufferAttribute};
 
 /** A small lit sign on the roof, which turns a saloon into a taxi. */
 function withSign(g:T.BufferGeometry,height:number){
@@ -30,8 +30,9 @@ function build(map:RoadMap,shadow:T.Texture,shapes:FleetShapes){
   const kinds=Array.from({length:total},(_,i)=>fleetIndex(map,i)),batches=new Map<number,[Batch,Batch]>();
   const batch=(g:T.BufferGeometry,room:number):Batch=>{
     const slowing=new T.InstancedBufferAttribute(new Float32Array(room),1).setUsage(T.DynamicDrawUsage) as T.InstancedBufferAttribute;g.setAttribute("slowing",slowing);
+    const bent=new T.InstancedBufferAttribute(new Float32Array(room*3),3).setUsage(T.DynamicDrawUsage) as T.InstancedBufferAttribute;g.setAttribute("bent",bent);
     const mesh=new T.InstancedMesh(g,material,room);mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);mesh.setColorAt(0,new T.Color());mesh.instanceColor!.setUsage(T.DynamicDrawUsage);
-    mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;group.add(mesh);trash.push(g,mesh);return {mesh,slowing};
+    mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;group.add(mesh);trash.push(g,mesh);return {mesh,slowing,bent};
   };
   /** The wheels that belong to a real car, for the few of its kind that are near. */
   const rolls=new Map<number,Batch>(),nearMost=10;
@@ -105,7 +106,12 @@ function build(map:RoadMap,shadow:T.Texture,shapes:FleetShapes){
         const nose=atan((a-b)/(front-rear));
         o.position.set(pose.x,a-(a-b)*front/(front-rear),pose.z);o.rotation.set(-nose,pose.yaw,0);o.scale.set(kind.halfWidth*2.75,1,kind.halfLength*2.45);
         o.position.y+=.022;o.updateMatrix();shade.setMatrixAt(shades++,o.matrix);
-        o.position.y-=.022;o.scale.setScalar(1);o.rotation.z=s.lean;o.updateMatrix();
+        o.position.y-=.022;o.scale.setScalar(1);o.rotation.z=s.lean;
+        const tumble=wreck?.tumble;
+        if(tumble){
+          const body={half:kind.halfWidth,tall:kind.height,mass:1},roll=tumble.roll,off=kind.height/2*sin(roll);o.position.x+=off*hz;o.position.z-=off*hx;o.position.y+=tumble.raised(body)+kind.height/2*(1-cos(roll));o.rotation.z+=roll;o.rotation.x+=tumble.pitch;
+        }
+        o.updateMatrix();
         addMover(i,pose.x,o.position.y,pose.z,pose.yaw,kind.halfLength,d);
         // Lamps burn after dark, and brake lights at any hour.
         const places=lamps.get(k)!,dead=wreck&&wreck.force>.45;
@@ -129,7 +135,7 @@ function build(map:RoadMap,shadow:T.Texture,shapes:FleetShapes){
           pool.setMatrixAt(pools++,m.multiplyMatrices(o.matrix,ray));
         }
         let c=counts.get(k);if(!c)counts.set(k,c=[0,0]);const roll=rolls.get(k),fine=d<(roll?realReach:fineReach)&&(!roll||c[0]<nearMost),pair=batches.get(k)!,q=pair[fine?0:1],at=c[fine?0:1]++;
-        q.mesh.setMatrixAt(at,o.matrix);q.mesh.setColorAt(at,paint[i]);q.slowing.setX(at,s.brake);
+        q.mesh.setMatrixAt(at,o.matrix);q.mesh.setColorAt(at,paint[i]);q.slowing.setX(at,s.brake);q.bent.setXYZ(at,wreck?.dentX??0,wreck?.dentZ??0,wreck?.dent??0);
         if(fine&&roll){
           const spots=fleetCars[kind.model!].wheels;let w=rolling.get(k)??0;
           for(let n=0;n<4;n++){
@@ -156,9 +162,9 @@ function build(map:RoadMap,shadow:T.Texture,shapes:FleetShapes){
   };
 }
 const white=new T.Color(1,1,1),port=new T.Vector4(),ray=new T.Matrix4();
-function commit({mesh,slowing}:Batch,count:number){
+function commit({mesh,slowing,bent}:Batch,count:number){
   mesh.count=count;mesh.visible=count>0;if(!count)return;
-  for(const [a,size] of [[mesh.instanceMatrix,16],[mesh.instanceColor!,3],[slowing,1]] as const){a.clearUpdateRanges();a.addUpdateRange(0,count*size);a.needsUpdate=true}
+  for(const [a,size] of [[mesh.instanceMatrix,16],[mesh.instanceColor!,3],[slowing,1],[bent,3]] as const){a.clearUpdateRanges();a.addUpdateRange(0,count*size);a.needsUpdate=true}
 }
 
 /** Cars of every class, 4x4s, lorries, buses and motorbikes. */

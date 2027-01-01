@@ -224,7 +224,13 @@ export function fleetMaterial(night:{value:number},brake=true){
   material.customProgramCacheKey=()=>"fleet"+brake;
   material.onBeforeCompile=s=>{
     s.uniforms.fleetNight=night;
-    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute float kind;attribute float slowing;varying float vKind,vSlow;varying vec3 vBody;").replace("#include <begin_vertex>","#include <begin_vertex>\nvKind=kind;vSlow=slowing;vBody=position;");
+    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute float kind;attribute float slowing;attribute vec3 bent;varying float vKind,vSlow;varying vec3 vBody;").replace("#include <begin_vertex>",`#include <begin_vertex>
+      vKind=kind;vSlow=slowing;vBody=position;
+      if(bent.z>.01){
+        // Bodywork gives way where the blow landed: pushed in, and creased at the edge of the dent.
+        vec2 from=position.xz-bent.xy;float near=1.-smoothstep(.2,1.75,length(from)),crease=sin(position.x*9.+position.y*13.+position.z*7.);
+        vec2 inward=-normalize(bent.xy+vec2(1e-4));transformed.xz+=inward*near*bent.z*(.85+.22*crease);transformed.y-=near*bent.z*.22*smoothstep(.5,1.3,position.y);
+      }`);
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform float fleetNight;varying float vKind,vSlow;varying vec3 vBody;")
       .replace("#include <color_fragment>",`#include <color_fragment>
         float k=floor(vKind+.5);bool painted=k<.5;vec3 coat=diffuseColor.rgb*.80;

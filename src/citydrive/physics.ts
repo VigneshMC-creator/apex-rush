@@ -1,3 +1,4 @@
+import {collide,overlap,Tumble,type Box} from "./Accident.ts";
 import {laneHelp,type HelpLevel} from "./SteerHelp.ts";
 import {airLoads} from "./Aerodynamics.ts";
 import {fleetMass,fleetOf,isBike} from "./Fleet.ts";
@@ -745,7 +746,10 @@ export function frontWheelAngle(steer: number, wheelbase: number, offset: number
 /** One pushed-in area, in car space. nx,nz points from the car to the obstacle. */
 export type Dent={x:number;z:number;nx:number;nz:number;depth:number};
 /** A vehicle knocked off its route. It slides, spins and stays where it stops. */
-export type Wreck={x:number;z:number;yaw:number;vx:number;vz:number;spin:number;px:number;pz:number;pyaw:number;age:number;force:number;side:number};
+export type Wreck={x:number;z:number;yaw:number;vx:number;vz:number;spin:number;px:number;pz:number;pyaw:number;age:number;force:number;side:number;
+  /** Rolling over, for anything on four wheels that was hit hard, and where its body is pushed in. */
+  tumble?:Tumble;dentX?:number;dentZ?:number;dent?:number};
+const wreckBody=(k:ReturnType<typeof fleetOf>)=>({half:k.halfWidth,tall:k.height,mass:fleetMass(k)});
 const roadAhead={pace:1,turn:0,top:1,crossing:-1,line:0,entry:0,through:0};
 export class Drive {
   /** Share of the drag saved in the wake of a vehicle ahead, 0 to .42. */
@@ -936,19 +940,57 @@ export class Drive {
       t.vz *= scale;
     }
   }
+  /** A blow bends the body where it lands, and a hard one may turn the vehicle over. */
+  private jolt(w: Wreck, kind: ReturnType<typeof fleetOf>, dx: number, dz: number, atX: number, atZ: number) {
+    const s = Math.sin(w.yaw), c = Math.cos(w.yaw), side = dx * c - dz * s, ahead = dx * s + dz * c, hard = Math.hypot(dx, dz);
+    if (hard > 1.5) { const depth = Math.min(.55, hard * .035); if (depth > (w.dent ?? 0)) { w.dent = depth; w.dentX = atX * c - atZ * s; w.dentZ = atX * s + atZ * c; } }
+    if (!isBike(kind) && hard > 4) (w.tumble ??= new Tumble()).hit(wreckBody(kind), side, ahead);
+  }
+  private boxOf(i: number): Box & { i: number } {
+    const t = this.traffic[i], w = this.wrecks.get(i), k = fleetOf(this.map, i);
+    return { i, x: w?.x ?? t.x, z: w?.z ?? t.z, yaw: w?.yaw ?? t.yaw, vx: w?.vx ?? t.vx, vz: w?.vz ?? t.vz, spin: w?.spin ?? 0, halfWidth: k.halfWidth, halfLength: k.halfLength, mass: fleetMass(k) };
+  }
+  /** A moving wreck runs into whatever stands in its way: houses, posts and other vehicles, which become wrecks too. */
+  private runInto(i: number, w: Wreck, kind: ReturnType<typeof fleetOf>) {
+    const y = this.traffic[i].y, me = this.boxOf(i);
+    const take = (b: Box & { i: number }, was: { x: number; z: number }, x: number, z: number) => {
+      const t = this.traffic[b.i], k = fleetOf(this.map, b.i), old = this.wrecks.get(b.i), into = Math.hypot(b.vx - was.x, b.vz - was.z);
+      const o = old ?? { x: b.x, z: b.z, yaw: b.yaw, vx: 0, vz: 0, spin: 0, px: b.x, pz: b.z, pyaw: b.yaw, age: 0, force: 0, side: 0 };
+      o.vx = b.vx; o.vz = b.vz; o.spin = Math.max(-5, Math.min(5, b.spin)); o.force = Math.max(o.force, Math.min(1, into / 18)); if (into > 2) o.age = 0;
+      if (isBike(k) && !o.side) o.side = into > 1 ? Math.sign(b.spin) || 1 : 0; this.jolt(o, k, b.vx - was.x, b.vz - was.z, x - b.x, z - b.z); this.wrecks.set(b.i, o); t.vx = o.vx; t.vz = o.vz;
+    };
+    if (this.map === "kaido") for (const q of solidsNear(w.x, w.z)) {
+      if (Math.abs(q.x - w.x) > q.halfX + 8 || Math.abs(q.z - w.z) > q.halfZ + 8 || y > 30 && Math.abs(y - openGround(w.x, w.z)) > 3) continue;
+      const wall: Box = { x: q.x, z: q.z, yaw: 0, vx: 0, vz: 0, spin: 0, halfWidth: q.halfX, halfLength: q.halfZ, mass: 1e9 }, hit = overlap(me, wall); if (!hit) continue;
+      w.x += hit.nx * hit.deep; w.z += hit.nz * hit.deep; me.x = w.x; me.z = w.z; const was = { x: me.vx, z: me.vz };
+      if (collide(me, wall, hit.nx, hit.nz) > .4) { w.vx = me.vx; w.vz = me.vz; w.spin = Math.max(-5, Math.min(5, me.spin)); this.jolt(w, kind, me.vx - was.x, me.vz - was.z, -hit.nx * kind.halfLength, -hit.nz * kind.halfLength); }
+    }
+    for (let j = 0; j < trafficCount(this.map); j++) {
+      const t = this.traffic[j]; if (j === i || Math.abs(t.x - w.x) > 14 || Math.abs(t.z - w.z) > 14 || Math.abs(t.y - y) > 3) continue;
+      const other = this.boxOf(j), hit = overlap(me, other); if (!hit) continue;
+      const share = other.mass / (me.mass + other.mass); w.x += hit.nx * hit.deep * share; w.z += hit.nz * hit.deep * share; me.x = w.x; me.z = w.z;
+      const wasA = { x: me.vx, z: me.vz }, wasB = { x: other.vx, z: other.vz }; if (collide(me, other, hit.nx, hit.nz) < .6) continue;
+      other.x -= hit.nx * hit.deep * (1 - share); other.z -= hit.nz * hit.deep * (1 - share); const x = (me.x + other.x) / 2, z = (me.z + other.z) / 2;
+      take(me, wasA, x, z); take(other, wasB, x, z);
+    }
+  }
   /** Tyres drag a wreck to rest. It is cleared once the player is well away. */
   private slideWreck(i: number, dt: number) {
     const w = this.wrecks.get(i)!, t = this.traffic[i], kind = fleetOf(this.map, i);
     w.px = w.x; w.pz = w.z; w.pyaw = w.yaw; w.age += dt;
-    const speed = Math.hypot(w.vx, w.vz), s = Math.sin(w.yaw), c = Math.cos(w.yaw);
+    const speed = Math.hypot(w.vx, w.vz), s = Math.sin(w.yaw), c = Math.cos(w.yaw), tumble = w.tumble;
+    if (tumble?.busy) tumble.step(wreckBody(kind), dt);
     if (speed > .02 || Math.abs(w.spin) > .02) {
       // Locked wheels scrub hard sideways and roll a little more freely ahead.
       const across = Math.abs(w.vx * c - w.vz * s) / Math.max(speed, .01);
-      const keep = Math.max(0, 1 - (5.6 + 2 * across) * (1 - .3 * this.wetness) * dt / Math.max(speed, .01));
+      // On its side or roof there is only bare steel on the road, and in the air nothing at all.
+      const hold = tumble && tumble.lift > .03 ? .2 : tumble?.over ? 4.3 : 5.6 + 2 * across;
+      const keep = Math.max(0, 1 - hold * (1 - .3 * this.wetness) * dt / Math.max(speed, .01));
       w.vx *= keep; w.vz *= keep;
       w.spin -= Math.sign(w.spin) * Math.min(Math.abs(w.spin), (1.5 + Math.abs(w.spin) * 1.1) * dt);
       w.x += w.vx * dt; w.z += w.vz * dt; w.yaw += w.spin * dt;
       this.keepWreckOnRoad(w, kind.halfWidth, i);
+      if (speed > .6) this.runInto(i, w, kind);
     } else { w.vx = w.vz = w.spin = 0; }
     t.previous = t.time; t.rate = 0; t.queueScale = 0;
     t.x = w.x; t.z = w.z; t.yaw = w.yaw; t.vx = w.vx; t.vz = w.vz;
@@ -988,9 +1030,10 @@ export class Drive {
     if (into < 1.6 && !known) { this.strike(nx, nz, 0); return; }
     const push = 1.14 * into / (1 / m1 + 1 / m2 + arm * arm / i2 + arm1*arm1/i1);
     const grab = Math.max(-.38 * push, Math.min(.38 * push, along / (1 / m1 + 1 / m2 + slide * slide / i2)));
-    this.vx += (push * nx - grab * nz) / m1; this.vz += (push * nz + grab * nx) / m1;
+    this.vx += (push * nx - grab * nz) / m1; this.vz += (push * nz + grab * nx) / m1; this.feelBlow((push * nx - grab * nz) / m1, (push * nz + grab * nx) / m1);
     const wreck = known ?? { x: t.x, z: t.z, yaw: t.yaw, vx: t.vx, vz: t.vz, spin: 0, px: t.x, pz: t.z, pyaw: t.yaw, age: 0, force: 0, side: 0 };
-    wreck.vx -= (push * nx - grab * nz) / m2; wreck.vz -= (push * nz + grab * nx) / m2;
+    const changeX = -(push * nx - grab * nz) / m2, changeZ = -(push * nz + grab * nx) / m2;
+    wreck.vx += changeX; wreck.vz += changeZ; this.jolt(wreck, kind, changeX, changeZ, r2x, r2z);
     wreck.spin = Math.max(-5, Math.min(5, wreck.spin - (push * arm - grab * slide) / i2 * (isBike(kind) ? .5 : 1)));
     wreck.force = Math.max(wreck.force, Math.min(1, into / 20)); wreck.age = 0;
     if (isBike(kind) && !wreck.side) wreck.side = Math.sign(arm) || 1;
@@ -1129,7 +1172,7 @@ export class Drive {
     Object.assign(this, fresh, { scenery: this.scenery, wetness: this.wetness, dirt: this.dirt, tanks:this.tanks,fuel:this.fuel });
   }
   repairAtCrash(){
-    this.crashed=false;this.crashAge=0;this.impact=0;this.scratches.fill(0);this.nitroActive=false;
+    this.crashed=false;this.crashAge=0;this.impact=0;this.scratches.fill(0);this.nitroActive=false;this.tumble=new Tumble();
     this.dents=[];this.dentSerial++;this.stun=this.pitchRate=this.rollRate=this.leanPitch=this.leanRoll=0;
     this.vx=this.vz=this.speed=this.yawRate=this.steer=this.previousSteer=0;
     this.pitch=this.previousPitch=this.roll=this.previousRoll=this.tireSlip=0;
@@ -1239,8 +1282,10 @@ export class Drive {
     if(incoming<=0)return;
     const bounce=incoming>1?Math.min(5,incoming*restitution):0;
     const slide=Math.sign(tangent)*Math.max(0,Math.abs(tangent)-.24*Math.max(0,incoming-4));
+    const wasX=this.vx,wasZ=this.vz;
     this.vx=nx*bounce+nz*slide;
     this.vz=nz*bounce-nx*slide;
+    this.feelBlow(this.vx-wasX,this.vz-wasZ);
     const severity=impactSeverity(incoming);
     if(incoming>5){
       this.yawRate+=Math.max(-.75,Math.min(.75,tangent*.035))*severity;
@@ -1248,11 +1293,17 @@ export class Drive {
       this.pitchRate+=this.hitZ*1.7*severity;
     }
   }
+  /** The player's car going over, once it is past driving. */
+  tumble=new Tumble();
+  /** The hardest blow of the last moments, as a change of speed across and along the world. */
+  private blow={x:0,z:0,age:1};
+  private feelBlow(dx:number,dz:number){if(this.blow.age>.25||Math.hypot(dx,dz)>Math.hypot(this.blow.x,this.blow.z))this.blow={x:dx,z:dz,age:0}}
   // Wrecks retain tangential momentum but never accept throttle or steering.
   private slide(car:Car,dt:number){
     this.crashAge+=dt;
-    const speed=Math.hypot(this.vx,this.vz);
-    const drag=Math.max(0,1-(8.4-2*this.wetness+speed*.65)*dt/Math.max(speed,.001));
+    const speed=Math.hypot(this.vx,this.vz),own=vehicleSpecs[car],tumble=this.tumble;
+    if(tumble.busy){const before=tumble.knock;tumble.step({half:own.halfWidth,tall:own.height,mass:carMass[car]},dt);if(tumble.knock<before){this.collisionSound=.55;this.collisionScrape=false;this.collisionSerial++}}
+    const drag=Math.max(0,1-((tumble.lift>.03?.3:tumble.over?4.6:8.4-2*this.wetness)+speed*(tumble.over?.12:.65))*dt/Math.max(speed,.001));
     this.vx*=drag;this.vz*=drag;
     this.yaw+=this.yawRate*dt;
     this.yawRate*=Math.exp(-3.3*dt);
@@ -1796,7 +1847,7 @@ export class Drive {
     if (this.handbrake > 0.9 && Math.abs(f) < 1.4) f = 0;
     f = Math.max(-12, Math.min(maxMetersPerSecond, f));
     l += (right + windAcross) * dt;
-    this.stun = Math.max(0, this.stun - dt);
+    this.stun = Math.max(0, this.stun - dt);this.blow.age += dt;
     this.yawRate = Math.max(-3.2, Math.min(3.2, this.yawRate + twist * dt));
     // At parking speed tyres simply roll where they point.
     const motion = Math.hypot(f, l), rolling = 1 - smooth(motion, 1.6, 6);
@@ -1827,6 +1878,9 @@ export class Drive {
     this.limitSpeed();
     if (this.impact >= 0.72) {
       this.crashed = true;
+      {const s=Math.sin(this.yaw),c=Math.cos(this.yaw),b=this.blow,body={half:spec.halfWidth,tall:spec.height,mass:carMass[car]};this.tumble=new Tumble();
+      // Speed carries over the side as well: a car that slides broadside into something trips over it.
+      const side=b.x*c-b.z*s;this.tumble.hit(body,side*1.15,b.x*s+b.z*c)}
       this.speed=Math.hypot(this.vx,this.vz)*3.6;
       this.tireSlip=0;
       this.crashAge=0;

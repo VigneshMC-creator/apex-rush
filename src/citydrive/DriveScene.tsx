@@ -432,6 +432,12 @@ function DriveSceneImpl({
       // The body rides on its own springs. The road only pushes at the wheels.
       g.position.set(x, 0.72 + T.MathUtils.lerp(s.previousRideHeight, s.rideHeight, a0), z);
       g.rotation.set(T.MathUtils.lerp(s.previousPitch, s.pitch, a0), yaw, T.MathUtils.lerp(s.previousRoll, s.roll, a0), "YXZ");
+      if(s.crashed&&(s.tumble.busy||Math.abs(s.tumble.roll)>.01)){
+        // Turned about the middle of the body, which rides on whichever corner is lowest.
+        const own=vehicleSpecs[car],roll=s.tumble.roll,mid=s.tumble.raised({half:own.halfWidth,tall:own.height,mass:1})+own.height/2,arm=.72-own.height/2;
+        g.position.x-=arm*Math.sin(roll)*Math.cos(yaw);g.position.z+=arm*Math.sin(roll)*Math.sin(yaw);g.position.y+=mid+arm*Math.cos(roll)-.72;
+        g.rotation.z+=roll;g.rotation.x+=s.tumble.pitch;
+      }
       const force = lens.current, ease = 1 - Math.exp(-7 * Math.min(dt, .05));
       force.surge += (T.MathUtils.clamp(s.surge, -14, 12) - force.surge) * ease;
       force.sway += (T.MathUtils.clamp(s.sway, -16, 16) - force.sway) * ease;
@@ -498,7 +504,7 @@ function DriveSceneImpl({
       if(seated){
         camera.position.y+=(mounted?.25:1)*settle;
         // A camera bolted to the body moves with it. The driver's eyes stay level.
-        a.level.setFromEuler(a.e.set(mounted?g.rotation.x*.75:mount.pitch*.92,g.rotation.y,mounted?g.rotation.z*.6:mount.roll*.30,"YXZ"));
+        a.level.setFromEuler(a.e.set(mounted?g.rotation.x*.75:mount.pitch*.92,g.rotation.y,mounted?g.rotation.z*.6:s.crashed?g.rotation.z:mount.roll*.30,"YXZ"));
       }
       camera.quaternion
         .copy(seated?a.level:g.quaternion)

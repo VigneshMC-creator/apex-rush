@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { Drive, groundHeight, roadSurface, trafficCount } from "../src/citydrive/physics.ts";
 import {
   beside, blossomAt, deckPiers, fuelPumpAt, fuelPumps, fuelStations, loopBridge, nearPad, nearestRoad, onGround, openBuildings, openCrossings, openGround,
-  openParked, openPlaces, openRoads, openRoute, openSpawn, openTowers, openTraffic, openTrafficPose, openVehicles, padAt, pads, roadNamed, roofAt,
+  parkingLots, openParked, openPlaces, openRoads, openRoute, openSpawn, openTowers, openTraffic, openTrafficPose, openVehicles, padAt, pads, roadNamed, roofAt,
   snapToRoad, solidsNear, terrainAt, treesIn, treeTile, trunkRadius,
 } from "../src/citydrive/OpenWorldMap.ts";
 
@@ -135,7 +135,10 @@ test("every station, bridge and the car meet is on the map and can be reached", 
 });
 test("cars at the meet stay parked, off the lane, and every one is solid", () => {
   assert.ok(openParked.length > 24); assert.equal(trafficCount("kaido"), openVehicles);
-  for (const p of openParked) { assert.ok(padAt(p.x, p.z), "parked off the yard"); assert.ok(nearestRoad(p.x, p.z).edge > 3, "parked in the road"); }
+  // Cars stand on the yards along the roads, or in a bay of a parking lot in town.
+  const inLot = (p) => parkingLots.some((l) => Math.abs(p.x - l.x) < l.halfX && Math.abs(p.z - l.z) < l.halfZ);
+  for (const p of openParked) { assert.ok(padAt(p.x, p.z) || inLot(p), "parked off the yard"); assert.ok((nearestRoad(p.x, p.z)?.edge ?? 99) > 3, "parked in the road"); }
+  assert.ok(openParked.filter((p) => !inLot(p)).length > 24 && parkingLots.length >= 10);
   const a = { x: 0, z: 0, yaw: 0, vx: 0, vz: 0 }, b = { ...a }; openTrafficPose(openTraffic + 3, 0, a); openTrafficPose(openTraffic + 3, 500, b); assert.deepEqual(a, b);
   const meet = pads.find((p) => p.kind === "meet"); assert.ok(Math.hypot(meet.x - loopBridge.x, meet.z - loopBridge.z) < 40, "it lies inside the loop");
 });

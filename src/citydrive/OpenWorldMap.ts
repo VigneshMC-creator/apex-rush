@@ -709,7 +709,7 @@ for(let row=0;row<4;row++)for(let col=0;col<4;col++){
   }
 }
 /** A yellow train runs on steel legs above Friedrichsweg, from one end of the second town to the other. */
-export const elevated={x:4300,from:556,to:1330,y:cityArea.height+7.6};
+export const elevated={x:4300,from:652,to:1234,y:cityArea.height+7.6};
 /** Its columns stand on both kerbs, except where a street crosses. */
 export function railColumns():OpenSolid[]{
   const out:OpenSolid[]=[];for(let z=elevated.from;z<=elevated.to;z+=18)if(!berlin.zs.some((c,i)=>abs(c-z)<(i===berlin.wideZ?halfWidth.avenue:halfWidth.street)+2.2))for(const s of [-1,1])out.push({x:elevated.x+s*(halfWidth.street+.75),z,halfX:.32,halfZ:.32});return out;

@@ -114,7 +114,7 @@ import { laneHelp } from "../src/citydrive/SteerHelp.ts";
 function run(road, at, kmh, seconds, input, turn = () => 0, aside = 0) {
   const d = new Drive("kaido"), i = road.s.findIndex((s) => s >= at), dx = road.x[i + 1] - road.x[i], dz = road.z[i + 1] - road.z[i], l = Math.hypot(dx, dz), off = laneOffset(road) + aside;
   d.x = d.previousX = road.x[i] - dz / l * off; d.z = d.previousZ = road.z[i] + dx / l * off; d.yaw = d.previousYaw = Math.atan2(-dx, -dz); d.land(road.y[i]);
-  d.vx = dx / l * kmh / 3.6; d.vz = dz / l * kmh / 3.6; d.fuel = 60; for (const t of d.traffic) { t.x = t.z = 9e4; } d.trafficHits = () => {};
+  d.vx = dx / l * kmh / 3.6; d.vz = dz / l * kmh / 3.6; d.fuel = 60; for (const t of d.traffic) { t.x = t.z = 9e4; } d.followTraffic = () => true;
   let on = 0, n = 0, most = 0;
   for (let t = 0; t < seconds; t += 1 / 60) { d.step({ powered: true, gas: d.speed < kmh ? 0.7 : 0, turn: turn(t), drift: false, boost: false, ...input }, "porsche", 1 / 60); n++; if (!d.crashed && (nearestRoad(d.x, d.z, d.rideHeight)?.edge ?? 9) < 0.3) on++; most = Math.max(most, Math.abs(d.helpAngle)); }
   return { d, on: on / n, most };
