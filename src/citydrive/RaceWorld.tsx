@@ -92,7 +92,7 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
   ;
   return <group ref={group} name={friend?"friend-vehicle":"race-rival"} visible={false}>
     {friend&&remoteCar?<OptionalAsset key={remoteCar} fallback={generic}><FriendModel controls={remoteControls} sim={remoteSim} car={remoteCar}/></OptionalAsset>:generic}
-    <Billboard position={[0,2,0]}><Text fontSize={friend?Math.min(.28,3.5/Math.max(remoteName.length,1)):.28} color={friend?"#90deff":"#ffd48b"} outlineWidth={.016} outlineColor="#111">{friend?remoteName:"APEX RIVAL"}</Text></Billboard>
+    <Billboard position={[0,2,0]}><Text font="./DejaVuSans.ttf" fontSize={friend?Math.min(.28,3.5/Math.max(remoteName.length,1)):.28} color={friend?"#90deff":"#ffd48b"} outlineWidth={.016} outlineColor="#111">{friend?remoteName:"APEX RIVAL"}</Text></Billboard>
   </group>;
 }
 export function RaceWorld({controls}:{controls:{current:Controls}}){
@@ -108,7 +108,7 @@ export function RaceWorld({controls}:{controls:{current:Controls}}){
     <group ref={gate} visible={false} position={[duneX(finishZ),groundHeight("dunes",0,finishZ),finishZ]}>
       {[-1,1].map(s=><mesh key={s} position={[s*5.5*width,2.4,0]}><boxGeometry args={[.2,4.8,.2]}/><meshStandardMaterial color="#333b43" metalness={.6}/></mesh>)}
       <mesh position={[0,4.6,0]}><boxGeometry args={[width*11,.7,.25]}/><meshStandardMaterial color="#121a22"/></mesh>
-      <Text position={[0,4.6,.15]} fontSize={.4} color="#ffee9c">APEX FINISH</Text>
+      <Text font="./DejaVuSans.ttf" position={[0,4.6,.15]} fontSize={.4} color="#ffee9c">APEX FINISH</Text>
       {Array.from({length:24},(_,i)=><mesh key={i} position={[(i%12-5.5)*width*.82,.035,Math.floor(i/12)*.5]} rotation-x={-Math.PI/2}><planeGeometry args={[width*.82,.5]}/><meshBasicMaterial color={(i+Math.floor(i/12))%2?"#fff":"#111"}/></mesh>)}
     </group>
   </>;
