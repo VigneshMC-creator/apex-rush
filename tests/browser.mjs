@@ -16,7 +16,8 @@ const errors = [];
 
 async function open(options) {
   const page = await browser.newPage(options);
-  page.setDefaultTimeout(45000);
+  // A laptop on battery needs longer: QA_WAIT=90000.
+  page.setDefaultTimeout(Number(process.env.QA_WAIT)||45000);
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 300)); });
   await page.goto(url);
