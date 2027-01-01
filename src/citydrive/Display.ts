@@ -1,4 +1,4 @@
-import {paneFor} from "./Windshield";
+import {paneFor,wrap,bow} from "./Windshield";
 import {badGlsl,dither} from "./SafeShading";
 import {skyDirection} from "./SkyDirection";
 import {mostMovers,movers,settleMovers} from "./Movers";
@@ -196,8 +196,13 @@ export function createDisplay(){
           vec4 h=glassFromClip*vec4(v*2.-1.,1.,1.);
           vec3 ray=h.xyz/h.w-glassEye;
           float dy=glassShape.y-glassShape.x,dz=glassShape.w-glassShape.z;
-          float den=ray.y*dz-ray.z*dy;
-          float hit=((glassShape.x-glassEye.y)*dz-(glassShape.z-glassEye.z)*dy)/(abs(den)<1e-6?1e-6:den);
+          float v0=(glassEye.y-glassShape.x)/dy,dv=ray.y/dy;
+          const float wrapX=${wrap},bowY=${bow};
+          float qa=wrapX*ray.x*ray.x+bowY*dv*dv;
+          float qb=2.*wrapX*glassEye.x*ray.x+(dz+bowY*(2.*v0-1.))*dv-ray.z;
+          float qc=glassShape.z+dz*v0+wrapX*glassEye.x*glassEye.x+bowY*v0*(v0-1.)-glassEye.z;
+          float disc=qb*qb-4.*qa*qc,root=sqrt(max(0.,disc));
+          float hit=disc<0.?-1.:(qb>=0.?-2.*qc/max(1e-8,qb+root):(root-qb)/max(1e-8,2.*qa));
           vec3 point=glassEye+ray*hit;
           float vv=(point.y-glassShape.x)/dy;
           float halfWidth=mix(glassWidth.x,glassWidth.y,clamp(vv,0.,1.));
@@ -215,7 +220,7 @@ export function createDisplay(){
               float cleanAngle=.085+2.16*glassCoverage;
               vec2 a=vec2(.09,.045),b=vec2(.91,.045);
               float cleared=max(swept(p,a,cleanAngle,.94),swept(p,b,cleanAngle,.84));
-              float wet=glass.x*(1.-cleared*.96);
+              float wet=glass.x*(1.-cleared*.96)*smoothstep(0.,.035,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
               float wetMask=clamp((large.z+fine.z*.50)*wet,0.,1.);
               vec2 normal=(large.xy+fine.xy*.42)*wet;
               // Bend the CURRENT frame only. Sharp background within each bead, not

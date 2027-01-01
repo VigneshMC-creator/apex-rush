@@ -1,6 +1,6 @@
 /** The laminated pane is specified in chassis metres, not in screen coordinates.
  * z is forward-negative, y is above the rig origin (0.72m from the ground).
- * The ray/plane test in Display uses the same surface for tint, water and wipers. */
+ * The ray/surface test in Display uses the same surface for tint, water and wipers. */
 import type {Car} from "./physics.ts";
 export type Pane={bottomY:number;topY:number;bottomZ:number;topZ:number;bottomHalf:number;topHalf:number};
 const sedan={bottomY:.17,topY:.68,bottomZ:-.91,topZ:-.32,bottomHalf:.79,topHalf:.65};
@@ -18,14 +18,26 @@ const panes:Partial<Record<Car,Pane>>={
   mustang:{...sport,bottomY:.09,topY:.59,bottomZ:-.76,topZ:-.15}
 };
 export const paneFor=(car:Car):Pane=>panes[car]??sedan;
-/** Intersect a local-space camera ray with the raked, tapered windshield.
- * Returns windshield UV and parameter along the ray, or null outside glass. */
+// Parabolic wrap across the pillars and a gentler bow from cowl to roof.
+// The coefficients are shared with the wet-glass fragment pass.
+export const wrap=.22, bow=.10;
+export function paneZ(p:Pane,x:number,v:number){
+  return p.bottomZ+(p.topZ-p.bottomZ)*v+wrap*x*x+bow*v*(v-1);
+}
+
 export function paneHit(p:Pane,eye:readonly number[],ray:readonly number[]){
-  const dy=p.topY-p.bottomY,dz=p.topZ-p.bottomZ,den=ray[1]*dz-ray[2]*dy;
-  if(Math.abs(den)<1e-8)return null;
-  const t=((p.bottomY-eye[1])*dz-(p.bottomZ-eye[2])*dy)/den;
-  if(t<=0)return null;
-  const y=eye[1]+ray[1]*t,q=(y-p.bottomY)/dy,half=p.bottomHalf+(p.topHalf-p.bottomHalf)*q;
+  const dy=p.topY-p.bottomY,dz=p.topZ-p.bottomZ;
+  const v0=(eye[1]-p.bottomY)/dy,dv=ray[1]/dy;
+  const a=wrap*ray[0]**2+bow*dv*dv;
+  const b=2*wrap*eye[0]*ray[0]+(dz+bow*(2*v0-1))*dv-ray[2];
+  const c=paneZ(p,eye[0],v0)-eye[2];
+  const disc=b*b-4*a*c;
+  if(disc<0)return null;
+  const root=Math.sqrt(disc);
+  // Outward crossing, avoiding cancellation for nearly horizontal rays.
+  const t=b>=0?-2*c/(b+root):(root-b)/(2*a);
+  if(!Number.isFinite(t)||t<=0)return null;
+  const v=v0+dv*t,half=p.bottomHalf+(p.topHalf-p.bottomHalf)*v;
   const u=(eye[0]+ray[0]*t)/half*.5+.5;
-  return q>=0&&q<=1&&u>=0&&u<=1?{u,v:q,t}:null;
+  return v>=0&&v<=1&&u>=0&&u<=1?{u,v,t}:null;
 }

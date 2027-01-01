@@ -257,9 +257,9 @@ test("steering preserves parking lock and progressively restricts motorway wheel
 
 import {paneFor,paneHit} from "../src/citydrive/Windshield.ts";
 test("cockpit glass lies in chassis space and leaves the instrument panel and side views uncoated",()=>{
-  const p=paneFor("bmw-m2"),eye=[.372,.45,.24];
+  const p=paneFor("bmw-m2"),eye=[-.372,.45,.24];
   const hit=paneHit(p,eye,[0,0,-1]);
-  assert.ok(hit&&hit.u>.5&&hit.u<.9&&hit.v>.25&&hit.v<.75&&hit.t>.3);
+  assert.ok(hit&&hit.u>.1&&hit.u<.5&&hit.v>.25&&hit.v<.75&&hit.t>.3);
   assert.equal(paneHit(p,eye,[0,-1,-.4]),null);
   assert.equal(paneHit(p,eye,[2,0,-.1]),null);
   assert.equal(paneHit(p,eye,[0,0,1]),null);
@@ -270,16 +270,17 @@ import {frontGlassGeometry,frontGlassMaterial} from "../src/citydrive/FrontGlass
 import * as GlassThree from "three";
 test("physical windshield intercepts driver and dash sight lines at both seat limits",()=>{
   const eyes={
-    "bmw-m2":[.372,.45,.24],"bmw-m4":[-.372,.45,.24],"evo-ix":[.4,.41,.12],
-    "bmw-x5m":[-.4,.70,.1],defender:[-.42,.98,.1],raptor:[-.45,1,-.3],
-    huracan:[-.36,.245,.17],"huracan-lp":[-.36,.245,.17],"audi-r8":[-.36,.325,.24],
-    "mercedes-e":[-.365,.45,.14],challenger:[-.38,.45,.28],mustang:[-.356,.26,.56],
+    ...Object.fromEntries(Object.entries(ownCabins).map(([car,{eye:[x,y,z]}])=>[car,[x,y-.72,z]])),
     porsche:[-.34,.392,.235],"bmw-e30":[-.34,.392,.235],amg:[-.35,.425,.155]
   };
   const material=frontGlassMaterial();
   assert.ok(material.transparent&&material.depthTest&&!material.depthWrite);
   for(const car of cars){
     const mesh=new GlassThree.Mesh(frontGlassGeometry(car),material);
+    assert.ok(eyes[car][0]<0,car);
+    const positions=mesh.geometry.attributes.position;
+    const mid=(positions.count-1)/2;
+    assert.ok(positions.getZ(mid-20)-positions.getZ(mid)>.04,car);
     for(const seat of [-.12,.12])for(const lateral of [-.12,0,.12]){
       const [x,y,z]=eyes[car];
       for(const eye of [[x,y,z+seat],[0,y,z+.4]]){
@@ -317,4 +318,17 @@ test("drift camera limits swing and settles after a slide",()=>{
   assert.ok(swing.yaw>.4);
   for(let i=0;i<90;i++)trackHeading(swing,0,0,0,1,1/60);
   assert.ok(Math.abs(swing.yaw)<.001);
+});
+
+import {readFileSync} from "node:fs";
+import {ownCabins,cabinFile,cabinDirection} from "../src/citydrive/CabinLayout.ts";
+
+test("driver eyes line up with each imported steering column on the left",()=>{
+  for(const [car,seat] of Object.entries(ownCabins)){
+    const file=readFileSync(new URL('../public/garage/'+cabinFile(car)+'-cabin.glb',import.meta.url));
+    const model=JSON.parse(file.toString('utf8',20,20+file.readUInt32LE(12)));
+    const wheel=model.nodes.find(n=>n.name==="steer");
+    const x=wheel.translation[0]*cabinDirection(car)+(seat.shift?.[0]??0);
+    assert.ok(x<0&&Math.abs(x-seat.eye[0])<.04,car);
+  }
 });
