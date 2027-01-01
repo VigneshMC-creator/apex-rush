@@ -152,14 +152,16 @@ export function roadFinish(
         vec2 roadXZ = roadPoint.xz;
         // Separate metres-scale resurfacing from the exposed millimetre-scale aggregate.
         float patchTone = .48*roadNoise(roadXZ*.13)+.34*roadNoise(roadXZ*.43)+.18*roadNoise(roadXZ*1.9)-.5;
-        float grit = roadNoise(roadXZ * 13.) - .5;
+
         float footprintSize = max(length(dFdx(roadXZ)), length(dFdy(roadXZ)));
+        // Filter both colour and specular detail at grazing angles.
+        float grit = (roadNoise(roadXZ * 13.) - .5)*(1.-smoothstep(.025,.077,footprintSize));
         float nearby = 1. - smoothstep(8., 45., length(vViewPosition));
         float aggregate = roadNoise(roadXZ * 48.) - .5;
-        float aggregateFade = 1. - smoothstep(.006,.033,footprintSize);
+        float aggregateFade = 1. - smoothstep(.005,.021,footprintSize);
         float wear = roadNoise(roadXZ * vec2(.22,.078)) - .5;
         diffuseColor.rgb *= .98 + wear*.13 + patchTone*.27 + nearby*grit*.23 + aggregate*aggregateFade*.30;
-        roughnessFactor = clamp(.85 + patchTone*.16 + grit*.06, .70, .99);
+        roughnessFactor = clamp(.85 + patchTone*.16 + grit*.06 + aggregate*aggregateFade*.09, .70, .99);
         // World-space seams with variable wear and antialiased edges.
         float gap = abs(fract((roadXZ.y + roadXZ.x*.31 + patchTone*.61 +
           (roadNoise(roadXZ*3.8)-.5)*.21 + grit*.047) / 11.)-.5)*11.;

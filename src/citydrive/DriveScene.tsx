@@ -198,7 +198,7 @@ function DriveSceneImpl({
       contact: { height: 0, pitch: 0, roll: 0 },
     });
   const lastCollision=useRef(0);
-  const cameraMount=useRef({fresh:true,y:0,pitch:0,roll:0,yaw:0});
+  const cameraMount=useRef({mode:"",fresh:true,y:0,pitch:0,roll:0,yaw:0});
   const cast=useRef({x:1e9,z:1e9,dirty:true,right:new T.Vector3(),up:new T.Vector3(),at:new T.Vector3(),sun:new T.Vector3()});
   const lens=useRef({rise:0,ahead:0,fresh:true,shake:0,rough:0,turn:0,exhaust:0,surge:0,sway:0});
   const air=atmosphere(map,time,weather);
@@ -463,6 +463,11 @@ function DriveSceneImpl({
       // pitch, so the cabin leans around the driver instead of the world tipping over.
       const seated=c.mode==="cockpit"||c.mode==="wide"||c.mode==="fpv";
       const mount=cameraMount.current,frame=Math.min(dt,.1),roadY=street.height+.72;
+      if(mount.mode!==c.mode || mount.fresh){
+        mount.mode=c.mode;
+        mount.fresh=lens.current.fresh=true;
+        lens.current.turn=0;
+      }
       if(mount.fresh){mount.y=roadY;mount.pitch=g.rotation.x;mount.roll=g.rotation.z;mount.yaw=yaw;mount.fresh=false;}
       mount.y=T.MathUtils.damp(mount.y,roadY,6,frame);
       mount.yaw+=Math.atan2(Math.sin(yaw-mount.yaw),Math.cos(yaw-mount.yaw))*(1-Math.exp(-10*frame));
@@ -502,18 +507,24 @@ function DriveSceneImpl({
         // How fast the car is turning, freed of the small steps between two pictures.
         const spin=dt>0?T.MathUtils.clamp(turnTo(yaw-swing.heading)/Math.max(dt,1/240),-2.4,2.4):0;swing.heading=yaw;
         swing.turning=T.MathUtils.damp(swing.turning,s.crashed?0:spin,5.5,step);
-        // A loose, even swing at every speed: about thirteen degrees behind in a
-        // fast bend, and straight again within a second of leaving it.
-        const quick=3.05-.5*T.MathUtils.smoothstep(s.speed,8,70);
-        for(let k=0;k<4;k++){
-          const q=step/4;swing.rate+=(turnTo(yaw+slipping*(.35+.4*s.drift)-swing.yaw)*quick*quick-swing.rate*2*quick)*q;swing.yaw+=swing.rate*q;
-        }
-        const wide=.44+.5*s.drift,apart=turnTo(swing.yaw-yaw);if(Math.abs(apart)>wide)swing.yaw=yaw+Math.sign(apart)*T.MathUtils.damp(Math.abs(apart),wide,14,step);
+        // Exact critically damped response over one frame, on the shortest arc.
+        const omega=10-2*pace;
+        const goal=yaw+slipping*(.24+.32*s.drift);
+        const error=turnTo(swing.yaw-goal);
+        const decay=Math.exp(-omega*step), impulse=swing.rate+omega*error;
+        const next=goal+(error+impulse*step)*decay;
+        swing.rate=(swing.rate-omega*impulse*step)*decay;
+        const limit=.24+.19*s.drift;
+        const lag=turnTo(next-yaw);
+        swing.yaw=yaw+T.MathUtils.clamp(lag,-limit,limit);
+        if(Math.abs(lag)>limit && swing.rate*lag>0)swing.rate=0;
+        const free=Math.max(0,1-Math.abs(look.current.x)*.9);
+        const tracking=chasing?1:c.mode==="drone"?.65:.24;
         // It drops back under power and closes in under braking.
         const accel=T.MathUtils.clamp(s.surge,-13,11);
         swing.pull=T.MathUtils.damp(swing.pull,s.crashed?0:accel*(accel<0?.046:.050)+(s.nitroActive?.34:0),s.nitroActive?3.2:1.9,step);
         const theta =
-          mount.yaw +
+          mount.yaw + turnTo(swing.yaw-mount.yaw)*tracking*free +
           (c.mode === "front"
             ? Math.PI + 0.5
             : c.mode === "side"
@@ -524,9 +535,10 @@ function DriveSceneImpl({
           look.current.x;
         const spec = vehicleSpecs[car];
         const zoom=c.mobileView?c.mobileZoom??1.12:1;
-        const radius = c.mode==="drone"?((c.mobileView?9:12)+pace*4)/zoom:
+        const baseRadius = c.mode==="drone"?((c.mobileView?9:12)+pace*4)/zoom:
           ((chasing ? (2.82+(spec.height>1.7?.62:0))/(c.chaseSize??1) : 3) + spec.halfLength) *
           (c.mobileView?((camera as T.PerspectiveCamera).aspect<1?1.05:.88)/zoom:Math.max(1, 1.25 / ((camera as T.PerspectiveCamera).aspect || 1)));
+        const radius=baseRadius+tracking*free*(.32*pace+.52*swing.pull);
         camera.position.set(
           g.position.x + radius * Math.sin(theta),
           mount.y +
@@ -563,9 +575,9 @@ function DriveSceneImpl({
         }
         // Looking just ahead of the car's nose moves the car off centre in bends.
         // It tracks the road the car is about to take: further ahead with speed, and into the bend.
-        const free=Math.max(0,1-Math.abs(look.current.x)*.9),lead=c.mode==="drone"?4:chasing?4*free:0;
-        swing.look=T.MathUtils.damp(swing.look,chasing?T.MathUtils.clamp(swing.turning*.42,-.30,.30)*T.MathUtils.smoothstep(s.speed,6,45)*free:0,3.2,step);
-        const towards=mount.yaw;
+        const lead=(c.mode==="drone"?3+3*pace:chasing?2.5+2*pace:0)*free;
+        swing.look=T.MathUtils.damp(swing.look,(chasing||c.mode==="drone")?T.MathUtils.clamp(swing.turning*.18,-.14,.14)*T.MathUtils.smoothstep(s.speed,6,45)*free:0,3.2,step);
+        const towards=theta-look.current.x+turnTo(yaw-(theta-look.current.x))*.48+swing.look;
         a.v.set(g.position.x-lead*Math.sin(towards),mount.y+spec.height*.06,g.position.z-lead*Math.cos(towards));
         if(chasing){
           const reach=Math.hypot(a.v.x-camera.position.x,a.v.z-camera.position.z);
@@ -583,8 +595,12 @@ function DriveSceneImpl({
       }
       const view=lens.current,now=performance.now()/1000;
       // The driver's eyes lead into a corner and the head leans against it.
-      view.turn=T.MathUtils.damp(view.turn,T.MathUtils.clamp(s.renderSteer*1.1+s.yawRate*.1,-.3,.3),5,Math.min(dt,.05));
-      // The driver can look freely; no artificial corner steering of the view.
+      view.turn=T.MathUtils.damp(view.turn,T.MathUtils.clamp(s.yawRate*.12,-.105,.105),5,Math.min(dt,.05));
+      if(seated && !s.crashed){
+        const assist=(1-zoom)*T.MathUtils.smoothstep(s.speed,5,42)*
+          Math.max(0,1-2*Math.abs(look.current.x));
+        camera.rotateY(view.turn*assist*(c.mode==="fpv"?.75:.52));
+      }
       const surface=roadSurface(map,s.x,s.z);
       view.rough=T.MathUtils.damp(view.rough,surface==="grass"?1:0,9,Math.min(dt,.05));
       view.shake*=Math.exp(-Math.min(dt,.05)*4.6);
@@ -617,9 +633,12 @@ function DriveSceneImpl({
       const targetFov = !c.mobileView && outside(c.mode) && c.mode!=="chase" && c.mode!=="drone"
         ? T.MathUtils.radToDeg(2 * Math.atan(Math.tan(T.MathUtils.degToRad(baseFov / 2)) / 1.4))
         : baseFov;
+      const widen=c.mode==="chase"?6:c.mode==="drone"?4:outside(c.mode)?2:3;
+      const flow=T.MathUtils.smoothstep(s.speed,20,205);
+      const boost=s.nitroActive && !s.crashed ? 1.8 : 0;
       const fov = T.MathUtils.damp(
         camera.fov,
-        targetFov,
+        targetFov+(widen*flow+boost)*(1-focus.current),
         4,
         Math.min(dt, 0.05),
       );
