@@ -1,3 +1,6 @@
+import {storedHelp,storeHelp} from "./SteerHelp";
+import {LoadingScreen,Travelling} from "./LoadingScreen";
+import {applyDraft,choose,emptyDraft,type Draft} from "./Draft";
 import {filmExposure,filmGrade} from "./FilmGrade";
 import {DriveButtons,steeringPreference,gyroInput,tiltTurn} from "./Steering";
 import {partReady,preparedMap,shadersWarming,viewPrepared} from "./ShaderWarmup";
@@ -54,7 +57,7 @@ import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import {PhoneWheel} from "./PhoneWheel";
 import {PhoneWheelPanel} from "./PhoneWheelPanel";
-import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings ,storedGearbox,storeGearbox,storedBlur,storeBlur,storedTilt,storeTilt,storedShine,storeShine,storedLook,storeLook} from "./settings";
+import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK,storedPriority,storePriority,priorityFor,saveForGood, storeTwoK, type Settings ,storedGearbox,storeGearbox,storedBlur,storeBlur,storedTilt,storeTilt,storedShine,storeShine,storedLook,storeLook} from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 function ResolutionStatus({controls}:{controls:{current:Controls}}){
   const [resolution,setResolution]=useState(controls.current.renderResolution);
@@ -63,7 +66,7 @@ function ResolutionStatus({controls}:{controls:{current:Controls}}){
     return ()=>clearInterval(timer);
   },[controls]);
   return <output className="graphics-resolution" aria-label="Render resolution">
-    {resolution?"World drawn at "+resolution.width+" × "+resolution.height+", sharpened to "+Math.round(innerWidth*devicePixelRatio)+" × "+Math.round(innerHeight*devicePixelRatio):"Measuring screen resolution…"}
+    {resolution?"World drawn at "+resolution.width+" × "+resolution.height+", sharpened to "+Math.round(innerWidth*devicePixelRatio)+" × "+Math.round(innerHeight*devicePixelRatio)+". "+(controls.current.quality==="low"?"Low detail":(controls.current.strain??0)>0||controls.current.tight?"Some effects reduced to stay smooth":"All effects on")+(controls.current.renderFps?", "+Math.round(controls.current.renderFps)+" pictures a second.":"."):"Measuring screen resolution…"}
   </output>;
 }
 /** Its own component, so that new scenery on the way does not redraw the whole page. */
@@ -72,6 +75,8 @@ function Preparing({controls}:{controls:{current:Controls}}){
   useEffect(()=>{const timer=setInterval(()=>setBusy(shadersWarming()||preparedMap()!==controls.current.map),150);return ()=>clearInterval(timer)},[controls]);
   return busy?<div className="camera-status" role="status">Preparing scenery…</div>:null;
 }
+const carNames:Record<Controls["car"],string>={porsche:"Porsche 911",huracan:"Lamborghini Huracán","huracan-lp":"Huracán LP","audi-r8":"Audi R8",amg:"Mercedes-AMG C 63","bmw-m2":"BMW M2","mercedes-e":"Mercedes E-Class",raptor:"Ford Raptor",defender:"Land Rover Defender","bmw-x5m":"BMW X5 M","bmw-e30":"BMW E30",mustang:"Ford Mustang","bmw-m4":"BMW M4","evo-ix":"Lancer Evolution IX",challenger:"Dodge Challenger"};
+const isWet=(weather:string)=>weather==="rain"||weather==="rain-4k";
 export function App() {
   const [sound,setSound]=useState(restoreSound);
   const soundRef=useRef(sound);
@@ -153,7 +158,9 @@ export function App() {
       reset: 0,
       left: false,
       right: false,
-      wipers: false,
+      wipers: isWet(initial.weather),
+      priority: priorityFor(initial.quality,storedPriority()),
+      steerHelp: storedHelp(),
       lights: initial.time==="night",
       interior: false,
       dashNeon: true,
@@ -214,6 +221,10 @@ export function App() {
     [ready, setReady] = useState(false),
     [arrived, setArrived] = useState(map),
     [menu, setMenu] = useState(false),
+    [draft, setDraft] = useState<Draft>(emptyDraft),
+    [saved, setSaved] = useState(false),
+    [priority, setPriority] = useState(storedPriority),
+    [steerHelp, setSteerHelp] = useState(storedHelp),
     [tab, setTab] = useState<MenuTab>("map"),
     [paint, setPaint] = useState(controls.current.paint[initial.car]),
     [wheels, setWheels] = useState<WheelSet>(controls.current.wheels?.[initial.car]??originalWheels),
@@ -224,7 +235,7 @@ export function App() {
     [doorNeon, setDoorNeon] = useState(false),
     [neonColor, setNeonColor] = useState(initial.neonColor),
     [weather, setWeather] = useState(initial.weather),
-    [wipers, setWipers] = useState(false);
+    [wipers, setWipers] = useState(isWet(initial.weather));
   useEffect(()=>{
     if(ready)return;
     const timer=window.setInterval(()=>{
@@ -247,6 +258,22 @@ export function App() {
   useEffect(() => {
     save({ quality, car, temp, map, time, neonColor, weather });
   }, [quality, car, temp, map, time, neonColor, weather]);
+  useEffect(() => { controls.current.priority = priorityFor(quality, priority); }, [quality, priority]);
+  const keep = useRef({ quality, car, temp, map, time, neonColor, weather });
+  keep.current = { quality, car, temp, map, time, neonColor, weather };
+  /** Shows a waiting choice, or else what is in use, and lets Save put it into effect. */
+  const pending = <V,>(key: string, now: V) => (draft.has(key) ? draft.get(key)!.value : now) as V;
+  const hold = <V,>(key: string, now: V, apply: (v: V) => void) => ({
+    value: pending(key, now),
+    onChange: (v: V) => { setSaved(false); setDraft(d => choose(d, key, now, v, () => apply(v))); },
+  });
+  function saveAll() {
+    applyDraft(draft); setDraft(emptyDraft); setSaved(true);
+  }
+  // Written once the applied choices have arrived, so that the next visit starts with them.
+  useEffect(() => { if (saved) saveForGood(keep.current); }, [saved, quality, car, temp, map, time, neonColor, weather]);
+  // Leaving the menu saves as well, so a choice is never lost.
+  useEffect(() => { if (menu) return; if (draft.size) saveAll(); else setSaved(false); }, [menu]);
   const [bass,setBass]=useState(()=>{
     try {
       const saved=localStorage.getItem("apex.bass");
@@ -531,6 +558,8 @@ export function App() {
   function changeWeather(v:Settings["weather"]){
     if(friends.sceneLocked)return;
     controls.current.weather=v;setWeather(v);
+    // A rain sensor starts and stops the wipers, and J still overrides it.
+    setWipers(controls.current.wipers=isWet(v));
   }
   function changeCar(next:Controls["car"]){
     const view=controls.current.mode;
@@ -576,7 +605,7 @@ export function App() {
         c.spawn=p;c.travel?.(p.map,false,true);
       }
       if(c.time!==p.time){c.time=p.time;setTime(p.time)}
-      if(c.weather!==p.weather){c.weather=p.weather;setWeather(p.weather)}
+      if(c.weather!==p.weather){c.weather=p.weather;setWeather(p.weather);setWipers(c.wipers=isWet(p.weather))}
     };
     return ()=>{friends.onChange=undefined;friends.onStart=undefined;friends.onResult=undefined;friends.onCancel=undefined;friends.onFollow=undefined;friends.close()};
   },[friends]);
@@ -726,9 +755,9 @@ export function App() {
                 <button disabled={sceneLocked} onClick={()=>cinematicDrive(true)}><strong>Rainy night drive</strong><small>BMW E30 · wet roads · amber cabin light</small></button>
               </div>
             </Group>
-            <Group title="Time of day" wide><Segment label="Time" value={time} disabled={sceneLocked} options={[["day","Day"],["evening","Sunset"],["night","Night"]]} onChange={changeTime}/></Group>
-            <Group title="Weather" wide><Segment label="Weather" value={weather} disabled={sceneLocked}
-              options={(Object.entries(weatherOptions) as [Settings["weather"],string][]).filter(([v])=>v!=="sandstorm"||map==="dunes")} onChange={changeWeather}/></Group>
+            <Group title="Time of day" wide><Segment label="Time" disabled={sceneLocked} options={[["day","Day"],["evening","Sunset"],["night","Night"]]} {...hold("time",time,changeTime)}/></Group>
+            <Group title="Weather" wide><Segment label="Weather" disabled={sceneLocked}
+              options={(Object.entries(weatherOptions) as [Settings["weather"],string][]).filter(([v])=>v!=="sandstorm"||map==="dunes")} {...hold("weather",weather,changeWeather)}/></Group>
             <Group title="Go to" wide>
               <p className="menu-hint">One world, 64 square kilometres. Every place below is joined by road, so you can also simply drive there.</p>
               <div className="region-cards places" role="group" aria-label="Places">{openPlaces.map(p=>
@@ -737,53 +766,59 @@ export function App() {
           </>}
           {tab==="graphics"&&<>
             <Group title="Quality" wide>
-              <Segment label="Graphics" value={quality} options={[["low","Low"],["medium","Medium"],["high","High"]]} onChange={v=>{controls.current.quality=v;setQuality(v)}}/>
-              <p className="menu-hint">{{low:"Fastest. No shadows, shorter forest.",medium:"Real shadows, film lighting, rain glass and adaptive wet-road reflections.",high:"Longest view, sharpest image and wet-road reflections."}[quality]}</p>
+              <Segment label="Graphics" options={[["low","Low"],["medium","Medium"],["high","High"]]} {...hold("quality",quality,v=>{controls.current.quality=v;setQuality(v)})}/>
+              <p className="menu-hint">{{low:"Fastest. No shadows, shorter forest.",medium:"Real shadows, film lighting, rain glass and adaptive wet-road reflections.",high:"Everything on: longest view, full shadows, reflections and the finest edges."}[pending("quality",quality)]}</p>
+            </Group>
+            <Group title="When the PC cannot keep up" wide>
+              <Segment label="Priority" options={[["smooth","Keep it smooth"],["picture","Keep the picture"]]} {...hold("priority",priorityFor(pending("quality",quality),priority),v=>{setPriority(v);storePriority(v)})}/>
+              <p className="menu-hint">{pending("priority",priorityFor(pending("quality",quality),priority))==="smooth"?"Aims for 60 pictures a second. Sharpness, reflections and shading give way when needed, so High can look like Medium.":"Keeps every effect of the chosen quality at all times. The drive may run below 60 pictures a second."}</p>
             </Group>
             <Group title="Resolution" wide>
-              <Segment label="Resolution" value={twoK?"2k":"screen"} options={[["screen","Match screen"],["2k","2K · 2560 × 1440"]]} onChange={v=>{const on=v==="2k";controls.current.twoK=on;setTwoK(on);storeTwoK(on)}}/>
-              <p className="menu-hint">{twoK?"The picture and your car are drawn at 2K. The scenery adjusts its detail to keep the drive smooth.":"Draws as many pixels as your screen has."}</p>
+              <Segment label="Resolution" options={[["screen","Match screen"],["2k","2K · 2560 × 1440"]]} {...hold("twoK",(twoK?"2k":"screen"),v=>{const on=v==="2k";controls.current.twoK=on;setTwoK(on);storeTwoK(on)})}/>
+              <p className="menu-hint">{pending("twoK",twoK?"2k":"screen")==="2k"?"The picture and your car are drawn at 2K. The scenery adjusts its detail to keep the drive smooth.":"Draws as many pixels as your screen has."}</p>
             </Group>
-            <Group title="Camera" wide><Slider label="Car size in chase view" value={chaseSize} min={80} max={140} step={5} onChange={v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)}}/><Slider label="Camera tilt in bends" value={tilt} min={0} max={10} step={1} format={v=>v?v+"°":"Off"} onChange={v=>{controls.current.chaseTilt=v;setTilt(v);storeTilt(v)}}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,cameraNames[v]] as const)} onChange={cameraView}/></Group>
+            <Group title="Camera" wide><Slider label="Car size in chase view" min={80} max={140} step={5} {...hold("chaseSize",chaseSize,v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)})}/><Slider label="Camera tilt in bends" min={0} max={10} step={1} format={v=>v?v+"°":"Off"} {...hold("tilt",tilt,v=>{controls.current.chaseTilt=v;setTilt(v);storeTilt(v)})}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,cameraNames[v]] as const)} onChange={cameraView}/></Group>
             <Group title="Motion blur" wide>
-              <Segment label="Motion blur" value={blur} options={[["off","Off"],["edges","Subtle edges"]]} onChange={v=>{controls.current.motionBlur=v;setBlur(v);storeBlur(v)}}/>
-              <p className="menu-hint">{{off:"Everything stays sharp at any speed.",edges:"The road ahead stays sharp. Only what rushes past at the edges streaks.",film:"The whole picture streaks at speed, like a film camera."}[blur]}</p>
+              <Segment label="Motion blur" options={[["off","Off"],["edges","Subtle edges"]]} {...hold("blur",blur,v=>{controls.current.motionBlur=v;setBlur(v);storeBlur(v)})}/>
+              <p className="menu-hint">{{off:"Everything stays sharp at any speed.",edges:"The road ahead stays sharp. Only what rushes past at the edges streaks.",film:"The whole picture streaks at speed, like a film camera."}[pending("blur",blur)]}</p>
             </Group>
             <Group title="Road and colour" wide>
-              <Slider label="Road reflections" value={shine} min={0} max={100} step={10} format={v=>v?v+"%":"Off"} onChange={v=>{controls.current.roadShine=v/100;setShine(v);storeShine(v)}}/>
-              <Segment label="Colour" value={look} options={[["cinematic","Cinematic"],["natural","Natural"]]} onChange={v=>{controls.current.look=v;setLook(v);storeLook(v)}}/>
+              <Slider label="Road reflections" min={0} max={100} step={10} format={v=>v?v+"%":"Off"} {...hold("shine",shine,v=>{controls.current.roadShine=v/100;setShine(v);storeShine(v)})}/>
+              <Segment label="Colour" options={[["cinematic","Cinematic"],["natural","Natural"]]} {...hold("look",look,v=>{controls.current.look=v;setLook(v);storeLook(v)})}/>
               <p className="menu-hint">Dry roads mirror the sky, lights and cars like a thin sheet of water. Grip is not affected.</p>
             </Group>
-            <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Resolution adapts to keep driving smooth.</p></Group>
+            <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Measured while you drive.</p></Group>
           </>}
           {tab==="controls"&&<>
             <Group title="Gearbox" wide>
-              <Segment label="Transmission" value={manual?"manual":"auto"} options={[["auto","Automatic"],["manual","Manual"]]} onChange={v=>setGearbox(v==="manual")}/>
+              <Segment label="Transmission" options={[["auto","Automatic"],["manual","Manual"]]} {...hold("gearbox",(manual?"manual":"auto"),v=>setGearbox(v==="manual"))}/>
               <p className="menu-hint">{manual?"Shift up with . and down with , or use the bumpers on a controller and the gear buttons on the phone wheel.":"The car changes gear for you."}</p>
             </Group>
             <Group title="Steering">
               <p className="menu-hint">Use A/D or ←/→. Higher sensitivity turns the wheels faster. Press the opposite key to change direction immediately.</p>
-              <Slider label="Steering sensitivity" value={steering} min={20} max={100} step={5} onChange={setSteering}/>
+              <Slider label="Steering sensitivity" min={20} max={100} step={5} {...hold("steering",steering,setSteering)}/>
+              <Segment label="Steering help" options={[["off","Off"],["light","Light"],["strong","Strong"]]} {...hold("steerHelp",steerHelp,v=>{controls.current.steerHelp=v;setSteerHelp(v);storeHelp(v)})}/>
+              <p className="menu-hint">{{off:"Only you steer.",light:"Follows the bend a little and eases the car back to its lane. Steer, slide or indicate and it lets go.",strong:"Nearly follows the road by itself. Steer, slide or indicate and it lets go."}[pending("steerHelp",steerHelp)]}</p>
               <Toggle label="Tilt steering" on={gyro} onChange={()=>void toggleGyro()}/>
               {gyro&&<Toggle label="Reverse tilt" on={invertGyro} onChange={()=>setInvertGyro(v=>!v)}/>}
               {gyro&&<button className="action" onClick={()=>{gyroState.current.neutral=gyroState.current.last;controls.current.gyroTurn=controls.current.gyroTarget=0;setGyroStatus("Calibrated")}}>Calibrate tilt</button>}
               {gyroStatus&&<p className="menu-hint" role="status">{gyroStatus}</p>}
             </Group>
             <Group title="Phone as steering wheel" wide><PhoneWheelPanel wheel={phoneWheel}/></Group>
-            <Group title="Phone view"><Slider label="Mobile camera zoom" value={mobileZoom} min={90} max={140} step={2} onChange={setMobileZoom}/></Group>
+            <Group title="Phone view"><Slider label="Mobile camera zoom" min={90} max={140} step={2} {...hold("mobileZoom",mobileZoom,setMobileZoom)}/></Group>
             <Group title="Keyboard" wide><dl className="key-list">{keyHelp.map(([key,does])=><div key={key}><dt>{key}</dt><dd>{does}</dd></div>)}</dl></Group>
           </>}
           {tab==="cabin"&&<>
             <Group title="Comfort">
-              <Slider label="Driver seat" value={seat} min={-12} max={12} format={v=>v?Math.abs(v)+" cm "+(v>0?"forward":"back"):"Centred"} onChange={adjustSeat}/>
-              <Slider label="Cabin temperature" value={temp} min={16} max={28} format={v=>v+" °C"} onChange={v=>{controls.current.temp=v;setTemp(v)}}/>
+              <Slider label="Driver seat" min={-12} max={12} format={v=>v?Math.abs(v)+" cm "+(v>0?"forward":"back"):"Centred"} {...hold("seat",seat,adjustSeat)}/>
+              <Slider label="Cabin temperature" min={16} max={28} format={v=>v+" °C"} {...hold("temp",temp,v=>{controls.current.temp=v;setTemp(v)})}/>
             </Group>
             <Group title="Cabin lighting">
               <Toggle label="Dashboard neon" hint="X" on={dashNeon} onChange={()=>accessory("KeyX")}/>
               <Toggle label="Door neon" hint="U" on={doorNeon} onChange={()=>accessory("KeyU")}/>
               <Toggle label="Cabin light" hint="I" on={cabinLight} onChange={()=>accessory("KeyI")}/>
             </Group>
-            <Group title="Neon colour" wide><Segment label="Neon color" value={neonColor} options={Object.entries(neonColors) as [Settings["neonColor"],string][]} onChange={v=>{controls.current.neonColor=v;setNeonColor(v)}}/></Group>
+            <Group title="Neon colour" wide><Segment label="Neon color" options={Object.entries(neonColors) as [Settings["neonColor"],string][]} {...hold("neonColor",neonColor,v=>{controls.current.neonColor=v;setNeonColor(v)})}/></Group>
           </>}
           {menu&&tab==="credits"&&<Credits/>}
           {/* The player stays mounted so music continues on every page. */}
@@ -875,34 +910,14 @@ export function App() {
           </div>
           <footer className="menu-foot"><button type="button" className="link" onClick={()=>setTab("credits")}>Credits</button></footer>
         </div>
+        <div className="menu-save" data-waiting={draft.size>0||undefined}>
+          <p role="status">{draft.size?(draft.size===1?"1 change":draft.size+" changes")+" waiting. Leaving the menu saves too.":saved?"Saved. Everything is in use.":"All settings are in use."}</p>
+          {draft.size>0&&<button type="button" className="undo" onClick={()=>setDraft(emptyDraft)}>Undo changes</button>}
+          <button type="button" className="save" onClick={saveAll}>Save and apply</button>
+        </div>
       </aside>
-      {!ready && (
-        <div className="loading-drive">
-          <strong>
-            APEX <em>RUSH</em>
-          </strong>
-          <div
-            className={"loading-progress"+(progress.waiting?" waiting":"")}
-            role="progressbar"
-            aria-label="Loading game"
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={progress.waiting?undefined:progress.percent}
-          >
-            <span style={{ width: `${progress.percent}%` }} />
-          </div>
-          <span>
-            {progress.waiting?"Starting assets…":progress.percent+"% · "+progress.label}
-          </span>
-          <small>{progress.completed}/{progress.totalItems} assets ready{progress.skipped>0?" · "+progress.skipped+" unavailable":""}{progress.total>0?" · "+(progress.loaded/1e6).toFixed(1)+"/"+(progress.total/1e6).toFixed(1)+" MB":""}</small>
-        </div>
-      )}
-      {ready && arrived!==map && (
-        <div className="loading-drive" role="status">
-          <strong>APEX <em>RUSH</em></strong>
-          <span>Travelling to {mapTitle[map]}…</span>
-        </div>
-      )}
+      <LoadingScreen progress={progress} ready={ready} car={carNames[car]} place={{day:"By day",evening:"At sunset",night:"At night"}[time]+(isWet(weather)?", in the rain":"")}/>
+      {ready && arrived!==map && <Travelling to={mapTitle[map]}/>}
       {ready && arrived===map && !cameraStatus && <Preparing controls={controls}/>}
       {cameraStatus && <div className="camera-status" role="status">{cameraStatus}</div>}
       <div className="help" data-gone={running||menu||undefined}>

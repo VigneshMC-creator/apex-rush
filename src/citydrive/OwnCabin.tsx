@@ -1,9 +1,9 @@
+import {LiveMirrors} from "./LiveMirrors";
 import {useEffect,useMemo} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
 import {usePorscheFile} from "./PorscheFiles";
 import {contactShade} from "./ModernCar";
-import {mirrorCoat} from "./VehicleReflection";
 import {grained,seenAtNight,setCabinGlow,type Finish} from "./CabinFinish";
 import {drawCentre,drawCluster} from "./Cluster";
 import {redline,type Car,type Drive} from "./physics";
@@ -68,10 +68,6 @@ export function OwnCabin({id,controls,sim}:{id:CabinCar;controls:{current:Contro
       const mesh=new T.Mesh(plane,material);mesh.name=name;mesh.position.fromArray(d.at);mesh.rotation.set(d.tilt,d.turn??0,0,"YXZ");root.add(mesh);owned.push(map,plane,material);
       return {ctx:canvas.getContext("2d")!,map};
     };
-    if(seat.mirror){
-      const [w,h]=seat.mirror.size,plane=new T.PlaneGeometry(w,h,1,1),glass=new T.MeshStandardMaterial({color:"#e8eef1",metalness:1,roughness:.02,envMapIntensity:1.05}),mesh=new T.Mesh(plane,glass);mirrorCoat(glass);
-      const face=new T.Vector3(...seat.mirror.face).normalize();mesh.name="Rear view";mesh.position.fromArray(seat.mirror.at).addScaledVector(face,.004);mesh.quaternion.setFromUnitVectors(new T.Vector3(0,0,1),face);root.add(mesh);owned.push(plane,glass);
-    }
     // The badge in the middle of the steering wheel.
     if(wheel&&(id==="huracan-lp"||id==="huracan")){
       const map=new T.TextureLoader().load("./garage/huracan-badge.webp");map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
@@ -114,6 +110,7 @@ export function OwnCabin({id,controls,sim}:{id:CabinCar;controls:{current:Contro
         <meshStandardMaterial color="#15161a" roughness={.95}/>
       </mesh>
     </group>}
+    <LiveMirrors id={id} controls={controls}/>
     <primitive object={cabin.root} scale={[cabinDirection(id),1,1]} position={[seat.shift?.[0]??0,(seat.shift?.[1]??0)-.72,seat.shift?.[2]??0]} dispose={null}/>
   </>;
 }

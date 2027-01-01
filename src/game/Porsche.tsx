@@ -5,6 +5,7 @@ import { cockpit, usePorscheFile } from "../citydrive/PorscheFiles";
 import { shadersWarming } from "../citydrive/ShaderWarmup";
 import { useFrame } from "@react-three/fiber";
 import { CabinLamp, lightCabin } from "../citydrive/CabinLamp";
+import { drawBehind, mirrorsTurn } from "../citydrive/RearView";
 import { useEffect, useMemo, useRef } from "react";
 import * as T from "three";
 
@@ -175,7 +176,7 @@ function prepare(file: { scene: T.Group },brand:Brand) {
   wheel.position.copy(hub);
   wheel.name = "Porsche cockpit steering wheel";
   let displayMesh: T.Mesh | undefined;
-  const rearTarget = new T.WebGLRenderTarget(768, 320);
+  const rearTarget = new T.WebGLRenderTarget(768, 320, { type: T.HalfFloatType });
   const rearCamera = new T.PerspectiveCamera(54, 2.4, 0.15, 120);
   owned.add(rearTarget);
   const canvas = document.createElement("canvas");
@@ -429,6 +430,7 @@ function prepare(file: { scene: T.Group },brand:Brand) {
     screen,
     next: 0,
     signal: false,
+    mirrored: false,
     dispose: () => { owned.forEach((x) => x.dispose()); },
   };
 }
@@ -493,24 +495,14 @@ export function Porsche({
     }
     const chassis = carRoot.current?.parent;
     // Drawing before the shaders are ready would freeze the loading screen.
-    if (!chassis || shadersWarming()) return;
+    if (!chassis || shadersWarming() || (car.mirrored && !mirrorsTurn())) return;
+    car.mirrored = true;
     cam.position.set(0, 0.35, 0.24);
     chassis.localToWorld(cam.position);
     chassis.getWorldQuaternion(cam.quaternion);
     cam.rotateY(Math.PI);
     cam.rotateX(-0.06);
-    const prev = gl.getRenderTarget(),
-      auto = gl.shadowMap.autoUpdate;
-    if (carRoot.current) carRoot.current.visible = false;
-    gl.shadowMap.autoUpdate = false;
-    try {
-      gl.setRenderTarget(target);
-      gl.render(scene, cam);
-    } finally {
-      gl.setRenderTarget(prev);
-      gl.shadowMap.autoUpdate = auto;
-      if (carRoot.current) carRoot.current.visible = true;
-    }
+    drawBehind(gl, scene, cam, target, [carRoot.current]);
   });
   return (
     <group

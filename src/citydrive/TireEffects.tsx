@@ -52,7 +52,17 @@ const fragmentShader = `
     // Thin out downwards, or the road would cut each puff off in a straight line.
     float alpha = abs(opacity) * (1.0 - smoothstep(0.06, 0.95, cloud)) * (1.0 - smoothstep(-0.30, 0.42, p.y));
     // Mud and water fly as torn clots and drops, not as smoke.
-    if (dusty > 1.5) {
+    if (dusty > 2.5) {
+      // Water thrown up by a tyre: a thin veil of mist with single fine drops in it, which
+      // stretch as they fly. Anything larger looks like soap bubbles.
+      float veil = (1. - smoothstep(.0, 1., cloud)) * (1. - smoothstep(-.2, .6, p.y)), fine = 0.;
+      for (int i = 0; i < 2; i++) {
+        float n = i == 0 ? 13. : 21.; vec2 g = p * vec2(n, n * .55) + vec2(dusty * 3. + float(i) * 5.3, 0.), c = floor(g);
+        float h = fract(sin(dot(c, vec2(12.99, 78.23))) * 43758.5), k = fract(h * 57.3); vec2 d = fract(g) - vec2(.25 + .5 * k, .25 + .5 * fract(h * 91.7));
+        fine += step(.66, h) * (1. - smoothstep(.02, .10 + .07 * k, length(d * vec2(1., .55))));
+      }
+      alpha = abs(opacity) * veil * (.20 + .62 * min(1., fine));
+    } else if (dusty > 1.5) {
       vec2 g = p * 3.2 + dusty * 7.; float drops = fract(sin(dot(floor(g), vec2(12.99, 78.23))) * 43758.5);
       alpha = abs(opacity) * (1. - smoothstep(.55, 1., length(p))) * smoothstep(.45, .62, drops + .25 * (1. - length(p))) * (1. - smoothstep(.25, .5, length(fract(g) - .5)));
     }

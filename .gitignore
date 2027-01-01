@@ -3,3 +3,4 @@ dist/
 qa-results/
 .env*
 *.p8
+public/intro-own.mp4

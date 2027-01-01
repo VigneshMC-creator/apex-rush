@@ -56,6 +56,12 @@
 .game aside .menu-rail .menu-resume{margin:auto 22px 0;padding:0 12px;white-space:nowrap;justify-content:center;border-radius:8px;background:var(--hot);color:#fff;font-weight:650}
 .game aside .menu-rail .menu-resume:hover{background:#ff5480}
 .menu-page{overflow:auto;overscroll-behavior:contain;padding:34px clamp(18px,3.4vw,54px) 40px;padding-right:max(76px,3.4vw);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 44px;align-content:start;max-width:1180px}
+.game aside.drive-menu:not([hidden]){grid-template-rows:minmax(0,1fr) auto}
+.drive-menu .menu-rail{grid-row:1/-1}
+.menu-save{grid-column:2;display:flex;align-items:center;gap:12px;padding:12px max(76px,3.4vw) 12px clamp(18px,3.4vw,54px);border-top:1px solid var(--line);background:#0c1114f2}
+.menu-save p{flex:1;margin:0;color:var(--soft);font-size:14px}.menu-save[data-waiting] p{color:#fff}
+.game aside .menu-save button{min-height:44px;padding:0 20px;border:0;border-radius:8px;font-weight:650;cursor:pointer;color:#fff;background:#ffffff1c}
+.game aside .menu-save .save{background:#ffffff26}.game aside .menu-save[data-waiting] .save{background:var(--hot)}.game aside .menu-save[data-waiting] .save:hover{background:#ff5480}
 .menu-page>.kaido-map,.menu-page>.routing,.menu-note,.menu-foot{grid-column:1/-1}
 .menu-note{margin:0;padding:10px 14px;border-radius:8px;background:#5a430f;color:#ffe9b5}
 .menu-sound{grid-column:1/-1;display:grid;grid-template-columns:subgrid;gap:inherit}.menu-sound[hidden]{display:none}
@@ -105,8 +111,9 @@
 .kaido-map footer{display:flex;gap:8px;position:sticky;bottom:-40px;padding:12px 0 14px;background:linear-gradient(#0c111400,#0c1114 30%)}.game aside .kaido-map footer button{min-height:48px;padding:0 24px;border:0;border-radius:8px;background:#ffffff12;color:#fff}.game aside .kaido-map footer .primary{background:var(--hot);font-weight:650}.kaido-map footer button:disabled{opacity:.42;cursor:default}
 
 @media(pointer:coarse),(max-width:760px){
-  .game aside.drive-menu:not([hidden]){inset:0;grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr);background:#0c1114fa;top:0;bottom:0}
+  .game aside.drive-menu:not([hidden]){inset:0;grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr) auto;background:#0c1114fa;top:0;bottom:0}
   .menu-rail{flex-direction:row;padding:10px 64px 10px 10px;border-right:0;border-bottom:1px solid var(--line);scrollbar-width:none}.menu-brand,.game aside .menu-rail .menu-resume{display:none}
+  .drive-menu .menu-rail{grid-row:auto}.menu-save{grid-column:1;flex-wrap:wrap;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}.menu-save p{flex-basis:100%}.menu-save button{flex:1}
   .game aside .menu-rail button{min-height:44px;padding:0 13px;border-radius:8px;font-size:14px;gap:7px;flex:none}
   .menu-page{grid-template-columns:minmax(0,1fr);padding:20px 16px 34px;gap:26px}.menu-sound{grid-template-columns:minmax(0,1fr)}
   .kaido-map svg{height:46vh}

@@ -2,6 +2,7 @@ import {graphicsLoad,renderDpr,screenDpr,scaleForBudget,sharpRange,startScale} f
 import * as T from "three";
 import {grassKeep} from "./Grass";
 import "./SteadyObjects";
+import {frameBeat} from "./RearView";
 import {createDisplay,heroLayer} from "./Display";
 import {drawHiddenOnce,forgetViews,setPreparedMap,prepareParts,setShadersWarming,startShaders} from "./ShaderWarmup";
 import {useFrame,useThree} from "@react-three/fiber";
@@ -41,11 +42,11 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
   useFrame(()=>{
     // Resizing clears the drawing buffer, so do it before anything is drawn.
     const c=controls.current,{width,height}=size,native=window.devicePixelRatio||1;
-    const signature=[c.quality,c.twoK,c.weather==="rain-4k",width,height,native].join("/");
+    const signature=[c.quality,c.twoK,c.priority,c.weather==="rain-4k",width,height,native].join("/");
     if(width>0&&height>0&&signature!==state.signature){
       state.signature=signature;state.strained=0;
       // The choice between 2K and sixty frames is made once, not at every change of window size.
-      const choice=c.quality+c.twoK;if(choice!==state.choice){state.choice=choice;state.eased=false;state.lean=0}
+      const choice=c.quality+c.twoK+c.priority;if(choice!==state.choice){state.choice=choice;state.eased=false;state.lean=state.hard=state.rest=0;c.strain=0;c.tight=false}
       const limit=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
       state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean);
       state.scale=Math.max(c.quality==="high"?.82:c.quality==="medium"?.75:.60,startScale(c.quality,width*height*state.pending**2));state.scaleHold=0;
@@ -54,7 +55,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     if(state.pending){screenDpr.value=state.dpr=state.pending;state.pending=0}
     // The page hands the canvas its first size again whenever it redraws. Ours stands.
     if(state.dpr&&Math.abs(gl.getPixelRatio()-state.dpr)>.001)setDpr(state.dpr);
-    state.start=performance.now();
+    state.start=performance.now();frameBeat.value++;
     gl.info.reset();
     // DriveScene requests a shadow update when the scenery around the car changes.
     gl.shadowMap.enabled=c.quality!=="low";
@@ -111,13 +112,16 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       dpr:gl.getPixelRatio(),scale:state.scale,drawn:[image.width,image.height],...gl.info.render,...gl.info.memory,
     }});
     // Give up the finest edge smoothing before any sharpness, and take it back late.
-    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),range:[number,number]=[Math.max(base[0],c.quality==="high"?.74:c.quality==="medium"?.62:.50),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
-    if(load>1.06)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
+    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),kept=c.priority==="picture",range:[number,number]=[Math.max(base[0],c.quality==="high"?(kept?.85:.70):c.quality==="medium"?(kept?.74:.58):.46),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
+    // Someone who asked for the picture keeps all of it, whatever the frame rate.
+    const held=c.priority==="picture";
+    if(held){c.tight=false;c.strain=state.hard=state.lean=state.strained=0}
+    else if(load>1.06)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
     // Still too slow at the smallest size: leave out effects, one after the other, and take
     // them back only after a long calm, so that nothing flickers on and off.
     state.hard=load>1.05&&fps<53&&state.scale<least+.04?state.hard+1:Math.max(0,state.hard-1);
     state.rest=load<.80&&fps>=56?state.rest+1:0;
-    if(state.hard>1&&(c.strain??0)<2){c.strain=(c.strain??0)+1;state.hard=0}
+    if(!held&&state.hard>1&&(c.strain??0)<2){c.strain=(c.strain??0)+1;state.hard=0}
     if(state.rest>14&&(c.strain??0)>0){c.strain=(c.strain??0)-1;state.rest=0}
     grassKeep.value=(c.strain??0)>1?.62:1.12;
     // Twice in a row over budget at the smallest drawing size: first stop drawing more
@@ -126,7 +130,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // Something else may only have borrowed the graphics chip. Take the sharpness back later.
     state.easy=state.lean>0&&load<.72&&state.scale>least+(most-least)*.6?state.easy+1:0;
     if(state.easy>5){state.easy=0;state.lean--;const {width,height}=size;state.pending=renderDpr(c.quality,width,height,window.devicePixelRatio||1,8192,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean)}
-    state.strained=load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased?fps<56:(c.strain??0)>1&&(fps<48&&state.lean<1||fps<22&&state.lean<2))?state.strained+1:0;
+    state.strained=!held&&load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased?fps<56:(c.strain??0)>1&&(fps<48&&state.lean<1||fps<22&&state.lean<2))?state.strained+1:0;
     if(state.strained>2){
       if(c.twoK&&!state.eased)state.eased=true;else state.lean++;
       const {width,height}=size,native=window.devicePixelRatio||1,full=renderDpr(c.quality,width,height,native,8192,c.weather==="rain-4k",c.twoK,state.eased);

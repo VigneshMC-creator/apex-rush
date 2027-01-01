@@ -2,6 +2,7 @@ import * as T from "three";
 import { vehicleSpecs, groundHeight, tunnelBlend, type Drive } from "./physics";
 import { skyDirection } from "./SkyDirection";
 import { shadersWarming } from "./ShaderWarmup";
+import { mirrorsBusy } from "./RearView";
 
 export function createRoadReflection() {
   // Its smaller copies stand in for the blur of rough asphalt, without grain or blocks.
@@ -24,9 +25,13 @@ export function createRoadReflection() {
       enabled.value = 0;
       return;
     }
+    // A camera placed by hand while filming has to be in place before its mirror image.
+    if(import.meta.env.DEV)(window as {lookFrom?:(c:T.Camera)=>void}).lookFrom?.(view);
     // Reproject between refreshes, but never reuse a stale view after a cut.
     if(enabled.value && now<next && lastEye.distanceToSquared(view.position)<.55
       && Math.abs(lastAim.dot(view.quaternion))>.998)return;
+    // The mirrors in the car have this frame. The road waits for the next one.
+    if(enabled.value && mirrorsBusy())return;
     lastEye.copy(view.position);lastAim.copy(view.quaternion);
     if(!hdrChecked){
       hdrChecked=true;
@@ -144,6 +149,18 @@ export function roadFinish(
           return mix(mix(roadRandom(cell), roadRandom(cell + vec2(1., 0.)), f.x),
             mix(roadRandom(cell + vec2(0., 1.)), roadRandom(cell + vec2(1.)), f.x), f.y);
         }
+        // Rings that spread where drops land in standing water. Returns the slope of the surface.
+        vec2 roadRings(vec2 at) {
+          vec2 slope = vec2(0.);
+          for (int k = 0; k < 2; k++) {
+            float size = k == 0 ? 3.6 : 6.1; vec2 p = at * size + float(k) * 7.7, cell = floor(p);
+            float h = roadRandom(cell), beat = roadTime * (1.15 + .5 * h) + h * 13., age = fract(beat), turn = floor(beat);
+            vec2 d = fract(p) - .5 - (vec2(roadRandom(cell + turn), roadRandom(cell + turn + 31.)) - .5) * .5;
+            float r = length(d), off = r - age * .42, wave = sin(off * 62.) * exp(-abs(off) * 30.) * (1. - age) * (1. - age) * step(r, .5);
+            slope += d / max(r, .01) * wave;
+          }
+          return slope;
+        }
         // Distance to the nearest crack in a net of irregular plates.
         float roadPlates(vec2 p) {
           vec2 cell = floor(p), f = fract(p), nearest = vec2(0.); float best = 9.;
@@ -202,20 +219,21 @@ export function roadFinish(
         float stream = 0.;
         if (roadWetness > .01) {
           // Low spots collect rain and the long streaks follow the street grade.
-          float pools = roadNoise(roadXZ * vec2(.62, .24)) * .72
-            + roadNoise(roadXZ * 2.2) * .28;
-          water = smoothstep(.43, .75, pools) * roadWetness;
+          float pools = roadNoise(roadXZ * vec2(.34, .21) + 3.) * .60 + roadNoise(roadXZ * vec2(.9, .6)) * .28
+            + roadNoise(roadXZ * 3.4) * .12;
+          // Large pools that join up, damp stone between them, and only here and there a drier patch.
+          water = smoothstep(.47, .60, pools) * roadWetness;
           stream = sin(roadXZ.x * 23. + sin(roadXZ.y * 4. - roadTime * 7.))
             * cos(roadXZ.y * 3.4 - roadTime * 5.3) * roadRain;
           // Water darkens asphalt by filling its pores. A dry, polished road keeps its grey.
-          diffuseColor.rgb *= 1. - mix(.20, .32, roadRain) * roadWetness - water * .12;
+          diffuseColor.rgb *= 1. - mix(.20, .46, roadRain) * roadWetness - water * .20;
           roughnessFactor = mix(roughnessFactor, mix(.20,.025,smoothstep(.42,.90,water)) + .008*stream, roadWetness);
         }`,
       )
       .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
         // Dry mineral aggregate absorbs grazing highlights. Restore the full
         // Fresnel lobe as rain fills its pores, keeping wet roads reflective.
-        float asphaltSpecular = mix(.27, 1., roadWetness);
+        float asphaltSpecular = mix(.27, mix(1., mix(.34, .92, water), roadRain), roadWetness);
         material.specularColor *= asphaltSpecular;
         material.specularF90 *= asphaltSpecular;`)
       .replace(
@@ -227,9 +245,10 @@ export function roadFinish(
         #else
           #include <normal_fragment_maps>
         #endif
+        vec2 rings_ = vec2(0.);
         if (water > .01) {
-          vec2 ripples = vec2(sin(roadXZ.x * 31. + roadTime * 8.3), cos(roadXZ.y * 26. - roadTime * 7.4));
-          normal = normalize(normal + vec3(ripples * water * .028 * roadRain, 0.));
+          if (roadRain > .05 && nearby > .25) rings_ = roadRings(roadXZ) * water * roadRain * smoothstep(.25, .8, nearby);
+          normal = normalize(normal + vec3(rings_ * .22, 0.));
         }`,
       )
       .replace(
@@ -237,22 +256,22 @@ export function roadFinish(
         `if (roadMirrorReady > 0.5 && roadWetness > .05) {
           vec4 reflected = roadProjection * vec4(roadPoint, 1.);
           vec2 mirrorUV = reflected.xy / max(reflected.w, .01) * .5 + .5;
-          mirrorUV += vec2(stream, sin(roadXZ.y * 27. + roadTime * 9.) * roadRain) * .0035 * water;
+          mirrorUV += rings_ * vec2(.020, .034);
           // The stones under the film bend the picture a little, more where it is thin.
           mirrorUV += normalize(normal).xy * .010 * (1. - .8 * water);
           float margin = min(min(mirrorUV.x, 1. - mirrorUV.x), min(mirrorUV.y, 1. - mirrorUV.y));
           float fade = step(.01,reflected.w)*smoothstep(0., .075, margin)
             * (1. - smoothstep(.30, 1.5, abs(dot(roadPlane, vec4(roadPoint, 1.)))))
             * (1. - smoothstep(60., 150., length(vViewPosition)));
-          float fresnel = .13 + .62 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
+          float fresnel = mix(.13, .07, roadRain) + mix(.62, .80, roadRain) * pow(1. - abs(dot(normal, normalize(vViewPosition))), mix(3., 3.8, roadRain));
           // Damp stone smears a reflection, mostly up and down, as on any wet street at night.
           float smear = mix(3.1, .9, water);
-          vec2 spread = vec2(.0035, .020) * (1. - .7 * water);
+          vec2 spread = vec2(.0035, mix(.020, .046, roadRain)) * (1. - .6 * water);
           vec3 mirrorColor = textureLod(roadMirror, clamp(mirrorUV, 0., 1.), smear).rgb * .40;
           for (int i = 1; i < 3; i++) mirrorColor += .15 * (textureLod(roadMirror, clamp(mirrorUV + spread * float(i), 0., 1.), smear).rgb
             + textureLod(roadMirror, clamp(mirrorUV - spread * float(i), 0., 1.), smear).rgb);
           // Standing water reflects more sharply than merely damp aggregate.
-          outgoingLight = mix(outgoingLight, mirrorColor * .92, fade * roadWetness * mix(.34,1.,water) * fresnel);
+          outgoingLight = mix(outgoingLight, mirrorColor * .92, fade * roadWetness * mix(mix(.34, .20, roadRain),1.,water) * fresnel);
         }
         // Twin pools of reflected light follow the actual road surface.
         vec2 deltaTail = roadXZ - rearLights.xy;

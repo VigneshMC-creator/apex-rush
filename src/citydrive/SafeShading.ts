@@ -39,7 +39,8 @@ export function softShadows(){
   const c=T.ShaderChunk as Record<string,string>,from=c.shadowmap_pars_fragment.indexOf("#if defined( SHADOWMAP_TYPE_PCF )"),to=c.shadowmap_pars_fragment.indexOf("#elif defined( SHADOWMAP_TYPE_PCF_SOFT )");
   if(from<0||to<0||c.shadowmap_pars_fragment.includes("blocker_"))return;
   c.shadowmap_pars_fragment=c.shadowmap_pars_fragment.slice(0,from)+`#if defined( SHADOWMAP_TYPE_PCF )
-      vec2 unit_=1./shadowMapSize;float blocker_=0.,blocked_=0.,turn_=6.28319*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      // A finer map carries a larger radius, so both measure the same width on the ground.
+      float grain_=shadowRadius/3.;vec2 unit_=grain_/shadowMapSize;float blocker_=0.,blocked_=0.,turn_=6.28319*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
       for(int i=0;i<5;i++){
         float a=float(i)*2.39996+turn_,r=1.+.9*float(i);float d=unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy+vec2(cos(a),sin(a))*r*unit_,0.));
         if(d<shadowCoord.z){blocker_+=d;blocked_+=1.;}
@@ -48,8 +49,8 @@ export function softShadows(){
       if(blocked_<.5&&here_>.5)shadow=1.;
       else{
         // The sun is half a degree wide, drawn a little wider here. 231 turns depth into texels.
-        float gap_=blocked_>.5?shadowCoord.z-blocker_/blocked_:0.,wide_=clamp(gap_*231.*shadowRadius/3.,1.5,5.6),sum_=here_,all_=1.;
-        for(int i=0;i<9;i++){float r=sqrt((float(i)+.5)/9.)*wide_,a=float(i)*2.39996+turn_;sum_+=step(shadowCoord.z,unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy+vec2(cos(a),sin(a))*r*unit_,0.)));all_+=1.;}
+        float gap_=blocked_>.5?shadowCoord.z-blocker_/blocked_:0.,wide_=clamp(gap_*231.,1.5/grain_,5.6),sum_=here_,all_=1.,reads_=grain_>1.5?20.:9.;
+        for(int i=0;i<20;i++){if(float(i)>=reads_)break;float r=sqrt((float(i)+.5)/reads_)*wide_,a=float(i)*2.39996+turn_;sum_+=step(shadowCoord.z,unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy+vec2(cos(a),sin(a))*r*unit_,0.)));all_+=1.;}
         shadow=sum_/all_;
       }
     `+c.shadowmap_pars_fragment.slice(to);

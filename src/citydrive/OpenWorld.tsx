@@ -1,3 +1,4 @@
+import {tinyScenery} from "./RearView";
 import {coastLife} from "./CoastLife";
 import {useEffect,useMemo,useRef} from "react";
 import {useFrame,useThree} from "@react-three/fiber";
@@ -440,6 +441,7 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
     const m=scene.road.material;m.map=maps.color;m.normalMap=maps.normal;m.normalScale.set(.95,.95);m.color.setRGB(4.35,4.95,5.25);m.needsUpdate=true;
   },[scene,maps]);
   const look=useRef("");
+  useEffect(()=>{tinyScenery.parts=scene.fine;return ()=>{tinyScenery.parts=[]}},[scene]);
   useFrame(({clock,camera,scene:root})=>{
     const c=controls.current,s=sim.current;if(s.map!=="kaido")return;
     const {shared,road}=scene;shared.time.value=clock.elapsedTime;
@@ -448,7 +450,7 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
     const gloss=Math.max(s.wetness,(c.roadShine??0)*.86*(1-.5*(c.sheltered??0)));road.wet.value=gloss;
     const yaw=s.previousYaw+(s.yaw-s.previousYaw)*s.alpha;
     shared.car.value.set(road.rear.value.x,road.rear.value.y,yaw,0);
-    if(c.quality!=="low"&&(c.renderFps??60)>(c.quality==="high"?30:42)&&((c.strain??0)<2||c.time==="night"))road.mirror.update(gl,root,camera,s,clock.elapsedTime,gloss,scene.fine);else road.mirror.enabled.value=0;
+    if(c.quality!=="low"&&(c.priority==="picture"||(c.renderFps??60)>(c.quality==="high"?30:42)&&((c.strain??0)<2||c.time==="night")))road.mirror.update(gl,root,camera,s,clock.elapsedTime,gloss,scene.fine);else road.mirror.enabled.value=0;
     if(look.current!==c.time+c.weather){
       look.current=c.time+c.weather;
       const air=atmosphere("kaido",c.time,c.weather);

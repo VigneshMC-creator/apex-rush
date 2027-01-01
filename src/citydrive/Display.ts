@@ -1,4 +1,5 @@
 import {paneFor,wrap,bow} from "./Windshield";
+import {wipers,wiperGlsl,aspect} from "./Wipers";
 import {badGlsl,dither} from "./SafeShading";
 import {skyDirection} from "./SkyDirection";
 import {mostMovers,movers,settleMovers} from "./Movers";
@@ -18,6 +19,8 @@ let burning=false;
 let tight=false;
 /** Set while the picture is drawn for 2K. */
 let sharp2k=false;
+/** Set while someone has asked for High and for the picture to be kept: nothing is saved on edges. */
+let rich=false;
 /** How many times taller the whole view is than the part now being drawn. */
 let crop=1;
 const port=new T.Vector4();
@@ -38,7 +41,7 @@ const samples={low:0,medium:2,high:4} as const;
  */
 export function createDisplay(){
   const size=new T.Vector2(),u={
-    mist:{value:new T.Vector4()},mistColor:{value:new T.Color()},worldBack:{value:new T.Matrix4()},previousView:{value:new T.Matrix4()},glass:{value:new T.Vector4()},glassWipe:{value:0},glassCoverage:{value:0},glassFromClip:{value:new T.Matrix4()},glassToView:{value:new T.Matrix4()},glassEye:{value:new T.Vector3()},glassShape:{value:new T.Vector4()},glassWidth:{value:new T.Vector2()},glassLight:{value:new T.Color()},ao:{value:null as T.Texture|null},aoEnabled:{value:0},
+    mist:{value:new T.Vector4()},mistColor:{value:new T.Color()},worldBack:{value:new T.Matrix4()},previousView:{value:new T.Matrix4()},glass:{value:new T.Vector4()},wipe:{value:new T.Vector4(0,1.45,0,1e3)},strokes:{value:0},beads:{value:null as T.Texture|null},glassFromClip:{value:new T.Matrix4()},glassToView:{value:new T.Matrix4()},glassEye:{value:new T.Vector3()},glassShape:{value:new T.Vector4()},glassWidth:{value:new T.Vector2()},glassLight:{value:new T.Color()},ao:{value:null as T.Texture|null},aoEnabled:{value:0},
     movingCount:movers.count,movingAt:movers.at,movingWay:movers.way,movingHere:movers.here,movingTurn:movers.turn,
     source:{value:null as T.Texture|null},texels:{value:new T.Vector2()},sharp:{value:.5},strength:{value:0},rush:{value:0},glow:{value:0},shade:{value:.16},
     // Where each point of the last picture was, so that the road streaks by its own speed.
@@ -60,7 +63,7 @@ export function createDisplay(){
   /** The car, remembered: looking through a thousand names for it every frame takes time. */
   let rigAt:T.Object3D|null=null;
   let target:T.WebGLRenderTarget|undefined,hero:T.WebGLRenderTarget|undefined,beat=0;
-  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0,wipe=0,wiperPhase=0,coverage=0,glassWet=0,glassClock=0;const inverse1=new T.Matrix4();
+  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0,glassWet=0,glassClock=0;const inverse1=new T.Matrix4();
   const probe=new T.Vector3(),corner=new T.Vector3(),clear=new T.Color(),box=new T.Vector4(),lens0=new T.Matrix4(),inverse0=new T.Matrix4(),cut=new T.Matrix4();
   // The car is drawn from a small scene of its own, which borrows the car, the
   // lights and the smoke. A second look at the whole world would cost time, and
@@ -75,7 +78,7 @@ export function createDisplay(){
       // Reading a fixed level lets the graphics chip truly skip the branches below.
       #define look(s,p) textureLod(s,p,0.)
       uniform sampler2D source;uniform vec2 texels;uniform float sharp,strength,rush,glow,shade;uniform mat4 travel;uniform sampler2D near,wide;
-      uniform mat4 worldBack,previousView;uniform vec4 mist,glass;uniform vec3 mistColor;uniform float glassWipe,glassCoverage,aoEnabled;uniform mat4 glassFromClip,glassToView;uniform vec3 glassEye,glassLight;uniform vec4 glassShape;uniform vec2 glassWidth;uniform sampler2D ao;
+      uniform mat4 worldBack,previousView;uniform vec4 mist,glass;uniform vec3 mistColor;uniform float strokes,aoEnabled;uniform vec4 wipe;uniform sampler2D beads;uniform mat4 glassFromClip,glassToView;uniform vec3 glassEye,glassLight;uniform vec4 glassShape;uniform vec2 glassWidth;uniform sampler2D ao;
       uniform int movingCount;uniform vec4 movingAt[${mostMovers}],movingWay[${mostMovers}],movingHere[${mostMovers}];uniform vec2 movingTurn[${mostMovers}];
       uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;uniform vec4 ownBox;uniform float ownFar,expose,look_;uniform mat4 ownSpace;uniform vec3 ownSize;
       ${badGlsl}
@@ -93,29 +96,32 @@ export function createDisplay(){
       vec3 tap(vec2 p){vec3 c=look(source,p).rgb;return c/(1.+.5*max(c.r,max(c.g,c.b)));}
       vec3 open_(vec3 c){return c/max(.02,1.-.5*max(c.r,max(c.g,c.b)));}
       float rainHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-      // Glass-local beads keep their identity while the car and camera turn.
-      // The ellipsoid produces a curved refracting normal and a thin meniscus.
-      vec4 dropField(vec2 uv,float cells,float clock,float flow){
-        vec2 p=uv*vec2(cells,cells*.72);
-        vec2 column=floor(vec2(p.x,0.));
-        p.y+=clock*flow*(.55+.9*rainHash(column+2.7));
-        vec2 cell=floor(p);
-        float seed=rainHash(cell+1.3),r=.10+.24*seed*seed;
-        vec2 center=vec2(.24+.52*rainHash(cell+6.1),.24+.52*rainHash(cell+23.7));
-        vec2 delta=(fract(p)-center)/vec2(1.,1.+glass.z*.7);
-        vec2 local=delta/r;float d=length(local);
-        float mask=(1.-smoothstep(.93,1.04,d))*step(.23,seed);
-        float rim=smoothstep(.72,.95,d)*(1.-smoothstep(.95,1.07,d));
-        float glint=exp(-38.*dot(local+vec2(.34,-.47),local+vec2(.34,-.47)))+rim*.20;
-        return vec4(local*sqrt(max(0.,1.-min(1.,d*d)))*mask,mask,glint*mask);
+      ${wiperGlsl}
+      // Water on the glass. Every drop has its own moment of landing, counted from the last pass
+      // of a blade, then spreads and stays. Returns the way it bends light, its cover and its depth.
+      vec4 dropField(vec2 p,float cells,float rate,float age,float pass,vec2 size,float keep){
+        vec2 g=p*cells,cell=floor(g);vec2 salt=vec2(pass*7.3,pass*3.1);
+        float seed=rainHash(cell+1.3+salt),lands=-log(max(.003,1.-rainHash(cell+9.7+salt)*keep))/rate,old=age-lands;
+        if(old<=0.||seed>keep)return vec4(0.);
+        float grown=smoothstep(0.,.05,old)*(.55+.45*smoothstep(0.,7.,old)),r=mix(size.x,size.y,seed*seed/(keep*keep))*grown;
+        vec2 center=vec2(.5)+(vec2(rainHash(cell+6.1+salt),rainHash(cell+23.7+salt))-.5)*(1.-2.*size.y);
+        vec2 d=fract(g)-center;float lean=(seed-.5)*1.6;d=vec2(d.x+d.y*lean*.35,d.y*(.86+.25*rainHash(cell+3.3)));
+        // Real drops are never round: a slow wobble of the outline.
+        float turn=atan(d.y,d.x);r*=1.+.13*sin(turn*2.+seed*40.)+.07*sin(turn*3.+seed*90.);
+        vec2 local=d/max(r,1e-3);float q=dot(local,local);if(q>1.25)return vec4(0.);
+        return vec4(local,1.-smoothstep(.80,1.12,q),q);
       }
-      float blade(vec2 p,vec2 pivot,float a,float len){
-        vec2 d=p-pivot,along=vec2(cos(a),sin(a));float t=dot(d,along);
-        return (1.-smoothstep(.007,.012,abs(dot(d,vec2(-along.y,along.x)))))*smoothstep(.035,.07,t)*(1.-smoothstep(len-.025,len,t));
-      }
-      float swept(vec2 p,vec2 pivot,float a,float len){
-        vec2 d=p-pivot;float angle=atan(d.y,d.x);
-        return smoothstep(.06,.16,angle)*(1.-smoothstep(a-.03,a+.06,angle))*(1.-smoothstep(len-.04,len+.015,length(d)));
+      // Drops heavy enough to run: down the glass in town, up and over the roof at speed, with a wet track behind.
+      vec4 runner(vec2 p,float age,out float track){
+        track=0.;float cols=15.,c=floor(p.x*cols),h=rainHash(vec2(c,4.7));
+        float way=glass.z>.27?-1.:1.,go=glass.y*(.55+.9*h)+h*7.,slip=go+.16*sin(go*5.1+h*30.)+.05*sin(go*13.+h*9.);
+        float y=p.y*1.35+slip,row=floor(y),k=rainHash(vec2(c+2.1,row));if(k<.52)return vec4(0.);
+        float bend_=.16*sin(y*6.3+h*20.)+.07*sin(y*17.+k*9.);
+        vec2 d=vec2((fract(p.x*cols)-.5-bend_*.6)/cols,(fract(y)-.5)/1.35);
+        float r=.0075+.0055*k,ahead=d.y*way;
+        track=(1.-smoothstep(r*.45,r*.8,abs(d.x)))*smoothstep(0.,.01,ahead)*(1.-smoothstep(.04,.30,ahead))*smoothstep(.4,1.1,age);
+        vec2 local=vec2(d.x/r,d.y/(r*(ahead>0.?1.9:1.15)));float q=dot(local,local);
+        return q>1.25?vec4(0.):vec4(local,(1.-smoothstep(.80,1.12,q))*smoothstep(.4,1.1,age),q);
       }
       float covered(vec2 p){vec2 h=(p-heroAt.xy)/max(heroAt.zw,vec2(1e-4));return heroAt.z<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.?0.:look(hero,h*heroUse).a;}
       // Inside the car's own box, measured in the car's space. The road under it is not part of it.
@@ -211,7 +217,7 @@ export function createDisplay(){
         // Intersect the actual chassis-space pane with this camera ray. The
         // opaque dashboard, wheel, A-pillars and roof occlude the glass in depth.
         if(aoEnabled>.5)col*=mix(.68,1.,look(ao,v).r);
-        if(glass.w>.5&&glass.x>.01){
+        if(glass.w>.5){
           vec4 h=glassFromClip*vec4(v*2.-1.,1.,1.);
           vec3 ray=h.xyz/h.w-glassEye;
           float dy=glassShape.y-glassShape.x,dz=glassShape.w-glassShape.z;
@@ -229,29 +235,36 @@ export function createDisplay(){
           float paneDepth=-(glassToView*vec4(point,1.)).z;
           float visible=step(0.,hit)*step(0.,paneDepth)*step(paneDepth-.025,metres(depthNow));
           if(visible>.5&&uv.x>=0.&&uv.x<=1.&&uv.y>=0.&&uv.y<=1.){
-            // The mesh already contains the dry glass, ceramic edge and sun strip.
-            // Refract the rendered pane locally, leaving the dashboard untouched.
+            vec2 p=uv*vec2(${aspect},1.);float way=wipe.x<.5?1.:-1.;
             if(glass.x>.01){
-              float flow=1.;
-              vec4 large=dropField(uv,16.,glass.y,flow),fine=dropField(uv+vec2(.081,.173),41.,glass.y*.44,flow*.30);
-              vec2 p=uv*vec2(1.75,1.);
-              float angle=.085+2.16*glassWipe;
-              float cleanAngle=.085+2.16*glassCoverage;
-              vec2 a=vec2(.09,.045),b=vec2(.91,.045);
-              float cleared=max(swept(p,a,cleanAngle,.94),swept(p,b,cleanAngle,.84));
-              float wet=glass.x*(1.-cleared*.96)*smoothstep(0.,.035,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
-              float wetMask=clamp((large.z+fine.z*.50)*wet,0.,1.);
-              vec2 normal=(large.xy+fine.xy*.42)*wet;
-              // Bend the CURRENT frame only. Sharp background within each bead, not
-              // a smeared screen; a bright curved rim and dark opposite meniscus.
-              vec2 bend=normal*vec2(.014,.021);
-              vec3 behind=look(source,clamp(v+bend,0.,1.)).rgb;
-              col=mix(col,behind*.86,wetMask*.94);
-              col+=glassLight*(large.w*.58+fine.w*.31)*wet;
-              float trail=pow(max(0.,sin((uv.x+.013*uv.y)*173.)),24.)*smoothstep(.55,.97,uv.y)*glass.z;
-              col+=glassLight*trail*.045*wet;
-              float arms=max(blade(p,a,angle,.94),blade(p,b,angle+.025,.84));
-              col=mix(col,vec3(.012,.016,.019),arms*.96);
+              vec3 past=rained(p);float age=past.x,pass=past.y+strokes*3.,inside_=smoothstep(0.,.03,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y))),wet=glass.x*inside_;
+              // Glass never wiped is the same as glass rained on for a long time.
+              if(age>60.){age=60.;pass=0.;}
+              float track;vec4 run=runner(p,age,track);
+              vec4 fine=track>.35?vec4(0.):dropField(p,48.,1.05,age,pass,vec2(.11,.30),.90);
+              vec4 wide_=dropField(p+vec2(.37,.11),21.,.24,age,pass,vec2(.11,.25),.66);
+              vec4 drop=run.z>.02?run:wide_.z>.02?wide_:fine;
+              // A film of water softens what is seen between the drops, and thin arcs follow the rubber.
+              vec3 soft=textureLod(beads,v,1.).rgb;
+              float arcs=exp(-age*5.5)*smoothstep(.45,.9,rainHash(vec2(floor(past.z*190.),pass)))*step(age,3.);
+              float film=(.05+.17*smoothstep(1.5,20.,age)+.34*arcs+.55*track)*wet;
+              col=mix(col,textureLod(beads,clamp(v+vec2(track*.02,arcs*.006),0.,1.),.5).rgb,film);
+              if(drop.z>.01){
+                // Each drop is a small lens that shows the road upside down: sky below, ground above.
+                vec2 at=clamp(v-drop.xy*(.30+.70*drop.w)*vec2(.085,.20),vec2(.004),vec2(.996));
+                vec3 lens=textureLod(beads,at,0.).rgb;
+                float rim=smoothstep(.42,1.02,drop.w);
+                lens*=(1.-.62*rim*smoothstep(-.9,.7,drop.y))*.97;
+                // One highlight from the sky, no more, or the glass would glitter.
+                vec2 spot=drop.xy-vec2(-.30,.44);lens+=(glassLight*.34+soft*.25)*exp(-dot(spot,spot)*26.);
+                lens+=glassLight*.10*rim*smoothstep(.1,.9,-drop.y);
+                col=mix(col,lens,drop.z*wet*.96);
+              }
+            }
+            if(wipe.z>0.||glass.x>.01){
+              vec3 arm=bladesAt(p,way);
+              if(wipe.z>0.)col=mix(col,textureLod(beads,clamp(v+vec2(.0,.03),0.,1.),1.).rgb*1.06,arm.z*.72*glass.x);
+              col=mix(col,vec3(.010,.012,.014)+glassLight*.055*arm.y,arm.x*.97);
             }
           }
         }
@@ -437,6 +450,12 @@ export function createDisplay(){
       gl_FragColor=vec4(c,1.);}`,{source:u.source,hero:u.hero,texels:u.texels,heroUse:u.heroUse,heroAt:u.heroAt}),gatherQuad=new FullScreenQuad(gather);
   const spread={image:{value:null as T.Texture|null},way:{value:new T.Vector2()}},smear=pass(`varying vec2 v;uniform sampler2D image;uniform vec2 way;
     void main(){gl_FragColor=vec4(texture2D(image,v).rgb*.227+(texture2D(image,v+way*1.385).rgb+texture2D(image,v-way*1.385).rgb)*.316+(texture2D(image,v+way*3.231).rgb+texture2D(image,v-way*3.231).rgb)*.0703,1.);}`,spread),smearQuad=new FullScreenQuad(smear);
+  const beadView=new T.WebGLRenderTarget(256,144,{type:T.HalfFloatType,depthBuffer:false,minFilter:T.LinearMipmapLinearFilter,magFilter:T.LinearFilter,generateMipmaps:true});
+  const shrink=new T.ShaderMaterial({uniforms:{source:u.source,step_:{value:new T.Vector2(1/1024,1/576)}},depthWrite:false,depthTest:false,
+    vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
+    fragmentShader:`varying vec2 v;uniform sampler2D source;uniform vec2 step_;${badGlsl}
+      void main(){vec3 sum=vec3(0.);for(int y=0;y<2;y++)for(int x=0;x<2;x++){vec3 c=textureLod(source,v+(vec2(float(x),float(y))*2.-1.)*step_,0.).rgb;sum+=bad_(c)?vec3(0.):min(c,vec3(12.));}gl_FragColor=vec4(sum*.25,1.);}`}),shrinkQuad=new FullScreenQuad(shrink);
+  u.beads.value=beadView.texture;
   const small=(filter=T.LinearFilter)=>new T.WebGLRenderTarget(8,8,{type:T.HalfFloatType,depthBuffer:false,minFilter:filter,magFilter:filter}),halos=[small(),small(),small(),small()];
   function halo(gl:T.WebGLRenderer){
     const w=Math.max(8,Math.round(u.texels.value.x/4)),h=Math.max(8,Math.round(u.texels.value.y/4));
@@ -510,9 +529,9 @@ export function createDisplay(){
     const {x,y,z:w,w:h}=frame(rig,camera,inside);u.heroAt.value.set(0,0,0,0);if(w<8||h<8)return;
     // Full size as long as the car takes up part of the view. A cabin or a very
     // close car fills all of it, so its pixels are counted, and rise with the world's.
-    const room=(quality==="low"?.55e6:inside?(tight?1.15e6:1.7e6):tight?.78e6:1.5e6)*T.MathUtils.clamp((scale/.6)**2,1,2.4)*(sharp2k&&!tight?1.5:1),k=Math.min(1,Math.sqrt(room/(w*h))),pw=Math.round(w*k),ph=Math.round(h*k);
+    const room=rich?4.2e6:(quality==="low"?.55e6:inside?(tight?1.15e6:1.7e6):tight?.78e6:1.5e6)*T.MathUtils.clamp((scale/.6)**2,1,2.4)*(sharp2k&&!tight?1.5:1),k=Math.min(1,Math.sqrt(room/(w*h))),pw=Math.round(w*k),ph=Math.round(h*k);
     // Sizes go up in blocks, so a moving camera does not keep making new images.
-    const W=Math.ceil(pw/192)*192,H=Math.ceil(ph/192)*192,wanted=Math.min(quality==="low"||inside||tight?2:4,gl.capabilities.maxSamples);
+    const W=Math.ceil(pw/192)*192,H=Math.ceil(ph/192)*192,wanted=Math.min(rich?4:quality==="low"||inside||tight?2:4,gl.capabilities.maxSamples);
     if(!hero||hero.width<W||hero.height<H||hero.width>W+576||hero.height>H+576||hero.samples!==wanted){
       // Its depth is only needed while it is drawn. Not keeping a copy saves a large transfer.
       hero?.dispose();hero=new T.WebGLRenderTarget(W,H,{samples:wanted,type:T.HalfFloatType,minFilter:T.LinearFilter,magFilter:T.LinearFilter,resolveDepthBuffer:false});u.hero.value=hero.texture;
@@ -568,7 +587,7 @@ export function createDisplay(){
     /** Everything once, unseen, so that no first drawing falls into a drive. */
     rehearse(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,scale:number,c:Controls){draw(gl,scene,camera,prepare(gl,scale,c.quality),c,c.mode==="cockpit"||c.mode==="wide",scale)},
     render(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,scale:number,c:Controls){
-      sharp2k=!!c.twoK;burning=!!c.nitroGlow;tight=!!c.tight;bulk=vehicleSpecs[c.car];u.gathered.value=0;const into=prepare(gl,scale,c.quality),s=c.here as Drive|undefined,inside=c.mode==="cockpit"||c.mode==="wide";
+      sharp2k=!!c.twoK;rich=c.quality==="high"&&c.priority==="picture";burning=!!c.nitroGlow;tight=!!c.tight;bulk=vehicleSpecs[c.car];u.gathered.value=0;const into=prepare(gl,scale,c.quality),s=c.here as Drive|undefined,inside=c.mode==="cockpit"||c.mode==="wide";
       // More points are needed the smaller the world is drawn.
       step=0;dither.value=0;nudge.set(0,0);u.outTexel.value.set(1/size.x,1/size.y);
       draw(gl,scene,camera,into,c,inside,scale);
@@ -582,14 +601,13 @@ export function createDisplay(){
         s?groundHeight(s.map,s.x,s.z,true,s.rideHeight):0,0,0);
       u.mistColor.value.set(night?"#303d51":wet?"#a2b8c8":c.time==="evening"?"#ebbb91":"#adc7d8");
       const frameTime=Math.min(Math.max(0,apart/1000),.05);
-      if(c.wipers||wiperPhase>0)wiperPhase=(wiperPhase+frameTime*.72)%1;
-      if(!c.wipers&&wiperPhase<.04)wiperPhase=0;
-      wipe=Math.sin(Math.PI*wiperPhase)**2;
-      coverage=c.wipers?Math.max(wipe,coverage-frameTime*.35):Math.max(0,coverage-frameTime*.44);
-      glassWet=T.MathUtils.damp(glassWet,wet?1:0,wet?3:.55,frameTime);
-      glassClock+=frameTime*T.MathUtils.lerp(.24,-.65,T.MathUtils.clamp((s?.speed??0)/120,0,1));
+      const kmh=s?.speed??0;wipers.step(frameTime,c.wipers,kmh);
+      // No rain falls in a tunnel, so the glass dries there as well.
+      glassWet=T.MathUtils.damp(glassWet,wet?Math.min(1,(s?.wetness??1)*1.15):0,wet?2.2:.45,frameTime);
+      // Running drops turn round where the wind on the glass outweighs their own weight.
+      glassClock+=frameTime*T.MathUtils.lerp(.16,-1.15,T.MathUtils.smoothstep(Math.abs(kmh),35,150));if(glassWet<.01)glassClock=0;
       const pane=rigAt&&inside?paneFor(c.car):null;
-      u.glass.value.set(pane?glassWet:0,glassClock,(s?.speed??0)/220,pane?1:0);u.glassWipe.value=wipe;u.glassCoverage.value=coverage;
+      u.glass.value.set(pane?glassWet:0,glassClock,kmh/220,pane&&(glassWet>.01||wipers.moving)?1:0);u.wipe.value.set(wipers.phase,wipers.period,wipers.ran,wipers.idle);u.strokes.value=wipers.strokes%8;
       u.glassLight.value.set(night?"#6689a0":c.time==="evening"?"#e0bf98":"#b6d5dc").multiplyScalar(night?1.05:1.3);
       if(pane&&rigAt){
         rigAt.updateWorldMatrix(true,false);
@@ -616,6 +634,7 @@ export function createDisplay(){
       // In full daylight nothing outshines the sky, so the soft halos are left out with their five passes.
       u.glow.value=c.quality==="low"?0:c.time==="night"?.72:c.time==="evening"?.44:c.weather==="clear"&&!nitro&&!c.lights?(sunSeen(lens,c)?.16:0):.22;
       if(u.glow.value)halo(gl);
+      if(u.glass.value.w>.5){gl.setRenderTarget(beadView);shrinkQuad.render(gl);gl.setRenderTarget(null)}
       // At 2K the screen has pixels enough that stepped edges barely show.
       u.lean.value=1;
       u.sharp.value=.25+.15*(1-scale);
@@ -623,6 +642,6 @@ export function createDisplay(){
       quad.render(gl);
       return into;
     },
-    dispose(){primed=false;unshaded.dispose();quad.dispose();material.dispose();for(const d of [shadeTarget,occlude,occludeQuad,gatherUp,gatherUpQuad,...history,gather,gatherQuad,smear,smearQuad,...halos])d.dispose();mask.dispose();cover.dispose();target?.depthTexture?.dispose();target?.dispose();hero?.dispose()},
+    dispose(){primed=false;unshaded.dispose();quad.dispose();material.dispose();for(const d of [shadeTarget,occlude,occludeQuad,gatherUp,gatherUpQuad,...history,gather,gatherQuad,smear,smearQuad,shrink,shrinkQuad,beadView,...halos])d.dispose();mask.dispose();cover.dispose();target?.depthTexture?.dispose();target?.dispose();hero?.dispose()},
   };
 }

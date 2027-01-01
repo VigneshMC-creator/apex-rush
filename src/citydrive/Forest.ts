@@ -113,6 +113,15 @@ function trunk(m:Mesher,a:T.Vector3,b:T.Vector3,ra:number,rb:number,sides:number
     }
   }
 }
+/** Earth, needles or snow banked up round the foot of a trunk. It reaches well below the
+ * ground, so that a tree on a slope never ends in the air. */
+function mound(m:Mesher,wide:number,tone:Fringe){
+  const sides=9,rings=[[.10,.016],[.52,.009],[1,-.042]] as const,at=(k:number,r:number,y:number)=>{const a=k/sides*Math.PI*2,w=wide*r*(1+.16*Math.sin(a*2+1)+.10*Math.sin(a*3));return V(Math.cos(a)*w,y,Math.sin(a)*w)};
+  for(let j=0;j<2;j++)for(let k=0;k<sides;k++){
+    const [ra,ya]=rings[j],[rb,yb]=rings[j+1],c=[at(k,ra,ya),at(k+1,ra,ya),at(k+1,rb,yb),at(k,rb,yb)];
+    for(const i of [0,1,2,0,2,3]){const p=c[i],n=V(p.x,wide*(i>1?.9:2.4),p.z).normalize();m.position.push(p.x,p.y,p.z);m.normal.push(n.x,n.y,n.z);m.uv.push(.51+(i===1||i===2?k+1:k)/sides*.47,(i>1?.4:.1)+j*.05);m.color.push(...tone)}
+  }
+}
 /** A palm frond: a drooping stem with two rows of narrow, hanging leaflets.
  * Its fibres come from the bark scan, turned green by the vertex colours. */
 function frond(m:Mesher,crown:T.Vector3,turn:number,rise:number,length:number,age:number,random:()=>number){
@@ -162,7 +171,7 @@ function treeGeometry(kind:0|1|2|3|4|5){
     for(let k=0;k<26;k++){const age=k/25;frond(m,crown,k*2.39996+random()*.3,1.32-age*1.75,.30*(.82+random()*.3),age,random)}
   }else if(kind===0){
     const bark:Fringe=[1.5,1.34,1.22];
-    trunk(m,V(0,-.03,0),V(.003,.5,0),.0185,.0115,9,bark);trunk(m,V(.003,.5,0),V(0,.985,0),.0115,.0015,6,bark);
+    mound(m,.050,[1.05,.80,.56]);trunk(m,V(0,-.05,0),V(.003,.5,0),.0185,.0115,9,bark);trunk(m,V(.003,.5,0),V(0,.985,0),.0115,.0015,6,bark);
     // Dead lower branches, then drooping boughs up to a narrow crown.
     for(let k=0;k<7;k++){const y=.12+k*.024,a=k*2.4;trunk(m,V(0,y,0),V(Math.cos(a)*.05,y+.004,Math.sin(a)*.05),.0022,.0006,3,[1.1,1,.95])}
     const levels=34;
@@ -177,7 +186,7 @@ function treeGeometry(kind:0|1|2|3|4|5){
     }
   }else if(kind===1){
     const bark:Fringe=[1.75,1.95,2.2],crown=V(0,.56,0);
-    trunk(m,V(0,-.03,0),V(.015,.36,.01),.024,.016,8,bark);
+    mound(m,.070,[1.0,.86,.60]);trunk(m,V(0,-.06,0),V(.015,.36,.01),.024,.016,8,bark);
     const limbs=[[.24,.64,.05],[-.18,.70,.17],[-.15,.60,-.21],[.13,.74,-.17],[.02,.87,.03],[.14,.57,.23],[-.28,.54,.02],[-.05,.79,-.12],[.10,.80,.13],[.27,.50,-.14]];
     for(const [x,y,z] of limbs){
       trunk(m,V(.013,.3+random()*.08,.01),V(x,y,z),.011,.003,5,bark);
@@ -190,7 +199,7 @@ function treeGeometry(kind:0|1|2|3|4|5){
     for(let k=0;k<5;k++){const a=k*1.2566+random()*.4;trunk(m,V(0,.045,0),V(Math.cos(a)*.052,-.02,Math.sin(a)*.052),.013,.006,5,bark)}
   }else if(kind===2){
     const bark:Fringe=[2.2,1.62,1.3],crown=V(.01,.66,0);
-    trunk(m,V(0,-.03,0),V(.05,.5,.02),.0175,.0125,8,bark);trunk(m,V(.05,.5,.02),V(.012,.93,0),.0125,.003,6,bark);
+    mound(m,.058,[1.15,.84,.58]);trunk(m,V(0,-.05,0),V(.05,.5,.02),.0175,.0125,8,bark);trunk(m,V(.05,.5,.02),V(.012,.93,0),.0125,.003,6,bark);
     for(const [x,y,z,r] of [[.015,.93,0,.12],[.15,.8,.06,.13],[-.14,.77,.07,.135],[.06,.68,-.17,.13],[-.07,.6,.16,.12],[.19,.62,-.05,.11],[-.17,.63,-.1,.115],[.03,.82,.1,.11]]){
       trunk(m,V(.035,y-.08,.01),V(x,y-.01,z),.006,.0015,4,bark);
       mass(V(x,y,z),V(r,r*.38,r),29,.088,2,crown,1.25);

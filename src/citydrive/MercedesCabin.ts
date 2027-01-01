@@ -1,3 +1,4 @@
+import {drawBehind,mirrorsTurn} from "./RearView";
 import {leatherNormal} from "./CabinFinish";
 import * as T from "three";
 import {CabinLamp,lightCabin} from "./CabinLamp";
@@ -55,7 +56,7 @@ function instrument(x:CanvasRenderingContext2D,c:Controls,s:Drive){
 
 export function mercedesCabin(root:T.Group){
   const screen=panel(1024,576),gauges=panel(1024,320);
-  const target=new T.WebGLRenderTarget(768,320);
+  const target=new T.WebGLRenderTarget(768,320,{type:T.HalfFloatType});let mirrored=false;
   const cam=new T.PerspectiveCamera(55,2.4,.1,140);
   const mirror=new T.MeshBasicMaterial({map:target.texture,side:T.DoubleSide});
   const owned=new Set<{dispose():void}>([screen,gauges,target,mirror]);
@@ -170,13 +171,10 @@ export function mercedesCabin(root:T.Group){
         instrument(gauges.ctx,c,s);
         screen.map.needsUpdate=gauges.map.needsUpdate=true;
       }
-      if(!inside||!root.parent||shadersWarming())return;
+      if(!inside||!root.parent||shadersWarming()||mirrored&&!mirrorsTurn())return;mirrored=true;
       root.parent.localToWorld(cam.position.set(0,.41,.2));
       root.parent.getWorldQuaternion(cam.quaternion);cam.rotateY(Math.PI);cam.rotateX(-.055);
-      const prev=gl.getRenderTarget();
-      root.visible=false;
-      try{gl.setRenderTarget(target);gl.render(scene,cam)}
-      finally{gl.setRenderTarget(prev);root.visible=true}
+      drawBehind(gl,scene,cam,target,[root]);
     },
     dispose(){owned.forEach(x=>x.dispose())}
   };

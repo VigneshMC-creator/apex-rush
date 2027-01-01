@@ -43,6 +43,17 @@ export function storedGearbox(){try{return localStorage.getItem("apex.gearbox")=
 export function storeGearbox(manual:boolean){try{localStorage.setItem("apex.gearbox",manual?"manual":"auto")}catch{/* Session only */}}
 export function storedTwoK(){try{return localStorage.getItem(twoKKey)==="on"}catch{return false}}
 export function storeTwoK(on:boolean){try{localStorage.setItem(twoKKey,on?"on":"off")}catch{/* Session only */}}
+/** What gives way when the graphics chip cannot keep up. Someone who picks High wants to see
+ * it, so there the picture is kept unless told otherwise. */
+export type Priority="smooth"|"picture";
+export function storedPriority():Priority|undefined{try{const v=localStorage.getItem("apex.graphics.priority");if(v==="smooth"||v==="picture")return v}catch{/* Use the default. */}return undefined}
+export function storePriority(v:Priority){try{localStorage.setItem("apex.graphics.priority",v)}catch{/* Session only */}}
+export const priorityFor=(quality:Settings["quality"],chosen?:Priority):Priority=>chosen??(quality==="high"?"picture":"smooth");
+const savedKey="apex.settings.saved";
+/** Written by the Save button. The next visit starts with these. */
+export function saveForGood(settings:Settings){try{localStorage.setItem(savedKey,JSON.stringify(settings))}catch{/* Session only */}}
+/** Each store is opened by itself, as a browser may block one and not the other. */
+const read=(get:()=>string|null)=>{try{const v=JSON.parse(get()??"{}");return v&&typeof v==="object"?v:{}}catch{return {}}};
 export function restore(low: boolean): Settings {
   const defaults: Settings = {
     quality: low ? "low" : "medium",
@@ -53,12 +64,15 @@ export function restore(low: boolean): Settings {
     neonColor: "blue",
     weather: "clear",
   };
+  // The quality has a place of its own, which "Start with low graphics" also writes to.
+  let chosen:Partial<Settings>={};
   try{
     const stored=localStorage.getItem(graphicsKey);
-    if(stored==="high"||stored==="medium"||stored==="low")defaults.quality=stored;
+    if(stored==="high"||stored==="medium"||stored==="low")chosen={quality:stored};
   }catch{}
   try {
-    const s = JSON.parse(sessionStorage.getItem(key) ?? "{}");
+    // What was saved for good, and on top of it what this tab has changed since.
+    const s = {...read(()=>localStorage.getItem(savedKey)),...chosen,...read(()=>sessionStorage.getItem(key))};
     for (const [k, values] of Object.entries({
       quality: ["low", "medium", "high"],
       car: cars as readonly string[],

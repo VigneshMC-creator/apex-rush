@@ -1,3 +1,4 @@
+import {laneHelp,type HelpLevel} from "./SteerHelp.ts";
 import {airLoads} from "./Aerodynamics.ts";
 import {fleetMass,fleetOf,isBike} from "./Fleet.ts";
 import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre,steeringLock,steeringRack,loadSensitivity,slipstream,impactSeverity} from "./Handling.ts";
@@ -353,6 +354,8 @@ export function valleyRoute(start:{x:number;z:number},end:{x:number;z:number}) {
   return path;
 }
 export type Input = {
+  /** Steering help, and whether an indicator says the driver means to leave the lane. */
+  help?:HelpLevel;signal?:boolean;
   powered?: boolean;
   gas: number;
   turn: number;
@@ -810,6 +813,9 @@ export class Drive {
     return true;
   }
   private trafficBeat = 0;
+  private helpBeat=0;private helpGoal=0;
+  /** What the steering help adds at the front wheels just now, in radians. */
+  helpAngle=0;
   private advanceTraffic(dt: number, spec: (typeof vehicleSpecs)[Car]) {
     if(this.followTraffic(dt))return;
     const count = trafficCount(this.map);
@@ -1619,7 +1625,13 @@ export class Drive {
     const sensitivity=Math.max(.2,Math.min(1,k.steeringSensitivity??.5));
     const lock=steeringLock(speed,spec.wheelbase,spec.steer,h.mu*grip);
     const input=Math.max(-1,Math.min(1,k.turn));
-    const target=Math.sign(input)*Math.pow(Math.abs(input),1.18-.31*sensitivity)*lock;
+    const asked=Math.sign(input)*Math.pow(Math.abs(input),1.18-.31*sensitivity)*lock;
+    // The steering help looks at the road a few times a second and moves the wheel gently.
+    if(k.help&&k.help!=="off"&&this.map==="kaido"){
+      if((this.helpBeat=(this.helpBeat+1)%4)===0)this.helpGoal=laneHelp(this,{turn:k.turn,drift:k.drift,signal:!!k.signal,wheelbase:spec.wheelbase,lock},k.help);
+      this.helpAngle+=(this.helpGoal-this.helpAngle)*(1-Math.exp(-(this.helpGoal*this.helpAngle<0||k.turn*this.helpAngle<0?14:6.5)*dt));
+    }else this.helpAngle=this.helpGoal=0;
+    const target=Math.max(-lock,Math.min(lock,asked+this.helpAngle));
     const reversing=this.heldTurn*input<0;
     this.heldTurn=Math.abs(input)<.99?0:Math.sign(input)*(reversing?.18:Math.min(.2,Math.abs(this.heldTurn)+dt));
     this.wheel=steeringRack(this.wheel,target,speed,dt,k.direct,sensitivity,Math.abs(this.heldTurn));

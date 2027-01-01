@@ -1,4 +1,6 @@
-import {trackHeading,bendPreview,followShot} from "./CameraSpring";
+import type {HelpLevel} from "./SteerHelp";
+import type {Priority} from "./settings";
+import {trackHeading,bendPreview,followShot,seatedEye} from "./CameraSpring";
 import {createCinema} from "./CinemaCamera";
 import {paneFor} from "./Windshield";
 import {FrontWindshield} from "./FrontWindshield";
@@ -102,6 +104,9 @@ export type Controls = {
   tight?: boolean;
   /** How much is left out because the graphics chip cannot keep up: 0 nothing, 1 the traced shade, 2 also some grass. */
   strain?: number;
+  /** What gives way when the graphics chip cannot keep up: detail, or the frame rate. */
+  priority?: Priority;
+  steerHelp?: HelpLevel;
   /** How much the road mirrors when it is dry, 0 to 1, and the look of the finished picture. */
   roadShine?:number;
   look?:"cinematic"|"natural";
@@ -206,7 +211,7 @@ function DriveSceneImpl({
       contact: { height: 0, pitch: 0, roll: 0 },
     });
   const lastCollision=useRef(0);
-  const cameraMount=useRef({mode:"",fresh:true,y:0,pitch:0,roll:0,yaw:0});
+  const cameraMount=useRef({road:0,rise:0,mode:"",fresh:true,y:0,pitch:0,roll:0,yaw:0});
   const cast=useRef({x:1e9,z:1e9,dirty:true,right:new T.Vector3(),up:new T.Vector3(),at:new T.Vector3(),sun:new T.Vector3()});
   const lens=useRef({rise:0,ahead:0,fresh:true,shake:0,rough:0,turn:0,exhaust:0,surge:0,sway:0});
   const air=atmosphere(map,time,weather);
@@ -355,6 +360,8 @@ function DriveSceneImpl({
         boost: nitroKey||!!wheel?.boost,
         tyre: c.wheels?.[c.car]?.tyre,
         manual: !!c.manual,
+        help: c.steerHelp,
+        signal: !!c.left || !!c.right,
       },
       c.car,
       // Nothing is drawn while a region is prepared, so the car waits too.
@@ -483,15 +490,13 @@ function DriveSceneImpl({
         mount.fresh=lens.current.fresh=true;
         lens.current.turn=0;
       }
-      if(mount.fresh){mount.y=roadY;mount.pitch=g.rotation.x;mount.roll=g.rotation.z;mount.yaw=yaw;mount.fresh=false;}
-      mount.y=T.MathUtils.damp(mount.y,roadY,6,frame);
+      if(mount.fresh){mount.y=mount.road=roadY;mount.rise=0;mount.pitch=g.rotation.x;mount.roll=g.rotation.z;mount.yaw=yaw;mount.fresh=false;}
+      const settle=seatedEye(mount,roadY,g.position.y,g.rotation.x,g.rotation.z,frame);
       mount.yaw+=Math.atan2(Math.sin(yaw-mount.yaw),Math.cos(yaw-mount.yaw))*(1-Math.exp(-10*frame));
-      mount.pitch=T.MathUtils.damp(mount.pitch,g.rotation.x,5,frame);
-      mount.roll=T.MathUtils.damp(mount.roll,g.rotation.z,5,frame);
       if(seated){
-        camera.position.y+=(mounted?.25:.94)*(mount.y-g.position.y);
+        camera.position.y+=(mounted?.25:1)*settle;
         // A camera bolted to the body moves with it. The driver's eyes stay level.
-        a.level.setFromEuler(a.e.set(mounted?g.rotation.x*.75:mount.pitch*.10,g.rotation.y,mounted?g.rotation.z*.6:mount.roll*.035,"YXZ"));
+        a.level.setFromEuler(a.e.set(mounted?g.rotation.x*.75:mount.pitch*.92,g.rotation.y,mounted?g.rotation.z*.6:mount.roll*.30,"YXZ"));
       }
       camera.quaternion
         .copy(seated?a.level:g.quaternion)
@@ -674,6 +679,9 @@ function DriveSceneImpl({
       const shade=cast.current,span=openAir(map)?160:130;
       const shadows=c.quality!=="low";
       if(sun.current.castShadow!==shadows)sun.current.castShadow=shadows;
+      // Twice as fine for anyone who wants the whole picture.
+      const fineness=c.quality==="high"&&c.priority==="picture"?4096:2048,plan=sun.current.shadow;
+      if(plan.mapSize.x!==fineness){plan.mapSize.set(fineness,fineness);plan.radius=fineness/2048*3;plan.map?.dispose();plan.map=null;shade.dirty=true}
       // Scenery is static: redraw its shadow map only after the car has moved on. In the open
       // world the trees ask for it whenever new ones join, which is a little sooner than this.
       if(shade.dirty||Math.hypot(s.x-shade.x,s.z-shade.z)>(map==="kaido"?11+s.speed*.12:7+s.speed*.075)||shade.sun.x!==dx||shade.sun.y!==dy){

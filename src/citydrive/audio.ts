@@ -289,3 +289,20 @@ export function rainAudio(level:number,inside:boolean){
   }
   const t=ctx.currentTime;rainBed.gain.gain.setTargetAtTime(level*(inside?.045:.13),t,.4);rainBed.tone.frequency.setTargetAtTime(inside?1500:3600,t,.3);rainBed.drum.gain.setTargetAtTime(level*(inside?.42:.05),t,.4);
 }
+let wiperBed:{gain:GainNode;tone:BiquadFilterNode}|undefined,wiperSide=0;
+/** Rubber on wet glass, loudest in the middle of its swing, with a soft knock where it turns round. */
+export function wiperAudio(phase:number,period:number,wet:number,inside:boolean){
+  if(!ctx||!effectsBus||ctx.state!=="running")return;
+  if(!wiperBed){
+    if(phase<=0)return;
+    const rate=ctx.sampleRate,b=ctx.createBuffer(1,rate*2,rate),d=b.getChannelData(0);let slow=0;
+    for(let i=0;i<d.length;i++){slow+=((Math.random()*2-1)-slow)*.22;d[i]=slow*1.9}
+    const s=ctx.createBufferSource(),tone=ctx.createBiquadFilter(),gain=ctx.createGain();s.buffer=b;s.loop=true;tone.type="bandpass";tone.Q.value=1.1;tone.frequency.value=620;gain.gain.value=0;
+    s.connect(tone).connect(gain).connect(effectsBus);s.start();wiperBed={gain,tone};
+  }
+  const t=ctx.currentTime,pace=phase>0?Math.abs(Math.sin(Math.PI*2*phase)):0,near=inside?1:0;
+  wiperBed.gain.gain.setTargetAtTime(near*pace*(.045+.035*(1-wet))*(1.45/period),t,.02);
+  wiperBed.tone.frequency.setTargetAtTime((phase<.5?560:690)+pace*260+(1-wet)*380,t,.03);
+  const side=phase<=0?0:phase<.5?1:2;
+  if(side!==wiperSide){if(near&&wiperSide){const o=ctx.createOscillator(),g=ctx.createGain();o.type="sine";o.frequency.setValueAtTime(92,t);o.frequency.exponentialRampToValueAtTime(48,t+.07);g.gain.setValueAtTime(.05,t);g.gain.exponentialRampToValueAtTime(.0008,t+.11);o.connect(g).connect(effectsBus);o.start(t);o.stop(t+.12);o.onended=()=>{o.disconnect();g.disconnect()}}wiperSide=side}
+}

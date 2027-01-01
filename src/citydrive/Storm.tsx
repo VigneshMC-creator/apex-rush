@@ -1,10 +1,11 @@
+import {wipers} from "./Wipers";
 import {useEffect,useMemo,useRef} from "react";
 import {useFrame} from "@react-three/fiber";
 import * as T from "three";
 import type {Controls} from "./DriveScene";
 import type {Drive} from "./physics";
 import {tunnelBlend} from "./physics";
-import {rainAudio,thunderAudio} from "./audio";
+import {rainAudio,wiperAudio,thunderAudio} from "./audio";
 import {lightning} from "./Scenery";
 
 const {random,sin,cos,max,min,exp}=Math;
@@ -32,7 +33,7 @@ export function Storm({controls,sim}:{controls:{current:Controls};sim:{current:D
   useEffect(()=>()=>{lightning.value=0;rainAudio(0,false);bolt.geometry.dispose();bolt.material.dispose()},[bolt]);
   useFrame(({camera,clock},dt)=>{
     const c=controls.current,q=s.current,now=clock.elapsedTime,wet=c.weather==="rain"||c.weather==="rain-4k",shelter=tunnelBlend(c.map,sim.current.x,sim.current.z);
-    rainAudio(wet?1-shelter*.92:0,c.mode==="cockpit"||c.mode==="wide");
+    const within=c.mode==="cockpit"||c.mode==="wide";rainAudio(wet?1-shelter*.92:0,within);wiperAudio(wipers.phase,wipers.period,wet?1-shelter:0,within);
     if(!wet){lightning.value=0;if(mesh.current)mesh.current.visible=false;q.next=now+3+random()*4;return}
     if(now>q.next){
       const near=random()<.24;q.far=near?260+random()*330:800+random()*1700;q.power=near?1:.45+random()*.3;q.began=now;q.next=now+(near?9:5)+random()*13;

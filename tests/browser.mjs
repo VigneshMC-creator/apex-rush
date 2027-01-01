@@ -117,12 +117,26 @@ const parts = {
     await pick(page, "Body paint", "Silver");
     const lights = page.getByRole("switch", { name: /Headlights/ }), before = await lights.getAttribute("aria-checked");
     await lights.click();
+    // The new car is still being unpacked, so the switch may take a moment to show its answer.
+    await page.waitForFunction((was) => document.querySelector('[role=switch][aria-checked]')?.getAttribute("aria-checked") !== was, before, { timeout: 4000 });
     assert.notEqual(await lights.getAttribute("aria-checked"), before);
     await tab(page, "world");
     await pick(page, "Time", "Sunset");
     await pick(page, "Weather", "Rain");
     await tab(page, "graphics");
+    const bar = page.locator(".menu-save"), waiting = () => bar.getAttribute("data-waiting");
+    await page.getByRole("button", { name: "Save and apply" }).click();
+    assert.equal(await waiting(), null, "nothing waits after saving");
+    await pick(page, "Graphics", "Low");
+    assert.equal(await waiting(), "true"); assert.ok(await chosen(page, "Graphics", "Low"));
+    await page.getByRole("button", { name: "Undo changes" }).click();
+    assert.ok(await chosen(page, "Graphics", "Medium"), "undo returns to what is in use");
     await pick(page, "Graphics", "High");
+    assert.ok(await chosen(page, "Priority", "Keep the picture"), "High keeps its picture");
+    await page.getByRole("button", { name: "Save and apply" }).click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem("apex.settings.saved") ?? "{}").quality === "high");
+    // Leaving the menu saves what is still waiting.
+    await tab(page, "world"); await pick(page, "Time", "Night"); await pick(page, "Time", "Sunset");
     await closeMenu(page);
     await page.waitForTimeout(2500);
     await shot(page, "sunset-rain-bmw");

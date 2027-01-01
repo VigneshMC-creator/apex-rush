@@ -27,6 +27,16 @@ for(const road of openRoads)for(let i=2,next=0;i<road.x.length-2;i++){
 const standing=[...deckLamps.map(l=>({x:l.x+Math.cos(l.yaw)*2.1,y:l.y,z:l.z-Math.sin(l.yaw)*2.1})),...openPoles.filter(p=>p.kind==="lamp"&&!(p.x>cityArea.west-8&&p.x<cityArea.east+8&&p.z>cityArea.north-8&&p.z<cityArea.south+8)).map(p=>({x:p.x+Math.cos(p.yaw)*2.1,y:p.y,z:p.z-Math.sin(p.yaw)*2.1}))];
 const lampCells=new Map<string,typeof standing>(),lampCell=40;
 for(const l of standing){const k=Math.floor(l.x/lampCell)+","+Math.floor(l.z/lampCell),list=lampCells.get(k);if(list)list.push(l);else lampCells.set(k,[l])}
+/** Every lit lamp head in the world, where its light leaves it. */
+const heads=[...deckLamps.map(l=>({x:l.x+Math.cos(l.yaw)*2.1,y:l.y+7.7,z:l.z-Math.sin(l.yaw)*2.1})),...openPoles.filter(p=>p.kind==="lamp").map(p=>({x:p.x+Math.cos(p.yaw)*2.1,y:p.y+7.7,z:p.z-Math.sin(p.yaw)*2.1}))];
+const headCells=new Map<string,typeof heads>();
+for(const l of heads){const k=Math.floor(l.x/lampCell)+","+Math.floor(l.z/lampCell),list=headCells.get(k);if(list)list.push(l);else headCells.set(k,[l])}
+/** The lamps closest to a point, nearest first. */
+export function nearestLamps(x:number,z:number,count:number){
+  const a=Math.floor(x/lampCell),b=Math.floor(z/lampCell),near:typeof heads=[];
+  for(let i=a-2;i<=a+2;i++)for(let j=b-2;j<=b+2;j++)near.push(...(headCells.get(i+","+j)??[]));
+  const far=(l:{x:number;z:number})=>(l.x-x)**2+(l.z-z)**2;return near.sort((p,q)=>far(p)-far(q)).slice(0,count);
+}
 /** How brightly lamps light the ground at a point, 0 to about 1. */
 export function lampLight(x:number,y:number,z:number){
   const a=Math.floor(x/lampCell),b=Math.floor(z/lampCell);let sum=0;
