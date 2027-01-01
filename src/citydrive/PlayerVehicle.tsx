@@ -280,10 +280,12 @@ export function PlayerVehicle({
       axle.position.y =
         height + T.MathUtils.clamp((ground + radius - contact.y) / Math.max(up.y, 0.8), -0.16, 0.16);
     }
+    // The lamp glass of this model is far darker than that of the others.
+    const darkLens = id === "bmw-m4" ? 3 : 1;
     for (const { material, rear, dim=1 } of car.lamps)
       // Tail lamps must be plain to see at night on every car, and clearly brighter under braking.
       material.emissiveIntensity = rear
-        ? Math.max(dim, .5) * (drive.braking ? 8.5 : controls.current.lights ? (dim < .8 ? 6 : 3.6) : .09)
+        ? Math.max(dim, .5) * darkLens * (drive.braking ? 8.5 : controls.current.lights ? (dim < .8 ? 6 : 4.4) : .09)
         : dim * Number(controls.current.lights) * 3.4;
     // From the driver's seat the mirrors look into the same live picture.
     if ((exterior || hasOwnCabin(id)) && shade.current)

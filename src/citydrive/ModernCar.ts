@@ -207,6 +207,8 @@ export function prepareModernCar(scene:T.Group,id:ModernCar){
       if(name==="tex_carbon"&&id==="huracan"){m.color.set("#55585c");m.roughness=.3;m.metalness=.3}
       if(/head|tail/.test(name)){
         const rear=/tail/.test(name);m.transparent=true;m.depthWrite=true;m.alphaTest=.03;m.envMapIntensity=1.3;
+        // The picture on the Mustang has clear, grey lenses. Its bars are red glass, lit from behind.
+        if(rear&&id==="mustang"){m.color.set("#a30d12");m.emissiveMap=null;m.emissive.set("#ff0a05");m.roughness=.14;lamps.push({material:m,rear,dim:.9});lampOptics(m,"guide",true);indicatorGlass(m,indicator,edges);return contactShade(m)}
         if(!m.emissiveMap)m.emissiveMap=m.map;m.emissive.set(rear?"#ffffff":"#dcebff");lamps.push({material:m,rear,dim:rear?.75:name==="tex_headlamp"?.45:.6});lampOptics(m,"print",rear);indicatorGlass(m,indicator,edges);
       }
       return contactShade(m);
