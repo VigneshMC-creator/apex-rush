@@ -1,3 +1,4 @@
+import { trackHeading } from "../src/citydrive/CameraSpring.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { Drive, cars, trafficCount } from "../src/citydrive/physics.ts";
@@ -292,4 +293,28 @@ test("physical windshield intercepts driver and dash sight lines at both seat li
     mesh.geometry.dispose();
   }
   material.dispose();
+});
+
+test("camera takes the short arc across ±π at 30, 60 and 120 Hz",()=>{
+  const results=[30,60,120].map(hz=>{
+    const swing={yaw:Math.PI-.1,rate:0};
+    for(let i=0;i<hz/2;i++){
+      trackHeading(swing,-Math.PI+.1,0,0,1,1/hz);
+      assert.ok(swing.yaw>=-Math.PI-.1 && swing.yaw<=-Math.PI+.1);
+    }
+    assert.ok(Math.abs(swing.yaw+Math.PI-.1)<.02);
+    return swing.yaw;
+  });
+  assert.ok(Math.max(...results)-Math.min(...results)<1e-9);
+});
+
+test("drift camera limits swing and settles after a slide",()=>{
+  const swing={yaw:0,rate:0};
+  for(let i=0;i<90;i++){
+    trackHeading(swing,0,1.1,1,1,1/60);
+    assert.ok(Math.abs(swing.yaw)<=.43);
+  }
+  assert.ok(swing.yaw>.4);
+  for(let i=0;i<90;i++)trackHeading(swing,0,0,0,1,1/60);
+  assert.ok(Math.abs(swing.yaw)<.001);
 });

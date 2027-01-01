@@ -1,3 +1,4 @@
+import {trackHeading} from "./CameraSpring";
 import {FrontWindshield} from "./FrontWindshield";
 import {coastFuelNearby,coastFuelPump} from "./OpenWorldMap";
 import {beamDip} from "./HeadBeam";
@@ -507,17 +508,7 @@ function DriveSceneImpl({
         // How fast the car is turning, freed of the small steps between two pictures.
         const spin=dt>0?T.MathUtils.clamp(turnTo(yaw-swing.heading)/Math.max(dt,1/240),-2.4,2.4):0;swing.heading=yaw;
         swing.turning=T.MathUtils.damp(swing.turning,s.crashed?0:spin,5.5,step);
-        // Exact critically damped response over one frame, on the shortest arc.
-        const omega=10-2*pace;
-        const goal=yaw+slipping*(.24+.32*s.drift);
-        const error=turnTo(swing.yaw-goal);
-        const decay=Math.exp(-omega*step), impulse=swing.rate+omega*error;
-        const next=goal+(error+impulse*step)*decay;
-        swing.rate=(swing.rate-omega*impulse*step)*decay;
-        const limit=.24+.19*s.drift;
-        const lag=turnTo(next-yaw);
-        swing.yaw=yaw+T.MathUtils.clamp(lag,-limit,limit);
-        if(Math.abs(lag)>limit && swing.rate*lag>0)swing.rate=0;
+        trackHeading(swing,yaw,slipping,s.drift,pace,step);
         const free=Math.max(0,1-Math.abs(look.current.x)*.9);
         const tracking=chasing?1:c.mode==="drone"?.65:.24;
         // It drops back under power and closes in under braking.
