@@ -35,18 +35,26 @@ export const fleet:readonly FleetKind[]=[
   {id:"sportbike",label:"Sports motorbike",halfLength:1.02,halfWidth:.36,height:1.50,wheel:.305,tyre:.15,axles:[.70,-.71],track:0,paints:["#1f7a2e","#c4161c","#16479b","#17191c"]},
   {id:"tourer",label:"Adventure motorbike",halfLength:1.10,halfWidth:.45,height:1.72,wheel:.33,tyre:.13,axles:[.78,-.76],track:0,paints:["#c9ccca","#d06a12","#27333c"]},
   {id:"scooter",label:"Scooter",halfLength:.92,halfWidth:.34,height:1.60,wheel:.23,tyre:.11,axles:[.63,-.62],track:0,paints:["#e8e6dd","#7fb0b8","#b3261f","#26292c"]},
+  {id:"cruiser",label:"Long cruiser",halfLength:1.20,halfWidth:.45,height:1.52,wheel:.32,tyre:.17,axles:[.88,-.78],track:0,paints:["#17181b","#5a1218","#1c3350","#b9b2a2"]},
+  {id:"caferacer",label:"Café racer",halfLength:1.04,halfWidth:.37,height:1.52,wheel:.32,tyre:.12,axles:[.71,-.70],track:0,paints:["#1d3b2c","#b9bcbd","#7c1a1c","#c9a24a"]},
+  {id:"enduro",label:"Enduro motorbike",halfLength:1.08,halfWidth:.43,height:1.78,wheel:.34,tyre:.10,axles:[.74,-.73],track:0,paints:["#e0580c","#1a4fb0","#e4c21a","#e9ebec"]},
+  {id:"naked",label:"Naked street bike",halfLength:1.02,halfWidth:.39,height:1.54,wheel:.305,tyre:.16,axles:[.70,-.70],track:0,paints:["#d8c81c","#c4161c","#8d9296","#1b1d20"]},
+  {id:"courier",label:"Delivery scooter",halfLength:.96,halfWidth:.35,height:1.62,wheel:.23,tyre:.11,axles:[.64,-.62],track:0,paints:["#c33a26","#e0a91c","#2f7f8c"]},
   real("compact","Compact coupé","bmw-m2",["#2a6fc0","#e8e9e6","#1a1c1f","#a8adb1","#b3261f"]),
   real("muscle","Muscle car","challenger",["#c8451b","#16181b","#e3e4e2","#5a2a86","#7c1518"]),
   real("exotic","V10 supercar","huracan",["#3f8f2f","#e8a200","#e9ebec","#d2400e","#1b1d20"]),
 ];
 const at=(id:string)=>fleet.findIndex(k=>k.id===id);
 /** A believable mix: mostly cars, a lorry or bus every so often, a few bikes. */
-const mix=["compact","executive","sedan","crossover","muscle","coupe","sedan","hatch","crossover","sportbike","boxtruck","keivan","coupe","offroader","taxi","citybus","estate","pickup","minivan","tourer","hatch","tipper","executive","supercar","crossover","coach","scooter","sedan","keivan","hauler","pickup","hatch","offroader","executive","sportbike","taxi","estate","crossover"].map(at);
-const small=["compact","muscle","hatch","sedan","keivan","crossover","taxi","coupe","estate","executive","scooter","offroader","minivan","supercar"].map(at);
+const mix=["compact","executive","sedan","crossover","muscle","coupe","sedan","hatch","crossover","sportbike","boxtruck","keivan","coupe","offroader","taxi","citybus","estate","pickup","minivan","tourer","hatch","caferacer","tipper","executive","supercar","crossover","coach","cruiser","scooter","sedan","keivan","hauler","pickup","hatch","naked","offroader","executive","sportbike","taxi","estate","crossover"].map(at);
 /** City streets and bays only fit vehicles that can park and turn there. */
+const small=["compact","muscle","hatch","sedan","keivan","crossover","taxi","coupe","estate","executive","scooter","offroader","minivan","supercar"].map(at);
 /** What stands at the car meet, from index `openTraffic` on. */
 const guests=["exotic","muscle","compact","coupe","supercar","executive","hatch","coupe","offroader","sedan","supercar","pickup","estate"].map(at);
-export const fleetIndex=(map:string,i:number)=>map==="kaido"&&i>=360?guests[(i*7+1)%guests.length]:map==="city"?small[(i*5+2)%small.length]:mix[(i*7+3)%mix.length];
+/** Riders like different machines: each round through the mix brings out other bikes. */
+const garage=["sportbike","cruiser","enduro","tourer","caferacer","scooter","naked","courier"].map(at);
+const turn=(k:number,round:number)=>{const g=garage.indexOf(k);return g<0?k:garage[(g+round*3)%garage.length]};
+export const fleetIndex=(map:string,i:number)=>map==="kaido"&&i>=360?guests[(i*7+1)%guests.length]:map==="city"?turn(small[(i*5+2)%small.length],i/small.length|0):turn(mix[(i*7+3)%mix.length],i/mix.length|0);
 export const fleetOf=(map:string,i:number)=>fleet[fleetIndex(map,i)];
 /** A believable weight for the size, in kilograms. Used when two vehicles meet. */
 export const fleetMass=(k:FleetKind)=>k.halfLength*k.halfWidth*k.height*4*(isBike(k)?120:112);

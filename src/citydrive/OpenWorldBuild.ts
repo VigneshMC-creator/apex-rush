@@ -7,19 +7,44 @@ import {seededRandom} from "./LookoutCorridor";
 
 const palette=new Map<string,readonly number[]>();
 const rgb=(name:string)=>{let c=palette.get(name);if(!c)palette.set(name,c=new T.Color(name).toArray());return c};
+const toByte=(v:number)=>v<=0?1:v>=1?255:Math.max(1,Math.round(v*255));
+const shades=new Map<string,readonly number[]>();
+/** The same colour as three bytes, ready to be written. */
+const bytes=(name:string)=>{let c=shades.get(name);if(!c)shades.set(name,c=rgb(name).map(toByte));return c};
+/** Shrubs are one metre each way here, with their own uneven skin. Every shrub in the world is one of
+ * these, turned, stretched and tinted: working each one out anew took seconds of loading. */
+const shrubs=new Map<number,{u:Float32Array;y:Float32Array;w:Float32Array;tone:Float32Array;blooms:Float32Array}>(),shrubSides=9,shrubRows=4;
+function shrub(seed:number){
+  const key=Math.abs(Math.floor(seed*3))%28;let found=shrubs.get(key);if(found)return found;
+  const n=shrubSides,rough=(i:number,j:number)=>{const v=Math.sin((i%n)*12.9898+j*78.233+(key/3+1)*37.719)*43758.5453;return v-Math.floor(v)},q=(v:number)=>Math.sign(v)*Math.abs(v)**.72;
+  const point=(i:number,j:number)=>{const t=j/shrubRows,a=i/n*2*Math.PI,r=Math.pow(Math.max(0,Math.cos(t*Math.PI/2)),.45)*(.90+.20*rough(i,j))/2;return [q(Math.cos(a))*r,Math.pow(t,.72)*(.94+.12*rough(i,j+7)),q(Math.sin(a))*r]};
+  const count=n*(shrubRows+1);found={u:new Float32Array(count),y:new Float32Array(count),w:new Float32Array(count),tone:new Float32Array(n*shrubRows),blooms:new Float32Array(48)};
+  for(let j=0;j<=shrubRows;j++)for(let i=0;i<n;i++){const k=j*n+i;[found.u[k],found.y[k],found.w[k]]=point(i,j);if(j<shrubRows)found.tone[k]=.52+.20*j+.22*rough(i+3,j+1)}
+  for(let k=0;k<12;k++){const p=point(k*7%n+.5,1.5+rough(k,3)*2.2);found.blooms.set([p[0],p[1],p[2],.05+.035*rough(k,5)],k*4)}
+  shrubs.set(key,found);return found;
+}
+/** The same ball three.js would find, without an object for every corner. */
+function ballAround(p:Float32Array,to:number){
+  let ax=1e9,ay=1e9,az=1e9,bx=-1e9,by=-1e9,bz=-1e9;
+  for(let k=0;k<to;k+=3){const x=p[k],y=p[k+1],z=p[k+2];if(x<ax)ax=x;if(x>bx)bx=x;if(y<ay)ay=y;if(y>by)by=y;if(z<az)az=z;if(z>bz)bz=z}
+  const c=new T.Vector3((ax+bx)/2,(ay+by)/2,(az+bz)/2);let far=0;
+  for(let k=0;k<to;k+=3){const x=p[k]-c.x,y=p[k+1]-c.y,z=p[k+2]-c.z,d=x*x+y*y+z*z;if(d>far)far=d}
+  return new T.Sphere(c,to?Math.sqrt(far):0);
+}
 /** Collects simple solids into one vertex-coloured mesh per 512 m square. */
 export class Merge{
   // Written straight into growing buffers: this runs a million times while loading. Corners take
   // twenty bytes each and are shared within a face, as the whole world has to fit a small laptop.
   private p=new Float32Array(6144);private n=new Int8Array(8192);private k=new Uint8Array(8192);private i=new Uint32Array(3072);private at=0;private used=0;
-  private c:readonly number[]=[1,1,1];
+  /** The colour in use, as bytes. */
+  private c:readonly number[]=[255,255,255];
   private room(corners:number,indices:number){
     if((this.at+corners)*3>this.p.length){const p=new Float32Array(this.p.length*2),n=new Int8Array(this.n.length*2),k=new Uint8Array(this.k.length*2);p.set(this.p);n.set(this.n);k.set(this.k);this.p=p;this.n=n;this.k=k}
     if(this.used+indices>this.i.length){const i=new Uint32Array(this.i.length*2);i.set(this.i);this.i=i}
   }
   private corner(v:readonly number[],x:number,y:number,z:number){
     const {p,n,k,c}=this,a=this.at*3,b=this.at*4;p[a]=v[0];p[a+1]=v[1];p[a+2]=v[2];n[b]=x*127;n[b+1]=y*127;n[b+2]=z*127;
-    for(let q=0;q<3;q++)k[b+q]=Math.min(255,Math.max(1,Math.round(c[q]*255)));this.at++;
+    k[b]=c[0];k[b+1]=c[1];k[b+2]=c[2];this.at++;
   }
   tri(a:number[],b:number[],c:number[]){
     this.room(3,3);
@@ -34,11 +59,11 @@ export class Merge{
     const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx,l=Math.sqrt(x*x+y*y+z*z)||1,o=this.at;
     for(const v of [a,b,c,d])this.corner(v,x/l,y/l,z/l);for(const q of [0,1,2,0,2,3])this.i[this.used++]=o+q;
   }
-  quad(a:number[],b:number[],c:number[],d:number[],color:string){this.c=rgb(color);this.face(a,b,c,d)}
+  quad(a:number[],b:number[],c:number[],d:number[],color:string){this.c=bytes(color);this.face(a,b,c,d)}
   /** Box centred on x,z with its base at y, turned about the vertical axis. */
   box(x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw=0,tilt=0){
     const s=Math.sin(yaw),c=Math.cos(yaw),st=Math.sin(tilt),ct=Math.cos(tilt);
-    this.c=rgb(color);
+    this.c=bytes(color);
     const p=(i:number,j:number,k:number)=>{
       const a=i*w/2,b0=j*h,e=k*d/2,a1=a*ct-b0*st,b=a*st+b0*ct;
       return [x+a1*c+e*s,y+b,z-a1*s+e*c];
@@ -48,14 +73,14 @@ export class Merge{
   }
   /** A clipped shrub: a dome with an uneven skin, lighter on top, with flower heads if given. */
   bush(x:number,y:number,z:number,wide:number,high:number,deep:number,color:string,yaw=0,bloom="",seed=1){
-    const n=9,rows=4,c=Math.cos(yaw),s=Math.sin(yaw),base=new T.Color(color),tone=new T.Color(),rough=(i:number,j:number)=>{const v=Math.sin((i%n)*12.9898+j*78.233+seed*37.719)*43758.5453;return v-Math.floor(v)};
-    const point=(i:number,j:number)=>{const t=j/rows,a=i/n*2*Math.PI,r=Math.pow(Math.cos(t*Math.PI/2),.45)*(.90+.20*rough(i,j)),q=(v:number)=>Math.sign(v)*Math.abs(v)**.72,u=q(Math.cos(a))*wide/2*r,w=q(Math.sin(a))*deep/2*r;return [x+u*c+w*s,y+high*Math.pow(t,.72)*(.94+.12*rough(i,j+7)),z-u*s+w*c]};
-    for(let j=0;j<rows;j++)for(let i=0;i<n;i++){
-      tone.copy(base).multiplyScalar(.52+.20*j+.22*rough(i+3,j+1));this.c=tone.toArray();
-      const a=point(i,j),b=point(i+1,j),d=point(i,j+1),e=point(i+1,j+1);this.tri(a,d,b);if(j<rows-1)this.tri(b,d,e);
+    const shape=shrub(seed),n=shrubSides,c=Math.cos(yaw),s=Math.sin(yaw),base=rgb(color),at:number[][]=[];
+    for(let k=0;k<shape.u.length;k++){const u=shape.u[k]*wide,w=shape.w[k]*deep;at.push([x+u*c+w*s,y+shape.y[k]*high,z-u*s+w*c])}
+    for(let j=0;j<shrubRows;j++)for(let i=0;i<n;i++){
+      const tone=shape.tone[j*n+i],next=(i+1)%n,a=at[j*n+i],b=at[j*n+next],d=at[j*n+n+i];this.c=[toByte(base[0]*tone),toByte(base[1]*tone),toByte(base[2]*tone)];
+      this.tri(a,d,b);if(j<shrubRows-1)this.tri(b,d,at[j*n+n+next]);
     }
-    if(!bloom)return;this.c=rgb(bloom);
-    for(let k=0;k<12;k++){const p=point(k*7%n+.5,1.5+rough(k,3)*2.2),r=.05+.035*rough(k,5),up=p[1]+.035;this.face([p[0]-r,up,p[2]],[p[0],up+.01,p[2]+r],[p[0]+r,up,p[2]],[p[0],up+.01,p[2]-r])}
+    if(!bloom)return;this.c=bytes(bloom);
+    for(let k=0;k<48;k+=4){const u=shape.blooms[k]*wide,w=shape.blooms[k+2]*deep,px=x+u*c+w*s,pz=z-u*s+w*c,r=shape.blooms[k+3],up=y+shape.blooms[k+1]*high+.035;this.face([px-r,up,pz],[px,up+.01,pz+r],[px+r,up,pz],[px,up+.01,pz-r])}
   }
   geometry(){
     const g=new T.BufferGeometry(),k=this.k.slice(0,this.at*4),color=new T.InterleavedBuffer(k,4);
@@ -63,7 +88,7 @@ export class Merge{
     g.setAttribute("normal",new T.InterleavedBufferAttribute(new T.InterleavedBuffer(this.n.slice(0,this.at*4),4),3,0,true));
     g.setAttribute("color",new T.InterleavedBufferAttribute(color,3,0,true));
     g.setIndex(new T.BufferAttribute(this.at<65536?Uint16Array.from(this.i.subarray(0,this.used)):this.i.slice(0,this.used),1));
-    g.computeBoundingSphere();return g;
+    g.boundingSphere=ballAround(this.p,this.at*3);return g;
   }
 }
 /** Every separate shape costs the processor time in every picture, however small it is. Shapes that
@@ -82,7 +107,8 @@ export function joinSquares(list:readonly T.BufferGeometry[],size=512){
     }
     const index=new Uint32Array(group.reduce((n,g)=>n+g.index!.count,0));let at=0,base=0;
     for(const g of group){const i=g.index!.array;for(let k=0;k<i.length;k++)index[at++]=i[k]+base;base+=g.attributes.position.count;g.dispose()}
-    out.setIndex(new T.BufferAttribute(corners<65536?Uint16Array.from(index):index,1));out.computeBoundingSphere();return out;
+    out.setIndex(new T.BufferAttribute(corners<65536?Uint16Array.from(index):index,1));
+    out.boundingSphere=ballAround(out.attributes.position.array as Float32Array,corners*3);return out;
   });
 }
 /** Once the graphics card has a shape that never changes, the computer's own copy is let go. */

@@ -37,10 +37,13 @@ export function nearestLamps(x:number,z:number,count:number){
   for(let i=a-2;i<=a+2;i++)for(let j=b-2;j<=b+2;j++)near.push(...(headCells.get(i+","+j)??[]));
   const far=(l:{x:number;z:number})=>(l.x-x)**2+(l.z-z)**2;return near.sort((p,q)=>far(p)-far(q)).slice(0,count);
 }
+const lampsOf={a:NaN,b:NaN,list:[] as typeof standing};
 /** How brightly lamps light the ground at a point, 0 to about 1. */
 export function lampLight(x:number,y:number,z:number){
-  const a=Math.floor(x/lampCell),b=Math.floor(z/lampCell);let sum=0;
-  for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++)for(const l of lampCells.get(i+","+j)??[])if(Math.abs(l.y-y)<4)sum+=Math.exp(-((l.x-x)**2+(l.z-z)**2)/95);
+  const a=Math.floor(x/lampCell),b=Math.floor(z/lampCell);
+  // Corners of one road lie next to each other, so the lamps of the last place mostly still hold.
+  if(a!==lampsOf.a||b!==lampsOf.b){lampsOf.a=a;lampsOf.b=b;lampsOf.list=[];for(let i=a-1;i<=a+1;i++)for(let j=b-1;j<=b+1;j++){const more=lampCells.get(i+","+j);if(more)lampsOf.list.push(...more)}}
+  let sum=0;for(const l of lampsOf.list)if(Math.abs(l.y-y)<4)sum+=Math.exp(-((l.x-x)**2+(l.z-z)**2)/95);
   return Math.min(1.2,sum);
 }
 /** Gives road and yard meshes their share of lamplight. */

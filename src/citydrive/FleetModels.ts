@@ -155,31 +155,84 @@ function bus(s:Shape,k:FleetKind,fine:boolean,floor:number,belt:number,glassTop:
   if(doors)s.box(0,H,-.8,W*1.3,.20,1.9,part.white,.10);
   s.box(0,floor+.02,L+.01,.33,.165,.02,part.plate);s.box(0,floor+.02,-L-.01,.33,.165,.02,part.plate);
 }
+/** What sets one kind of motorbike apart: heights and places in metres. */
+type Ride={seat:number;tank:number;hip:number;neck:readonly [number,number];bar:P3;
+  /** Foot peg, as height and distance ahead of the hip; the knee's the same way from the seat. */
+  foot:readonly [number,number];knee:readonly [number,number];
+  jacket?:Part;legs?:Part;helmet?:"full"|"open"|"peak"};
+const rides:Record<string,Ride>={
+  sportbike:{seat:.80,tank:.86,hip:-.34,neck:[.50,.14],bar:[.31,.90,.42],foot:[.40,.02],knee:[-.06,.44],jacket:part.paint,helmet:"full"},
+  tourer:{seat:.88,tank:.98,hip:-.24,neck:[.62,-.08],bar:[.36,1.14,.40],foot:[.34,.16],knee:[-.06,.44],helmet:"peak"},
+  scooter:{seat:.76,tank:.98,hip:-.30,neck:[.62,-.20],bar:[.31,1.02,.34],foot:[.42,.52],knee:[-.06,.42],helmet:"open"},
+  courier:{seat:.76,tank:.98,hip:-.26,neck:[.62,-.16],bar:[.31,1.02,.34],foot:[.42,.50],knee:[-.06,.40],jacket:part.paint,helmet:"open"},
+  cruiser:{seat:.66,tank:.80,hip:-.34,neck:[.64,-.30],bar:[.40,1.10,.22],foot:[.34,.86],knee:[.02,.50],helmet:"open"},
+  caferacer:{seat:.79,tank:.86,hip:-.34,neck:[.56,.04],bar:[.31,.93,.38],foot:[.38,.06],knee:[-.05,.44],legs:part.black,helmet:"open"},
+  enduro:{seat:.94,tank:.98,hip:-.22,neck:[.63,-.04],bar:[.40,1.18,.34],foot:[.40,.14],knee:[-.10,.44],jacket:part.paint,legs:part.paint,helmet:"peak"},
+  naked:{seat:.82,tank:.90,hip:-.32,neck:[.57,.02],bar:[.36,1.00,.38],foot:[.40,.06],knee:[-.06,.44],helmet:"full"},
+};
 /** A motorbike and the person riding it. */
 function bike(s:Shape,k:FleetKind,fine:boolean){
-  const [f,r]=k.axles,w=k.wheel,n=fine?12:7,sport=k.id==="sportbike",scoot=k.id==="scooter",up=k.id==="tourer";
-  const seat=scoot?.76:sport?.80:.88,tank=sport?.86:.98,hip:P3=[0,seat+.12,scoot?-.30:sport?-.34:-.24],neck:P3=[0,seat+(sport?.50:.62),sport?.14:scoot?-.20:-.08];
-  const bar:P3=[0,scoot?1.02:sport?.90:1.14,scoot?.34:sport?.42:.40];
-  // Fork, swing arm, engine and bodywork.
-  for(const x of [-.085,.085]){s.tube([x,w,f],[x*.9,bar[1]-.06,bar[2]],.026,.03,part.chrome,6);s.tube([x,w,r],[x*.8,w+.16,-.12],.03,.035,part.black,6)}
-  if(scoot){s.box(0,.34,0,.34,.10,.62,part.paint);s.box(0,.42,.34,.40,.52,.10,part.paint,.1,.03);s.ball(0,.62,-.40,.19,.24,.42,part.paint,n);s.ball(0,.94,.36,.16,.14,.14,part.paint,n);s.box(0,seat-.02,-.36,.26,.09,.62,part.black,.15)}
-  else{
+  const q=rides[k.id]??rides.sportbike,id=k.id,[f,r]=k.axles,w=k.wheel,n=fine?12:7,step=id==="scooter"||id==="courier",{seat,tank}=q;
+  const hip:P3=[0,seat+.12,q.hip],neck:P3=[0,seat+q.neck[0],q.neck[1]],[wide,barY,barZ]=q.bar;
+  // A mudguard follows its wheel: an arc with turned-down edges. Angles count from straight ahead, upwards.
+  const guard=(z:number,from:number,to:number,half:number,k:Part,gap=.035)=>{const R=w+gap,m=fine?7:3;
+    for(let i=0;i<m;i++){const a=from+(to-from)*i/m,b=from+(to-from)*(i+1)/m,p=(x:number,t:number,e:number):P3=>[x,w+sin(t)*(R-e),z+cos(t)*(R-e)];
+      for(const [x0,e0,x1,e1] of [[-half,.045,-half*.72,0],[-half*.72,0,half*.72,0],[half*.72,0,half,.045]] as const){s.quad(p(x0,a,e0),p(x1,a,e1),p(x1,b,e1),p(x0,b,e0),k);s.quad(p(x0,b,e0),p(x1,b,e1),p(x1,a,e1),p(x0,a,e0),k)}}};
+  // Fork and swing arm.
+  const fat=id==="cruiser"||id==="naked"?1.25:1;
+  for(const x of [-.085,.085]){s.tube([x,w,f],[x*.9,barY-.06,barZ],.026*fat,.03*fat,id==="enduro"||id==="sportbike"?part.black:part.chrome,6);s.tube([x,w,r],[x*.8,w+.16,-.12],.03,.035,part.black,6)}
+  if(step){
+    s.box(0,.34,0,.34,.10,.62,part.paint);s.box(0,.42,.34,.40,.52,.10,part.paint,.1,.03);s.ball(0,.62,-.40,.19,.24,.42,part.paint,n);s.ball(0,.94,.36,.16,.14,.14,part.paint,n);s.box(0,seat-.02,-.36,.26,.09,.62,part.black,.15);
+    guard(f,.35,2.5,.075,part.paint,.05);
+    if(id==="courier"){s.box(0,seat+.10,-.74,.44,.44,.42,part.paint,.03);s.box(0,seat+.54,-.74,.45,.03,.43,part.black);s.both(.222,seat+.22,-.74,.006,.18,.28,part.white)}
+  }else if(id==="cruiser"){
+    // Long and low: a V engine in chrome, a drop-shaped tank, full fenders and two long pipes.
+    s.ball(0,.34,.02,.15,.15,.24,part.black,n);for(const lean of [.16,-.14]){s.tube([0,.36,.02],[0,.66,.04+lean],.085,.075,part.chrome,10);s.box(0,.64,.04+lean,.19,.05,.16,part.black)}s.ball(.13,.40,.04,.05,.10,.11,part.chrome,n);
+    s.ball(0,tank,.16,.15,.12,.30,part.paint,n);s.ball(0,tank+.10,.14,.045,.03,.08,part.chrome,8);s.box(0,seat-.07,-.34,.30,.10,.42,part.black,.25);s.box(0,seat+.02,-.66,.22,.07,.26,part.black,.25);
+    guard(r,.75,3.05,.115,part.paint,.06);guard(f,.55,2.95,.10,part.paint,.05);
+    for(const y of [.25,.36])s.tube([.17,y+.05,.14],[.19,y,r-.20],.036,.044,part.chrome,8);
+    s.both(.23,.56,-.66,.13,.28,.40,part.black,.08);s.tube([-.10,seat+.04,-.78],[0,seat+.46,-.86],.011,.011,part.chrome,5);s.tube([.10,seat+.04,-.78],[0,seat+.46,-.86],.011,.011,part.chrome,5);
+  }else if(id==="caferacer"){
+    // A long flat tank, one hump behind a thin saddle, an air cooled twin and a megaphone.
+    s.ball(0,.40,.03,.15,.16,.22,part.chrome,n);for(let i=0;i<4;i++)s.box(0,.50+i*.045,.07,.26,.022,.22,part.chrome);s.tube([-.03,.44,.02],[-.05,.68,.06],.06,.06,part.black,8);
+    s.ball(0,tank,.12,.135,.115,.31,part.paint,n);s.both(.118,tank-.05,.02,.02,.09,.20,part.chrome);s.box(0,seat-.045,-.36,.22,.06,.48,part.black,.15);s.ball(0,seat+.03,-.62,.11,.09,.17,part.paint,n);
+    s.tube([.14,.40,.12],[.17,.33,-.28],.026,.028,part.chrome,8);s.tube([.17,.33,-.28],[.19,.40,r-.12],.030,.058,part.chrome,8);
+    guard(f,.75,2.5,.065,part.chrome);guard(r,1.0,2.6,.065,part.chrome);s.both(.14,seat-.24,-.20,.03,.16,.20,part.paint,.1);
+  }else if(id==="enduro"){
+    // All legs: a beak of a fender high over the wheel, slim shrouds, a tail that kicks up.
+    s.ball(0,.52,.04,.13,.20,.20,part.black,n);s.box(0,.30,.06,.24,.04,.34,part.chrome);s.box(0,seat-.06,-.26,.17,.07,.72,part.black,.2);s.ball(0,tank-.05,.18,.11,.12,.18,part.paint,n);
+    s.quad([.16,.66,.36],[.10,.60,.02],[.07,1.00,.02],[.13,1.02,.34],part.paint);s.quad([.13,1.02,.34],[.07,1.00,.02],[.10,.60,.02],[.16,.66,.36],part.black);s.quad([-.13,1.02,.34],[-.07,1.00,.02],[-.10,.60,.02],[-.16,.66,.36],part.paint);s.quad([-.16,.66,.36],[-.10,.60,.02],[-.07,1.00,.02],[-.13,1.02,.34],part.black);
+    s.box(0,w*2+.14,f+.06,.15,.025,.62,part.paint,.35,.02);s.box(0,seat+.02,-.66,.15,.03,.46,part.paint,.3,-.05);s.box(0,1.00,.50,.20,.24,.05,part.white,.25,-.05);
+    s.tube([.13,.60,.02],[.15,.84,r+.02],.024,.056,part.chrome,8);s.both(wide-.03,barY-.03,barZ+.04,.14,.10,.03,part.paint,.1);
+  }else{
     s.ball(0,.46,.02,.17,.22,.30,part.black,n);s.ball(0,tank,.12,.16,.13,.27,part.paint,n);s.box(0,seat-.04,-.38,.24,.08,.46,part.black,.2);s.ball(0,seat+.03,-.66,.10,.07,.24,part.paint,n);
-    s.tube([.15,.36,-.05],[.17,.50,r-.08],.045,.062,part.chrome,8);
-    if(sport){s.ball(0,.80,.50,.20,.19,.30,part.paint,n);s.ball(0,.52,.30,.20,.22,.32,part.paint,n);s.box(0,.93,.52,.22,.16,.05,part.glass,.3,-.12)}
-    else{s.ball(0,.98,.46,.15,.15,.17,part.paint,n);s.box(0,1.08,.50,.30,.32,.03,part.glass,.2,-.10);s.both(.33,.62,-.62,.22,.34,.42,part.black,.05);s.box(0,seat+.10,-.80,.38,.30,.34,part.black,.08)}
-    s.box(0,w*2+.03,f,.13,.03,.42,part.paint)}
-  s.tube([-.36,bar[1],bar[2]-.02],[.36,bar[1],bar[2]-.02],.018,.018,part.black,6);s.ball(0,bar[1]-(sport?.13:.10),bar[2]+(sport?.34:.15),.085,.07,.06,part.lamp,n);
-  s.box(0,seat-.04,r-.16,.13,.06,.05,part.tail);s.box(0,seat-.26,r-.22,.17,.13,.02,part.plate);s.both(.34,bar[1]+.10,bar[2]-.02,.12,.08,.03,part.black);
-  // Rider: jacket, jeans, gloves, boots and a helmet with a dark visor.
-  s.tube([hip[0],hip[1]-.03,hip[2]],[neck[0],neck[1]-.05,neck[2]],.155,.185,part.black,n);s.ball(neck[0],neck[1]-.08,neck[2]-.02,.225,.12,.15,part.black,n);
-  s.ball(0,neck[1]+.17,neck[2]+(sport?.09:.05),.135,.155,.165,(q,a)=>a>.45&&abs(q)<.42?part.glass:part.paint,n+2);
-  for(const x of [-1,1]){
-    const elbow:P3=[x*.33,(neck[1]+bar[1])/2-.04,(neck[2]+bar[2])/2-.02],hand:P3=[x*.31,bar[1]+.02,bar[2]-.03],knee:P3=[x*.21,seat-.06,hip[2]+(scoot?.42:.44)],foot:P3=[x*.19,scoot?.42:sport?.40:.34,hip[2]+(scoot?.52:sport?.02:.16)];
-    s.tube([x*.19,neck[1]-.06,neck[2]],elbow,.066,.052,part.black,n-3);s.tube(elbow,hand,.052,.040,part.black,n-3);s.ball(...hand,.045,.04,.06,part.rubber,6);
-    s.tube([x*.10,hip[1]-.03,hip[2]],knee,.092,.072,part.skin,n-3);s.tube(knee,foot,.070,.050,part.skin,n-3);s.box(foot[0],foot[1]-.08,foot[2]+.05,.10,.10,.27,part.rubber,.1);
+    if(id==="naked"){
+      // Nothing hides the trellis frame and the engine.
+      for(const x of [-.14,.14]){s.tube([x*.7,.86,.34],[x,.50,-.14],.020,.020,part.paint,6);s.tube([x*.8,.70,.34],[x,.74,-.16],.016,.016,part.paint,6);s.tube([x*.7,.86,.34],[x,.74,-.16],.016,.016,part.paint,6)}
+      s.box(0,.26,.08,.28,.14,.44,part.paint,-.10,.03);s.both(.17,.80,.22,.05,.13,.22,part.black,.1);s.box(0,1.00,.47,.19,.13,.06,part.glass,.3,-.05);s.tube([.13,.34,.02],[.18,.42,-.34],.05,.075,part.black,8);
+    }else s.tube([.15,.36,-.05],[.17,.50,r-.08],.045,.062,part.chrome,8);
+    if(id==="sportbike"){s.ball(0,.80,.50,.20,.19,.30,part.paint,n);s.ball(0,.52,.30,.20,.22,.32,part.paint,n);s.box(0,.93,.52,.22,.16,.05,part.glass,.3,-.12)}
+    if(id==="tourer"){s.ball(0,.98,.46,.15,.15,.17,part.paint,n);s.box(0,1.08,.50,.30,.32,.03,part.glass,.2,-.10);s.both(.33,.62,-.62,.22,.34,.42,part.black,.05);s.box(0,seat+.10,-.80,.38,.30,.34,part.black,.08);s.both(.20,.60,.30,.03,.03,.50,part.chrome)}
+    guard(f,.55,2.35,k.tyre*.5,part.paint);
   }
-  if(up)s.both(.20,.60,.30,.03,.03,.50,part.chrome);
+  // Bars, mirrors, lamps and plate.
+  s.tube([-wide-.05,barY,barZ-.02],[wide+.05,barY,barZ-.02],.018,.018,id==="cruiser"||id==="caferacer"?part.chrome:part.black,6);
+  const nose=id==="sportbike"?.34:id==="enduro"?.20:.15,round=id==="cruiser"||id==="caferacer"||step;
+  if(round)s.ball(0,barY-.13,barZ+nose-.05,.105,.105,.075,part.chrome,n);
+  s.ball(0,barY-(id==="enduro"?.06:.13),barZ+nose,.085,round?.085:.06,.06,part.lamp,n);
+  s.box(0,seat-.04,r-.16,.13,.06,.05,part.tail);s.box(0,seat-.26,r-.22,.17,.13,.02,part.plate);
+  if(id!=="enduro"){if(id==="caferacer")s.both(wide+.05,barY-.03,barZ-.04,.03,.09,.08,part.black);else s.both(wide+.03,barY+.10,barZ-.02,.12,.08,.03,part.black)}
+  // Rider: jacket, trousers, gloves, boots and a helmet.
+  const jacket=q.jacket??part.black,legs=q.legs??part.skin;
+  s.tube([hip[0],hip[1]-.03,hip[2]],[neck[0],neck[1]-.05,neck[2]],.155,.185,jacket,n);s.ball(neck[0],neck[1]-.08,neck[2]-.02,.225,.12,.15,jacket,n);
+  const head=neck[2]+(id==="sportbike"?.09:.05);
+  s.ball(0,neck[1]+.17,head,.135,.155,.165,(u,a)=>a>.45&&abs(u)<.42?part.glass:q.helmet==="open"?part.black:part.paint,n+2);
+  if(q.helmet==="peak")s.box(0,neck[1]+.27,head+.15,.20,.02,.16,part.black,.2);
+  for(const x of [-1,1]){
+    const elbow:P3=[x*(wide+.02),(neck[1]+barY)/2-.04,(neck[2]+barZ)/2-.02],hand:P3=[x*wide,barY+.02,barZ-.03],knee:P3=[x*.21,seat+q.knee[0],hip[2]+q.knee[1]],foot:P3=[x*.19,q.foot[0],hip[2]+q.foot[1]];
+    s.tube([x*.19,neck[1]-.06,neck[2]],elbow,.066,.052,jacket,n-3);s.tube(elbow,hand,.052,.040,jacket,n-3);s.ball(...hand,.045,.04,.06,part.rubber,6);
+    s.tube([x*.10,hip[1]-.03,hip[2]],knee,.092,.072,legs,n-3);s.tube(knee,foot,.070,.050,legs,n-3);s.box(foot[0],foot[1]-.08,foot[2]+.05,.10,.10,.27,part.rubber,.1);
+  }
 }
 /** One vehicle, middle at the origin and wheels on y = 0, without its wheels. */
 export function fleetGeometry(kind:FleetKind,fine:boolean){

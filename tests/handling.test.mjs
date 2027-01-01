@@ -86,7 +86,7 @@ test("parked and sideways cars behave", () => {
 test("traffic mixes cars, lorries, buses and bikes of believable size", () => {
   const seen = new Set(Array.from({ length: trafficCount("kaido") }, (_, i) => fleetOf("kaido", i).id));
   assert.ok(seen.size >= 18, `${seen.size} kinds`);
-  for (const id of ["pickup", "offroader", "boxtruck", "tipper", "hauler", "citybus", "coach", "sportbike", "scooter"]) assert.ok(seen.has(id), id);
+  for (const id of ["pickup", "offroader", "boxtruck", "tipper", "hauler", "citybus", "coach", "sportbike", "scooter", "tourer", "cruiser", "caferacer", "enduro", "naked", "courier"]) assert.ok(seen.has(id), id);
   for (const k of fleet) {
     assert.ok(k.halfLength > 0.8 && k.halfLength < 6.5 && k.halfWidth < 1.3 && k.height < 4, k.id);
     assert.ok(k.axles.every((z) => Math.abs(z) + k.wheel * 0.6 < k.halfLength), k.id + " keeps its wheels under the body");
