@@ -49,7 +49,7 @@ export function softShadows(){
       if(blocked_<.5&&here_>.5)shadow=1.;
       else{
         // The sun is half a degree wide, drawn a little wider here. 231 turns depth into texels.
-        float gap_=blocked_>.5?shadowCoord.z-blocker_/blocked_:0.,wide_=clamp(gap_*231.,1.5/grain_,5.6),sum_=here_,all_=1.,reads_=grain_>1.5?20.:9.;
+        float gap_=blocked_>.5?shadowCoord.z-blocker_/blocked_:0.,wide_=clamp(gap_*231.,1.5/grain_,5.6),sum_=here_,all_=1.,reads_=grain_>1.2?20.:9.;
         for(int i=0;i<20;i++){if(float(i)>=reads_)break;float r=sqrt((float(i)+.5)/reads_)*wide_,a=float(i)*2.39996+turn_;sum_+=step(shadowCoord.z,unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy+vec2(cos(a),sin(a))*r*unit_,0.)));all_+=1.;}
         shadow=sum_/all_;
       }

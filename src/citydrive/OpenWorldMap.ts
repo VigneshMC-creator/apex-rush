@@ -20,8 +20,10 @@ const {abs,min,max,floor,hypot,sqrt,sin,cos,exp,PI}=Math;
 const clamp=(v:number,a:number,b:number)=>v<a?a:v>b?b:v;
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 
-export const worldHalf=4096,worldCell=4,worldGrid=worldHalf*2/worldCell+1;
-export const driveLimit=4020;
+/** The world is 10.24 km each way: 105 square kilometres. */
+export const worldHalf=5120,worldCell=4,worldGrid=worldHalf*2/worldCell+1;
+/** How far one can drive from the middle. West of the wild coast there is only sea. */
+export const driveLimit=5044,westLimit=4020;
 
 function hash(x:number,z:number){
   let h=Math.imul(x|0,374761393)+Math.imul(z|0,668265263)|0;
@@ -29,10 +31,21 @@ function hash(x:number,z:number){
   return ((h^(h>>>16))>>>0)/4294967296;
 }
 export const cityArea={west:500,east:1100,north:500,south:1100,block:150,height:18};
-export function cityMask(x:number,z:number){
-  const dx=max(cityArea.west-x,x-cityArea.east,0),dz=max(cityArea.north-z,z-cityArea.south,0);
-  return 1-smoothstep(hypot(dx,dz),60,230);
-}
+/** Towns are street grids on level ground: where their streets run, and which of them are avenues. */
+export type Town={id:"hoshina"|"berlin";xs:readonly number[];zs:readonly number[];wideX:number;wideZ:number};
+export const towns:readonly Town[]=[
+  {id:"hoshina",xs:[500,650,800,950,1100],zs:[500,650,800,950,1100],wideX:2,wideZ:2},
+  {id:"berlin",xs:[3880,4090,4300,4510,4720],zs:[640,790,940,1090,1240],wideX:-1,wideZ:2},
+];
+export const berlin=towns[1];
+const outside=(t:Town,x:number,z:number)=>hypot(max(t.xs[0]-x,x-t.xs[t.xs.length-1],0),max(t.zs[0]-z,z-t.zs[t.zs.length-1],0));
+const townMask=(t:Town,x:number,z:number)=>1-smoothstep(outside(t,x,z),60,230);
+/** How much of a town there is at a point, 0 to 1. */
+export const cityMask=(x:number,z:number)=>x<2400?townMask(towns[0],x,z):townMask(berlin,x,z);
+export const townAt=(x:number,z:number,room=0)=>towns.find(t=>outside(t,x,z)<=room);
+/** The hill behind the city that carries the big letters. Its steep side looks at the streets. */
+export const signHill={x:720,z:-150,high:118};
+const hill=(x:number,z:number)=>{const u=(x-signHill.x)/158,v=(z-signHill.z)/(z>signHill.z?92:128),q=u*u+v*v;return q>12?0:signHill.high*exp(-q/2)};
 /** Open farmland, where rice plots replace woodland. */
 export function fieldMask(x:number,z:number){
   const plain=smoothstep(x,-880,-760)*(1-smoothstep(x,380,440))*smoothstep(z,470,560)*(1-smoothstep(z,1330,1430));
@@ -69,7 +82,7 @@ function naturalHeight(x:number,z:number,withMound=true){
   if(x<wildX+wildHalf-26&&abs(z)<wildHalf-26)return -20;
   const snow=snowMask(x,z),desert=desertMask(x,z),valley=valleyMask(x,z);
   const h=snow>=1||desert>=1||valley>=1?0:homeland(x,z);
-  return finishLand(x,z,h,snow,desert,valley)+(withMound?mound(x,z):0);
+  return finishLand(x,z,h,snow,desert,valley)+(withMound?mound(x,z):0)+hill(x,z);
 }
 /** The first country: hills, the plain, the city plateau and its coast. */
 function homeland(x:number,z:number){
@@ -94,7 +107,9 @@ function finishLand(x:number,z:number,h:number,snow:number,desert:number,valley:
   }
   if(valley>0)h=mix(h,20+16*fbm(x/380+1,z/380+5,3)+70*smoothstep(abs(z-1020),470,760)+3*fbm(x/70,z/70,2),valley);
   // High ground closes the world in the north and east.
-  h+=smoothstep(max(x,-z),3780,4060)*(80+130*fbm(x/300,z/300,3));
+  h+=smoothstep(max(x,-z),4760,5080)*(80+130*fbm(x/300,z/300,3));
+  // The second town stands on a plain of its own.
+  if(x>3400)h=mix(h,cityArea.height,townMask(berlin,x,z));
   // The western edge runs out into the sea, except where the wild coast stands.
   h=mix(h,-13,smoothstep(-x,2230,2520));
   const inside=abs(z)-wildHalf,border=wildX+wildHalf;
@@ -172,6 +187,14 @@ const plans:Plan[]=[
   {name:"Hanami Boulevard",kind:"avenue",points:[[500,1100],[450,1216],[402,1336],[338,1446],[300,1562]],grade:.07},
   // Hairpins with the city below.
   {name:"Hoshina Skyline",kind:"lane",points:[[800,500],[826,392],[742,286],[604,212],[498,282],[392,236],[292,318],[306,436],[186,520],[46,610]],grade:.1},
+  // East: over the plain to the second town, back through the desert, and up along the ridge.
+  {name:"Spree Link",kind:"main",points:[[3420,1040],[3620,1012],[3770,948],[3880,940]]},
+  {name:"Salt Flats Road",kind:"main",points:[[3300,-1080],[3690,-1180],[4120,-1070],[4430,-720],[4500,-250],[4390,190],[4300,430],[4300,640]]},
+  {name:"Eagle Ridge Road",kind:"lane",points:[[4720,940],[4870,820],[4905,570],[4800,320],[4930,60],[4810,-240],[4900,-520],[4700,-800],[4430,-720]],grade:.1},
+  // North: hairpins through the snow to the highest road of all, and down the far side.
+  {name:"Tengu Climb",kind:"lane",points:[[420,-3290],[300,-3510],[610,-3670],[250,-3850],[640,-4010],[270,-4200],[720,-4350],[1160,-4430],[1610,-4310],[1990,-3980],[2070,-3500],[1970,-2990],[1900,-2420]],grade:.096},
+  // Up the hill behind the letters, with the whole city below.
+  {name:"Tollywood Drive",kind:"lane",points:[[742,286],[872,214],[960,104],[1010,-40],[940,-170],[1000,-290],[880,-352],[760,-300],[640,-330],[560,-240],[640,-176],[720,-150]],grade:.1},
   // Into the middle of the loop bridge, where the cars meet.
   {name:"Apex Meet",kind:"lane",points:[[1610,640],[1642,592],[1690,562],[1768,556]],lift:[null,18.4,18.2,18.2]},
 ];
@@ -182,6 +205,11 @@ for(let i=0;i<5;i++){
   plans.push({name:["Kita-dori","Matsuri-dori","Hoshina Avenue","Ginza-dori","Minami-dori"][i],kind,straight:true,points:steps.map(x=>[x,line] as [number,number])});
 }
 
+{
+  const names={x:["Warschauer Straße","Kastanienallee","Friedrichsweg","Bergmannstraße","Ostring"],z:["Linienstraße","Torstraße","Karl-Allee","Oranienstraße","Uferstraße"]};
+  berlin.xs.forEach((x,i)=>plans.push({name:names.x[i],kind:"street",straight:true,points:berlin.zs.map(z=>[x,z] as [number,number])}));
+  berlin.zs.forEach((z,i)=>plans.push({name:names.z[i],kind:i===berlin.wideZ?"avenue":"street",straight:true,points:berlin.xs.map(x=>[x,z] as [number,number])}));
+}
 const jointKey=(p:readonly number[])=>p[0]+","+p[1];
 const jointUse=new Map<string,number>();
 for(const plan of plans)for(const p of plan.points)jointUse.set(jointKey(p),(jointUse.get(jointKey(p))??0)+1);
@@ -274,7 +302,7 @@ function buildRoads():OpenRoad[]{
   const at=(r:number,i:number)=>Math.round(traced[r].xs[i])+","+Math.round(traced[r].zs[i]);
   plans.forEach((_,r)=>traced[r].joints.forEach(i=>{
     const x=traced[r].xs[i],z=traced[r].zs[i],key=at(r,i),level=levels.get(key);
-    const gate=x<-2060,pinned=gate||x>=cityArea.west-1&&x<=cityArea.east+1&&z>=cityArea.north-1&&z<=cityArea.south+1,fixed=gate?gateHeight:cityArea.height;
+    const gate=x<-2060,pinned=gate||!!townAt(x,z,1),fixed=gate?gateHeight:cityArea.height;
     if(level){level.y=pinned?fixed:(level.y*level.n+profiles[r].y[i])/(level.n+1);level.n++}
     else levels.set(key,{y:pinned?fixed:profiles[r].y[i],n:1,pinned});
   }));
@@ -621,18 +649,18 @@ export function terrainAt(x:number,z:number){
 }
 export const shoulder=2.6;
 /** Raised pavement around each city block. */
-export type Block={west:number;east:number;north:number;south:number;park:boolean};
-export const cityBlocks:Block[]=[];
-{
-  const edge=(line:number)=>(line===2?halfWidth.avenue:halfWidth.street)+.3,at=(line:number)=>cityArea.west+line*cityArea.block;
-  for(let row=0;row<4;row++)for(let col=0;col<4;col++)
-    cityBlocks.push({west:at(col)+edge(col),east:at(col+1)-edge(col+1),north:at(row)+edge(row),south:at(row+1)-edge(row+1),park:row===2&&col===1});
-}
+export type Block={west:number;east:number;north:number;south:number;park:boolean;town:Town["id"]};
+export const cityBlocks:Block[]=towns.flatMap(t=>{
+  const half=(wide:boolean)=>(wide?halfWidth.avenue:halfWidth.street)+.3,out:Block[]=[];
+  for(let row=0;row<t.zs.length-1;row++)for(let col=0;col<t.xs.length-1;col++)
+    out.push({west:t.xs[col]+half(col===t.wideX),east:t.xs[col+1]-half(col+1===t.wideX),north:t.zs[row]+half(row===t.wideZ),south:t.zs[row+1]-half(row+1===t.wideZ),park:t.id==="hoshina"?row===2&&col===1:row===3&&col===2,town:t.id});
+  return out;
+});
 export const pavement=cityArea.height+.14;
 export function blockAt(x:number,z:number){
-  const col=floor((x-cityArea.west)/cityArea.block),row=floor((z-cityArea.north)/cityArea.block);
-  if(col<0||row<0||col>3||row>3)return;
-  const block=cityBlocks[row*4+col];
+  const second=x>2400,t=towns[second?1:0],n=t.xs.length-1,m=t.zs.length-1;if(x<t.xs[0]||x>t.xs[n]||z<t.zs[0]||z>t.zs[m])return;
+  let col=0,row=0;while(col<n-1&&x>t.xs[col+1])col++;while(row<m-1&&z>t.zs[row+1])row++;
+  const block=cityBlocks[(second?16:0)+row*n+col];
   return x>=block.west&&x<=block.east&&z>=block.north&&z<=block.south?block:undefined;
 }
 /** Height between two road points on a curve, so the slope never changes in a step. */
@@ -658,7 +686,9 @@ export function openSurface(x:number,z:number,at=onGround):"asphalt"|"grass"|"co
 }
 
 export type OpenSolid={x:number;z:number;halfX:number;halfZ:number};
-export type Building=OpenSolid&{y:number;height:number;style:number;tint:number};
+export type Building=OpenSolid&{y:number;height:number;style:number;tint:number;
+  /** A house in the second town, which builds in a manner of its own. */
+  berlin?:boolean};
 export const openBuildings:Building[]=[];
 for(let row=0;row<4;row++)for(let col=0;col<4;col++){
   const cx=cityArea.west+(col+.5)*cityArea.block,cz=cityArea.north+(row+.5)*cityArea.block;
@@ -670,12 +700,38 @@ for(let row=0;row<4;row++)for(let col=0;col<4;col++){
     const along=-45+lot*30,setback=48.5,half=10+hash(id,3)*3.6,depth=9+hash(id,9)*3.5;
     if(abs(along)>40&&side%2)continue;
     const horizontal=side<2,sign=side%2?1:-1;
-    const height=9+seed*13+core*core*(24+hash(id,5)*66);
+    const height=9+seed*13+core*core*(24+hash(id,5)*66),x=cx+(horizontal?along:sign*(setback+4-depth*.35)),z=cz+(horizontal?sign*(setback+4-depth*.35):along),halfX=horizontal?half:depth,halfZ=horizontal?depth:half;
+    // The rows of two streets meet at the corner, and only one of them can have the plot.
+    if(openBuildings.some(b=>abs(b.x-x)<b.halfX+halfX-2&&abs(b.z-z)<b.halfZ+halfZ-2))continue;
     openBuildings.push({
-      x:cx+(horizontal?along:sign*(setback+4-depth*.35)),z:cz+(horizontal?sign*(setback+4-depth*.35):along),
-      halfX:horizontal?half:depth,halfZ:horizontal?depth:half,y:cityArea.height-1,height:height+1,style:floor(hash(id,11)*4),tint:hash(id,13),
+      x,z,halfX,halfZ,y:cityArea.height-1,height:height+1,style:floor(hash(id,11)*4),tint:hash(id,13),
     });
   }
+}
+/** A yellow train runs on steel legs above Friedrichsweg, from one end of the second town to the other. */
+export const elevated={x:4300,from:556,to:1330,y:cityArea.height+7.6};
+/** Its columns stand on both kerbs, except where a street crosses. */
+export function railColumns():OpenSolid[]{
+  const out:OpenSolid[]=[];for(let z=elevated.from;z<=elevated.to;z+=18)if(!berlin.zs.some((c,i)=>abs(c-z)<(i===berlin.wideZ?halfWidth.avenue:halfWidth.street)+2.2))for(const s of [-1,1])out.push({x:elevated.x+s*(halfWidth.street+.75),z,halfX:.32,halfZ:.32});return out;
+}
+/** The tower at the end of Karl-Allee. */
+export const tvTower={x:4838,z:1006,high:214};
+/** Courtyards of the second town: clear ground inside each block, for cars and whatever gathers there. */
+export const courtyards:{x:number;z:number;halfX:number;halfZ:number}[]=[];
+// Houses stand wall to wall along the pavement, with a narrow alley now and then.
+for(const [n,b] of cityBlocks.entries()){
+  if(b.town!=="berlin"||b.park)continue;const walk=4.3,deep=12.6;
+  const put=(x:number,z:number,halfX:number,halfZ:number,height:number)=>{const id=openBuildings.length+1;openBuildings.push({x,z,halfX,halfZ,y:cityArea.height-1,height:height+1,style:floor(hash(id,11)*4),tint:hash(id,13),berlin:true})};
+  const row=(from:number,to:number,place:(mid:number,half:number,height:number)=>void,salt:number)=>{
+    let at=from;for(let k=0;at<to-9&&k<20;k++){let wide=12+hash(n*31+k,salt)*11;if(to-at-wide<10)wide=to-at;place(at+wide/2,wide/2,17+hash(n*17+k,salt+5)**1.3*22);at+=wide+(hash(n*7+k,salt+9)>.86?4.2:0)}
+  };
+  const w=b.west+walk,e=b.east-walk,a=b.north+walk,c=b.south-walk;
+  row(w,e,(m,h,y)=>put(m,a+deep/2,h,deep/2,y),1);row(w,e,(m,h,y)=>put(m,c-deep/2,h,deep/2,y),2);
+  row(a+deep+.5,c-deep-.5,(m,h,y)=>put(w+deep/2,m,deep/2,h,y),3);row(a+deep+.5,c-deep-.5,(m,h,y)=>put(e-deep/2,m,deep/2,h,y),4);
+  const x=(w+e)/2,z=(a+c)/2,room={x:(e-w)/2-deep-3,z:(c-a)/2-deep-3};
+  // Behind the front row either a tall block rises or the yard stays open.
+  if(hash(n,77)>.42)for(const s of hash(n,78)>.5?[-1,1]:[hash(n,79)>.5?1:-1])put(x+s*room.x*.52,z,room.x*.24,room.z*.50,46+hash(n,80+s)*52);
+  else courtyards.push({x,z,halfX:room.x,halfZ:room.z});
 }
 /** Skyscrapers around the old grid. Their glass is drawn by a shader of its own. */
 export type Tower=OpenSolid&{y:number;height:number;shape:0|1|2|3;tone:number;seed:number};
@@ -687,6 +743,7 @@ export const openTowers:Tower[]=[];
   for(let n=0;n<9;n++)spots.push([1152,545+n*60]);
   for(let n=0;n<8;n++)spots.push([449-(n%2)*8,560+n*62]);
   for(const [x,z] of [[1330,560],[1390,540],[1345,900],[1400,930],[1150,1200],[1080,1215],[980,1222],[880,1208],[620,1225],[700,1212],[560,392],[690,384],[930,392],[1050,384]])spots.push([x,z]);
+  for(const [x,z] of [[3960,566],[4180,560],[4420,566],[4620,560],[3806,700],[3800,1120],[4010,1316],[4220,1322],[4460,1318],[4650,1312],[4800,1180]])spots.push([x,z]);
   spots.forEach(([x,z],n)=>{
     const seed=hash(n*13+5,n*7),halfX=10.5+hash(n,21)*6,halfZ=10.5+hash(n,22)*6,height=66+hash(n,23)**1.5*150;
     for(const [i,j] of [[0,0],[-1,-1],[1,-1],[-1,1],[1,1],[0,1],[0,-1],[1,0],[-1,0]]){const hit=nearestRoad(x+i*halfX,z+j*halfZ);if(hit&&hit.edge<4.5)return}
@@ -756,6 +813,7 @@ export const openPoles:Pole[]=[];
   line("Ember Valley Loop",300,4300,42,1,"utility",2.6);line("Cape Road",30,1320,42,-1,"utility",2.6);line("Red Dune Highway",60,3800,46,1,"utility",6);line("Frost Summit Climb",40,1500,42,-1,"utility",2.8);line("Snowline Road",40,1600,42,1,"utility",2.8);
   for(const name of ["Chuo Boulevard","Hoshina Avenue"])for(const side of [-1,1] as const)line(name,24,600,31,side,"lamp",1.1);
   for(const side of [-1,1] as const)line("Hanami Boulevard",30,480,34,side,"lamp",1.2);
+  for(const name of ["Karl-Allee","Friedrichsweg","Kastanienallee","Bergmannstraße","Torstraße","Oranienstraße","Linienstraße","Uferstraße","Warschauer Straße","Ostring"])for(const side of [-1,1] as const)line(name,20,830,28,side,"lamp",1.1);
   for(const name of ["Nishi Street","Hikari Street","Ginza-dori"])line(name,30,600,42,1,"utility",1);
 }
 export type Tree={x:number;z:number;y:number;height:number;kind:0|1|2|3|4;turn:number;tone:number};
@@ -823,8 +881,56 @@ const coastLine=(x:number)=>{
   while(high-low>1){const m=(low+high)>>1;if(coastRoad.x[m]<x)low=m;else high=m}
   return coastRoad.z[low];
 };
+/** The nine letters on the hill, each on its own piece of ground, looking down on the city. */
+export const signLetters=(()=>{
+  const text="TOLLYWOOD",wide=[11,12.5,9.5,9.5,11.5,15.5,12.5,12.5,12].map(w=>w*1.75),gap=4.6,total=wide.reduce((a,b)=>a+b,0)+gap*(wide.length-1),level=terrainAt(signHill.x,signHill.z)-36;let at=signHill.x-total/2;
+  return [...text].map((letter,i)=>{
+    const x=at+wide[i]/2;at+=wide[i]+gap;
+    // Down the slope from the top until the ground is as low as it should be.
+    let z=signHill.z;while(z<signHill.z+190&&terrainAt(x,z)>level-3*sin(i*.9))z+=.5;
+    return {letter,x,z,y:min(terrainAt(x-wide[i]/2,z),terrainAt(x+wide[i]/2,z),terrainAt(x,z)),wide:wide[i],high:26,lean:(hash(i,91)-.5)*.05};
+  });
+})();
+export type PropKind="pumpjack"|"cactus"|"turbine"|"solar"|"oiltank"|"barn"|"haybale"|"greenhouse"|"watertower"|"silo"|"cabin"|"lift"|"snowfence"|"container"|"umbrella"|"vines"|"tractor"|"tent"|"picnic"|"rocks"|"parkmeter";
+export type RegionProp={kind:PropKind;x:number;y:number;z:number;yaw:number;size:number;tone:number;solid:boolean};
+/** What stands about in each part of the country, and would look wrong in any other. */
+export const regionProps:RegionProp[]=[];
+{
+  const body:Partial<Record<PropKind,[number,number]>>={pumpjack:[3.4,1.5],turbine:[1.7,1.7],oiltank:[5.2,5.2],barn:[7.4,5.2],haybale:[.8,.7],greenhouse:[3.3,8.3],watertower:[2.6,2.6],silo:[2.2,2.2],cabin:[4.6,3.8],container:[1.3,3.1],tractor:[1.1,1.9],rocks:[1.6,1.3],solar:[1.9,1.1],picnic:[1,1],lift:[.6,.6]};
+  const taken=new Map<number,OpenSolid[]>(),cell=(x:number,z:number)=>cellKey(floor(x/64),floor(z/64));
+  for(const o of [...openHouses,...openBuildings,...openPoles,...landmarkSolids,...padSolids,...deckPiers,...openTowers])for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const k=cell(o.x+a*64,o.z+b*64),l=taken.get(k);if(l)l.push(o);else taken.set(k,[o])}
+  const add=(kind:PropKind,x:number,z:number,yaw:number,size=1,tone=hash(x|0,z|0))=>{regionProps.push({kind,x,y:terrainAt(x,z),z,yaw,size,tone,solid:!!body[kind]});const w=body[kind];if(w){const q=max(...w)*size,o={x,z,halfX:q,halfZ:q},k=cell(x,z),l=taken.get(k);if(l)l.push(o);else taken.set(k,[o])}};
+  const free=(x:number,z:number,room:number)=>!(taken.get(cell(x,z))??[]).some(o=>abs(o.x-x)<o.halfX+room&&abs(o.z-z)<o.halfZ+room)&&!nearPad(x,z,room+3)&&!inWild(x,z)&&lakeShore(x,z)>1.15;
+  /** Goes along the roads and puts things beside them where the country is right for it. */
+  const along=(kind:PropKind,every:number,from:number,to:number,where:(x:number,z:number)=>boolean,salt:number,level=5)=>{
+    const room=max(...(body[kind]??[.5]))+1.2;
+    for(const [r,road] of openRoads.entries()){if(road.kind==="street"||road.kind==="avenue")continue;let due=every*hash(r,salt);
+      for(let i=6;i<road.x.length-6;i++){if(road.s[i]<due)continue;due+=every*(.55+.9*hash(r*977+i,salt));if(road.deck[i]||road.tunnel[i])continue;
+        const side=hash(i,salt+r)>.5?1:-1,out=from+(to-from)*hash(i*3,salt+7)+room,p=beside(road,i,side,out),hit=nearestRoad(p.x,p.z,onGround);if(!where(p.x,p.z)||hit&&hit.edge<room+1.5||!free(p.x,p.z,room))continue;
+        const y=terrainAt(p.x,p.z);if(y<2.5||max(abs(terrainAt(p.x+room,p.z)-y),abs(terrainAt(p.x,p.z+room)-y),abs(terrainAt(p.x-room,p.z)-y),abs(terrainAt(p.x,p.z-room)-y))>level*.25+room*.16)continue;
+        add(kind,p.x,p.z,kind==="container"||kind==="greenhouse"||kind==="vines"?p.yaw:p.yaw+(hash(i,salt+3)-.5)*1.2,.9+.25*hash(i,salt+5));
+      }}
+  };
+  const dry=(x:number,z:number)=>desertMask(x,z)>.75,cold=(x:number,z:number)=>snowMask(x,z)>.75,farm=(x:number,z:number)=>fieldMask(x,z)>.6,green=(x:number,z:number)=>valleyMask(x,z)>.7&&cityMask(x,z)<.05,shore=(x:number,z:number)=>z>1380&&z<1660&&x>-1600&&x<2100;
+  along("pumpjack",330,16,70,(x,z)=>dry(x,z),11);along("oiltank",900,22,60,(x,z)=>dry(x,z)&&x>3000,12);along("cactus",36,4,60,dry,13,9);along("rocks",120,5,40,(x,z)=>dry(x,z)||cold(x,z),14,9);
+  along("barn",620,20,60,(x,z)=>green(x,z)||farm(x,z),15);along("silo",760,16,50,(x,z)=>green(x,z)||farm(x,z),16);along("haybale",70,6,55,(x,z)=>green(x,z)||farm(x,z),17);along("tractor",560,8,30,(x,z)=>green(x,z)||farm(x,z),18);
+  along("greenhouse",170,12,46,farm,19);along("vines",46,10,70,green,20,7);along("watertower",900,18,55,(x,z)=>farm(x,z)||green(x,z)||dry(x,z)||x<-500&&z>200&&z<1300,21);
+  along("cabin",430,14,44,cold,22);along("snowfence",95,6,16,cold,23,9);along("container",150,7,26,(x,z)=>shore(x,z)&&x>-700,24);along("umbrella",42,20,80,(x,z)=>shore(x,z)&&z>1560,25,8);
+  along("tent",700,16,40,(x,z)=>cityMask(x,z)<.05&&!dry(x,z)&&!cold(x,z)&&z<300,26);along("picnic",420,7,16,(x,z)=>cityMask(x,z)<.05&&!dry(x,z)&&!cold(x,z),27);
+  // Wind turbines stand on the high ground by the salt flats, and a field of solar panels below them.
+  for(const [x,z] of [[3560,-760],[3760,-840],[3960,-760],[3640,-1400],[3900,-1380],[4180,-1330],[4640,-1060],[4680,-380],[4660,-80],[4700,180],[4180,-420],[4240,-120],[3980,-60],[4990,360],[5000,-420]]as const){const hit=nearestRoad(x,z);if((!hit||hit.edge>14)&&free(x,z,4))add("turbine",x,z,.6+hash(x,z)*.3)}
+  for(let i=0;i<14;i++)for(let j=0;j<6;j++){const x=4020+i*5.2,z=-900+j*8.4,hit=nearestRoad(x,z);if(!hit||hit.edge>8)add("solar",x,z,0)}
+  // A chair lift climbs from the road to the ridge above it.
+  for(const [ax,az,bx,bz] of [[-360,-2980,-940,-3060],[820,-3200,1180,-3560]] as const)for(let k=0;k<=9;k++){const x=mix(ax,bx,k/9),z=mix(az,bz,k/9),hit=nearestRoad(x,z);if(!hit||hit.edge>2.5)add("lift",x,z,Math.atan2(bx-ax,bz-az))}
+}
+export const propSolids:OpenSolid[]=[
+  ...regionProps.filter(p=>p.solid).flatMap(p=>{const [w,d]=({pumpjack:[1.5,3.4],turbine:[1.7,1.7],oiltank:[5.2,5.2],barn:[7.2,5],haybale:[.7,.7],greenhouse:[3.2,8.2],watertower:[2.3,2.3],silo:[2.1,2.1],cabin:[4.4,3.6],container:[1.25,3.05],tractor:[1,1.8],rocks:[1.3,1.1],solar:[1.8,1],picnic:[.9,.9],lift:[.4,.4]} as Record<string,[number,number]>)[p.kind];return turnedSolid(p.x,p.z,w*p.size,d*p.size,p.yaw)}),
+  ...signLetters.map(l=>({x:l.x,z:l.z,halfX:l.wide/2,halfZ:1.2})),
+  // Columns of the elevated railway, and the foot of the tower at the end of the avenue.
+  ...railColumns(),{x:tvTower.x,z:tvTower.z,halfX:8.5,halfZ:8.5},
+];
 const houseCells=new Map<number,OpenSolid[]>();
-for(const solid of [...openHouses,...openBuildings,...openPoles,...landmarkSolids,...padSolids,...deckPiers,...openTowers,...gardenSolids]){
+for(const solid of [...propSolids,...openHouses,...openBuildings,...openPoles,...landmarkSolids,...padSolids,...deckPiers,...openTowers,...gardenSolids]){
   for(let a=floor((solid.x-solid.halfX-6)/treeTile);a<=floor((solid.x+solid.halfX+6)/treeTile);a++)
     for(let b=floor((solid.z-solid.halfZ-6)/treeTile);b<=floor((solid.z+solid.halfZ+6)/treeTile);b++){
       const key=cellKey(a,b),list=houseCells.get(key);if(list)list.push(solid);else houseCells.set(key,[solid]);
@@ -837,7 +943,7 @@ export function treesIn(a:number,b:number):Tree[]{
   const list:Tree[]=(avenueTrees.get(key)??[]).slice(),step=6.4,solids=houseCells.get(key)??[];
   for(let n=0;n<100;n++){
     const u=n%10,v=floor(n/10),id=hash(a*131+u,b*137+v),x=a*treeTile+(u+.1+.8*id)*step,z=b*treeTile+(v+.1+.8*hash(a*71+u,b*53+v+900))*step;
-    if(abs(x)>worldHalf-8||abs(z)>worldHalf-8||inWild(x,z)||nearPad(x,z,5)||Math.abs(x+350)<45&&z>1580&&z<1710)continue;
+    if(abs(x-signHill.x)<150&&z>signHill.z-6&&z<signHill.z+150||abs(x)>worldHalf-8||abs(z)>worldHalf-8||inWild(x,z)||nearPad(x,z,5)||Math.abs(x+350)<45&&z>1580&&z<1710)continue;
     const snow=snowMask(x,z),desert=desertMask(x,z);if(desert>.35&&hash(a*5+u,b*9+v)>.05)continue;
     const city=cityMask(x,z),field=fieldMask(x,z),woods=smoothstep(fbm(x/170+40,z/170,3),.36,.54);
     const hit=nearestRoad(x,z),edge=hit?.edge??99;
@@ -1006,15 +1112,19 @@ const capeTour=loop([[1120,1430],[1840,1390],[1960,1160],[1540,1060],[1100,950],
 const skyTour=loop([[260,818],[725,650],[1180,648],[1610,640],[1585,520],[1390,762],[950,800],[650,800]]);
 const bayTour=loop([[402,1336],[540,1768],[1040,1800],[1380,1650],[1840,1390],[1960,1160],[1540,1060],[1100,950],[950,1100],[650,1100]]);
 const eastTour=loop([[1255,690],[1250,985],[1200,1220],[1120,1430],[676,1470],[402,1336],[500,800,18],[650,650,18],[800,650,18],[950,500,18]]);
+const berlinTour=loop([[3880,790,18],[4300,790,18],[4720,790,18],[4720,1090,18],[4300,1090,18],[3880,1090,18]]);
+const alleeTour=loop([[3880,940,18],[4300,940,18],[4510,940,18],[4510,640,18],[4090,640,18],[4090,1240,18],[3880,1240,18]]);
+const farEastTour=loop([[3420,1040],[3880,940,18],[4300,940,18],[4300,640,18],[4390,190],[4430,-720],[3300,-1080],[2960,-560],[1622,100],[2010,40],[3080,760]]);
 const cityTour=loop([[650,650,18],[800,650,18],[950,650,18],[950,800,18],[950,950,18],[800,950,18],[650,950,18],[650,800,18]]);
 export const circuits=[
   circuit(grandTour[0],0),circuit(grandTour[1],1),circuit(coastTour[0],0),circuit(coastTour[1],1),
   circuit(passTour[0],0),circuit(passTour[1],1),circuit(cityTour[0],1),circuit(cityTour[1],1),
   circuit(northTour[0],0),circuit(northTour[1],1),circuit(valleyTour[0],0),circuit(valleyTour[1],1),circuit(capeTour[0],0),circuit(capeTour[1],1),
   circuit(skyTour[0],0),circuit(skyTour[1],1),circuit(bayTour[0],0),circuit(bayTour[1],1),circuit(eastTour[0],0),circuit(eastTour[1],0),
+  circuit(berlinTour[0],0),circuit(berlinTour[1],0),circuit(alleeTour[0],0),circuit(alleeTour[1],0),circuit(farEastTour[0],0),circuit(farEastTour[1],1),
 ];
-const shares=[0,1,2,3,8,9,4,5,14,15,6,7,10,11,16,17,18,19,12,13,0,1,14,16];
-export const openTraffic=288;
+const shares=[0,1,2,3,8,9,4,5,14,15,6,7,10,11,16,17,18,19,12,13,0,1,14,16,20,21,22,23,24,25];
+export const openTraffic=360;
 /** Cars that stand: rows at the meet and a few at the shops of the filling stations. */
 export const openParked:(Spot&{y:number;yaw:number})[]=[];
 for(const pad of pads){
@@ -1025,6 +1135,16 @@ for(const pad of pads){
     if(hash(k*7+out*3,pad.side*11+4)<.34||abs(k)===1&&out<12)continue;
     put(k*4,out,Math.PI/2*pad.side*turn+(hash(k,pad.side+out)-.5)*.07);
   }
+}
+/** Parking lots: rows of bays in open yards, with whoever left their car there. */
+export const parkingLots:{x:number;z:number;halfX:number;halfZ:number;bays:number}[]=[];
+{
+  const lot=(x:number,z:number,halfX:number,halfZ:number)=>{
+    const bays=floor((halfX*2-4)/2.9);if(bays<4||halfZ<8.5)return;const n=parkingLots.length;parkingLots.push({x,z,halfX,halfZ,bays});
+    for(let k=0;k<bays;k++)for(const s of [-1,1])if(hash(n*53+k,s+61)<.42)openParked.push({x:x-halfX+2+(k+.5)*2.9,z:z+s*(halfZ-3.1),y:pavement,yaw:(s>0?0:Math.PI)+(hash(k,n+s)-.5)*.05});
+  };
+  for(const y of courtyards)lot(y.x,y.z,min(y.halfX,34),min(y.halfZ,15));
+  for(const [i,b] of cityBlocks.entries())if(b.town==="hoshina"&&!b.park&&i%2===1)lot((b.west+b.east)/2,(b.north+b.south)/2,26,14);
 }
 export const openVehicles=openTraffic+openParked.length;
 /** Each vehicle's round and its place in the row on it, worked out once. */
@@ -1076,6 +1196,11 @@ export const openPlaces:(Spot&{name:string;note:string})[]=[
   {name:"Higashi Underpass",x:1255,z:690,y:17.4,note:"Below the expressway and the valley road"},
   {name:"Hanami Boulevard",x:450,z:1216,y:17,note:"Cherry blossom down to the sea"},
   {name:"Skyline Drive",x:604,z:212,note:"Sweeping bends above the city"},
+  {name:"Berlin",x:4090,z:940,y:18,note:"Old houses, high-rises and the TV tower"},
+  {name:"Tollywood Hill",x:742,z:286,note:"The climb up to the big letters"},
+  {name:"Tengu Climb",x:420,z:-3290,note:"Hairpins to the highest road of all"},
+  {name:"Salt Flats",x:4120,z:-1070,note:"Oil pumps and wind turbines"},
+  {name:"Eagle Ridge",x:4905,z:570,note:"Up and down along the eastern edge"},
   ...fuelStations.map(p=>{const at=beside(p.road,p.mid,p.side,-p.road.half);return {name:"Apex Fuel · "+p.name,x:at.x,z:at.z,y:at.y,note:"Filling station, open all day"}}),
   ...wildPlaces.filter(p=>p.name!=="Base Camp"||true).map(p=>({...p})),
 ];
@@ -1083,7 +1208,10 @@ export function openRegion(x:number,z:number){
   if(inWild(x,z))return wildRegion(x,z);
   if(x<-1760&&abs(z-20)<260)return "Wild Coast";
   if(snowMask(x,z)>.5)return "Frost Summit";
-  if(desertMask(x,z)>.5)return x>2900?"Red Dunes":"Mesa Country";
+  if(townAt(x,z,60)===berlin)return "Berlin";
+  if(hypot(x-signHill.x,z-signHill.z)<330)return "Tollywood Hill";
+  if(x>4650&&z<900)return "Eagle Ridge";
+  if(desertMask(x,z)>.5)return x>3600?"Salt Flats":x>2900?"Red Dunes":"Mesa Country";
   if(valleyMask(x,z)>.5)return "Ember Valley";
   if(z<-1500)return "Pine Hollow";
   if(hypot(x-loopBridge.x,z-loopBridge.z)<115)return "Loop Bridge";

@@ -1,4 +1,5 @@
-import {cityFacades,facadeMaterial} from "./Facades";
+import {createRegions} from "./Regions";
+import {cityWalls,facadeMaterial,facadeParts} from "./Facades";
 import {tinyScenery} from "./RearView";
 import {coastLife} from "./CoastLife";
 import {useEffect,useMemo,useRef} from "react";
@@ -20,8 +21,8 @@ import {natureScans,townScans,useScans,type Scan,type Scans} from "./Scans";
 import {grovePictures,nearTrees,shadowReach} from "./Woods";
 import {createRoadReflection,roadFinish,roadVehicle} from "./WetRoad";
 import {useSurfaceMaps} from "./SurfaceMaps";
-import {houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
-import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
+import {berlinShops,houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
+import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,handOver,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
 import {openBuildings,openTunnelBlend,smoothstep,nearPad,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
 
 import {inWild} from "./WildMap";
@@ -220,7 +221,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   // Props share one material, split into 512 m cells for culling.
   const night={value:0},props=keep(weathered(new T.MeshStandardMaterial({vertexColors:true,roughness:.78,metalness:.02}),night,{concrete:scan("concrete"),relief:scan("concrete-normal")}));
   const solids:T.Mesh[]=[];
-  const solid=(g:T.BufferGeometry,m:T.Material=props)=>{keep(g);const mesh=new T.Mesh(g,m);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh);return mesh};
+  const solid=(g:T.BufferGeometry,m:T.Material=props)=>{keep(g);if(!g.boundingSphere)g.computeBoundingSphere();const mesh=new T.Mesh(handOver(g),m);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh);return mesh};
   roadsideGeometry().forEach(g=>solid(g));
   const updateCoast=coastLife(world,keep,props,shared.time);
   const signs=signGeometry();solid(signs.posts);keep(signs.map);keep(signs.signs);
@@ -247,6 +248,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   pool.onBeforeCompile=(s:Shader)=>{s.uniforms.time=shared.time;s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 poolAt;").replace("#include <begin_vertex>","#include <begin_vertex>\npoolAt=position;");
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 poolAt;uniform float time;"+noiseGlsl).replace("#include <normal_fragment_maps>","normal=normalize(normal+(viewMatrix*vec4(landNoise(poolAt.xz*1.6+time*.35)-.5,0.,landNoise(poolAt.zx*1.5-time*.3)-.5,0.)).xyz*.07);")};
   const pondMesh=new T.Mesh(keep(pondGeometry()),pool);pondMesh.receiveShadow=true;world.add(pondMesh);
+  const regions=createRegions(world,keep,props,night,shared.time);
   const people=createPeople(world,keep,shared.time),petals=createPetals(world,keep,shared.time),voyagers=createVoyagers(world,keep,shared.time,night);
   // The town: scanned walls, rooms behind shop glass and tiled roofs.
   const town=townGeometry(openBuildings,true),homes=houseGeometry();
@@ -254,10 +256,22 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const heads=keep(new T.InstancedMesh(keep(new T.BoxGeometry(.8,.05,.32)),lampGlow,lampPosts.length)),head=new T.Matrix4();
   lampPosts.forEach((p,i)=>heads.setMatrixAt(i,head.makeRotationY(p.yaw).setPosition(p.x+Math.cos(p.yaw)*2.1,p.y+7.75,p.z-Math.sin(p.yaw)*2.1)));
   heads.computeBoundingSphere();world.add(heads);
-  const houses=cityFacades();solid(houses.walls,keep(facadeMaterial(night,shared.sun)));
-  // Small parts are only drawn where they can be made out.
-  const smallParts=houses.near.meshes(props).map(m=>{world.add(m);return keep(m)});for(const g of houses.green)solid(g);for(const g of houses.always)solid(g);
+  solid(cityWalls(),keep(facadeMaterial(night,shared.sun)));
+  // Balconies, pipes and roofs are built a block at a time as someone comes near, and given up far behind.
+  type Quarter={x:number;z:number;ids:number[];small?:T.InstancedMesh[];large?:T.Mesh[]};const quarters=new Map<string,Quarter>();
+  openBuildings.forEach((b,i)=>{const x=floor(b.x/110),z=floor(b.z/110),k=x+","+z;let q=quarters.get(k);if(!q)quarters.set(k,q={x:(x+.5)*110,z:(z+.5)*110,ids:[]});q.ids.push(i)});
+  const dressQuarters=(x:number,z:number,reach:number,all:boolean)=>{
+    let next:Quarter|undefined,best=reach;
+    for(const q of quarters.values()){
+      const d=hypot(q.x-x,q.z-z);if(!q.small){if(d<best){best=d;next=q}continue}
+      if(d>reach+420){for(const m of q.small){world.remove(m);m.dispose();m.geometry.dispose()}for(const m of q.large!){world.remove(m);m.geometry.dispose()}q.small=q.large=undefined}
+    }
+    if(!next)return false;
+    const p=facadeParts(next.ids);next.small=p.near.meshes(props);next.large=[...p.green,...p.always].map(g=>{const m=new T.Mesh(handOver(g),props);m.castShadow=m.receiveShadow=true;return m});for(const m of [...next.small,...next.large])world.add(m);
+    if(all)while(dressQuarters(x,z,reach,false));return true;
+  };
   solid(town.shops,keep(shopMaterial(keep(shopSigns()),night)));solid(town.roofs);
+  solid(town.berlinShops,keep(shopMaterial(keep(shopSigns(berlinShops)),night)));
   const pane=keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.07,metalness:.55,envMapIntensity:1.2}));
   for(const g of [...town.trim,...homes.solid])solid(g);for(const g of homes.glass)solid(g,pane).castShadow=false;
   solid(homes.tiles,keep(new T.MeshStandardMaterial({map:scan("roof"),normalMap:scan("roof-normal"),vertexColors:true,roughness:.7,normalScale:new T.Vector2(1.6,1.6)})));
@@ -390,9 +404,12 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     /** Returns true when shadow casters moved. */
     update(camera:T.Camera,s:Drive,c:Controls){
       const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);bay.position.set(camera.position.x,0,camera.position.z);
-      const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
+      const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);regions.update(camera,shared.time.value);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
-      for(const m of smallParts){const b=m.boundingSphere!;m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<(c.quality==="high"?130:c.quality==="medium"?95:45)}
+      // At most one block per frame once the drive is under way.
+      dressQuarters(camera.position.x,camera.position.z,c.quality==="high"?400:c.quality==="medium"?300:180,first);
+      const seenTo=c.quality==="high"?92:c.quality==="medium"?66:36;
+      for(const q of quarters.values())if(q.small){for(const m of q.small){const b=m.boundingSphere!;m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<seenTo}}
       for(const m of solids)if(m.material===props){const b=m.geometry.boundingSphere;if(b&&b.radius<450)m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<520}
       camera.updateMatrixWorld();matrix.multiplyMatrices((camera as T.PerspectiveCamera).projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
       const cabin=c.mode==="cockpit"||c.mode==="wide"?420:150,count=[0,0,0,0];

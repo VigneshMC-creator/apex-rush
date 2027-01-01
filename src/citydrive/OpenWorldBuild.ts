@@ -1,6 +1,6 @@
 import * as T from "three";
 import {
-  cityArea,cityBlocks,cityMask,fbm,fieldMask,openGround,openPoles,openRoads,openTunnel,nearestRoad,
+  townAt,cityArea,cityBlocks,cityMask,fbm,fieldMask,openGround,openPoles,openRoads,openTunnel,nearestRoad,
   lake,pavement,railOffset,terrainAt,terrainHeights,terrainMask,worldCell,worldGrid,worldHalf,smoothstep,type OpenRoad,
 } from "./OpenWorldMap";
 import {seededRandom} from "./LookoutCorridor";
@@ -9,19 +9,31 @@ const palette=new Map<string,readonly number[]>();
 const rgb=(name:string)=>{let c=palette.get(name);if(!c)palette.set(name,c=new T.Color(name).toArray());return c};
 /** Collects simple solids into one vertex-coloured mesh per 512 m square. */
 export class Merge{
-  // Written straight into growing buffers: this runs a million times while loading.
-  private p=new Float32Array(9216);private n=new Float32Array(9216);private k=new Float32Array(9216);private at=0;
+  // Written straight into growing buffers: this runs a million times while loading. Corners take
+  // twenty bytes each and are shared within a face, as the whole world has to fit a small laptop.
+  private p=new Float32Array(6144);private n=new Int8Array(8192);private k=new Uint8Array(8192);private i=new Uint32Array(3072);private at=0;private used=0;
   private c:readonly number[]=[1,1,1];
-  private grow(){for(const f of ["p","n","k"] as const){const next=new Float32Array(this[f].length*2);next.set(this[f]);this[f]=next}}
-  tri(a:number[],b:number[],c:number[]){
-    if(this.at+9>this.p.length)this.grow();
-    const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
-    let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;const l=Math.sqrt(x*x+y*y+z*z)||1,q=this.c;x/=l;y/=l;z/=l;
-    const {p,n,k}=this;let i=this.at;
-    for(const v of [a,b,c]){p[i]=v[0];p[i+1]=v[1];p[i+2]=v[2];n[i]=x;n[i+1]=y;n[i+2]=z;k[i]=q[0];k[i+1]=q[1];k[i+2]=q[2];i+=3}
-    this.at=i;
+  private room(corners:number,indices:number){
+    if((this.at+corners)*3>this.p.length){const p=new Float32Array(this.p.length*2),n=new Int8Array(this.n.length*2),k=new Uint8Array(this.k.length*2);p.set(this.p);n.set(this.n);k.set(this.k);this.p=p;this.n=n;this.k=k}
+    if(this.used+indices>this.i.length){const i=new Uint32Array(this.i.length*2);i.set(this.i);this.i=i}
   }
-  face(a:number[],b:number[],c:number[],d:number[]){this.tri(a,b,c);this.tri(a,c,d)}
+  private corner(v:readonly number[],x:number,y:number,z:number){
+    const {p,n,k,c}=this,a=this.at*3,b=this.at*4;p[a]=v[0];p[a+1]=v[1];p[a+2]=v[2];n[b]=x*127;n[b+1]=y*127;n[b+2]=z*127;
+    for(let q=0;q<3;q++)k[b+q]=Math.min(255,Math.max(1,Math.round(c[q]*255)));this.at++;
+  }
+  tri(a:number[],b:number[],c:number[]){
+    this.room(3,3);
+    const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2],vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+    const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx,l=Math.sqrt(x*x+y*y+z*z)||1,o=this.at;
+    for(const v of [a,b,c])this.corner(v,x/l,y/l,z/l);for(let q=0;q<3;q++)this.i[this.used++]=o+q;
+  }
+  face(a:number[],b:number[],c:number[],d:number[]){
+    this.room(4,6);
+    // The direction across both diagonals suits faces that are not quite flat as well.
+    const ux=c[0]-a[0],uy=c[1]-a[1],uz=c[2]-a[2],vx=d[0]-b[0],vy=d[1]-b[1],vz=d[2]-b[2];
+    const x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx,l=Math.sqrt(x*x+y*y+z*z)||1,o=this.at;
+    for(const v of [a,b,c,d])this.corner(v,x/l,y/l,z/l);for(const q of [0,1,2,0,2,3])this.i[this.used++]=o+q;
+  }
   quad(a:number[],b:number[],c:number[],d:number[],color:string){this.c=rgb(color);this.face(a,b,c,d)}
   /** Box centred on x,z with its base at y, turned about the vertical axis. */
   box(x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw=0,tilt=0){
@@ -46,18 +58,25 @@ export class Merge{
     for(let k=0;k<12;k++){const p=point(k*7%n+.5,1.5+rough(k,3)*2.2),r=.05+.035*rough(k,5),up=p[1]+.035;this.face([p[0]-r,up,p[2]],[p[0],up+.01,p[2]+r],[p[0]+r,up,p[2]],[p[0],up+.01,p[2]-r])}
   }
   geometry(){
-    const g=new T.BufferGeometry();
-    g.setAttribute("position",new T.BufferAttribute(this.p.slice(0,this.at),3));
-    g.setAttribute("normal",new T.BufferAttribute(this.n.slice(0,this.at),3));
-    g.setAttribute("color",new T.BufferAttribute(this.k.slice(0,this.at),3));
+    const g=new T.BufferGeometry(),k=this.k.slice(0,this.at*4),color=new T.InterleavedBuffer(k,4);
+    g.setAttribute("position",new T.BufferAttribute(this.p.slice(0,this.at*3),3));
+    g.setAttribute("normal",new T.InterleavedBufferAttribute(new T.InterleavedBuffer(this.n.slice(0,this.at*4),4),3,0,true));
+    g.setAttribute("color",new T.InterleavedBufferAttribute(color,3,0,true));
+    g.setIndex(new T.BufferAttribute(this.at<65536?Uint16Array.from(this.i.subarray(0,this.used)):this.i.slice(0,this.used),1));
     g.computeBoundingSphere();return g;
   }
 }
-const cellSize=512;
+/** Once the graphics card has a shape that never changes, the computer's own copy is let go. */
+export function handOver<G extends T.BufferGeometry>(g:G){
+  const drop=(a:{array:ArrayLike<number>;onUploadCallback:()=>void})=>{a.onUploadCallback=function(this:{array:ArrayLike<number>|null}){this.array=null}};
+  for(const a of [...Object.values(g.attributes),...(g.index?[g.index]:[])])drop(((a as T.InterleavedBufferAttribute).isInterleavedBufferAttribute?(a as T.InterleavedBufferAttribute).data:a) as never);
+  return g;
+}
 export class Cells{
   map=new Map<string,Merge>();
+  constructor(private size=512){}
   at(x:number,z:number){
-    const key=Math.floor(x/cellSize)+","+Math.floor(z/cellSize);let m=this.map.get(key);
+    const key=Math.floor(x/this.size)+","+Math.floor(z/this.size);let m=this.map.get(key);
     if(!m)this.map.set(key,m=new Merge());return m;
   }
   geometries(){return [...this.map.values()].map(m=>m.geometry())}
@@ -92,11 +111,11 @@ export function terrainTextures(){
   const n=worldGrid,data=new Float32Array(n*n);
   for(let k=0;k<data.length;k++)data[k]=terrainHeights[k]+terrainMask[k]*1e4;
   const height=new T.DataTexture(data,n,n,T.RedFormat,T.FloatType);height.needsUpdate=true;
-  const m=768,cover=new Uint8Array(m*m*4),step=worldHalf*2/m;
+  const m=960,cover=new Uint8Array(m*m*4),step=worldHalf*2/m;
   for(let j=0;j<m;j++)for(let i=0;i<m;i++){
     const x=(i+.5)*step-worldHalf,z=(j+.5)*step-worldHalf,k=(j*m+i)*4;if(z>1800||x<-2540){cover[k+3]=255;continue}const city=cityMask(x,z),field=fieldMask(x,z);
     cover[k]=255*smoothstep(fbm(x/170+40,z/170,3),.36,.54)*(1-field)*(1-city);
-    cover[k+1]=255*field;cover[k+2]=255*(1-smoothstep(Math.hypot(Math.max(cityArea.west-x,x-cityArea.east,0),Math.max(cityArea.north-z,z-cityArea.south,0)),12,46));cover[k+3]=255;
+    cover[k+1]=255*field;cover[k+2]=255*(city>.99?1:townAt(x,z,46)?townAt(x,z,12)?1:.5:0);cover[k+3]=255;
   }
   const covers=new T.DataTexture(cover,m,m);covers.minFilter=covers.magFilter=T.LinearFilter;covers.needsUpdate=true;
   return {height,covers};

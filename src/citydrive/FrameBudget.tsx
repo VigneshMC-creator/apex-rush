@@ -32,7 +32,9 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // Also runs when the scene returns after loading a model, so start over.
     setShadersWarming(true);state.look="";
     gl.shadowMap.autoUpdate=false;
-    return ()=>{
+    // The world keeps no spare copy of itself, so a lost graphics card means a fresh start.
+    const again=()=>location.reload(),canvas=gl.domElement;canvas.addEventListener("webglcontextrestored",again);
+    return ()=>{canvas.removeEventListener("webglcontextrestored",again);
       display.dispose();
       if(state.query)ctx.deleteQuery(state.query);
       state.query=null;state.active=false;

@@ -28,7 +28,7 @@ for (const car of list) {
     window.requestAnimationFrame = (cb) => { if (!on) return raf(cb); q.push(cb); return ++id; }; performance.now = () => (on ? t : now());
     window.__hold = () => { t = now(); on = true; }; window.__step = (ms) => { t += ms; const r = q; q = []; for (const cb of r) cb(t); }; window.__free = () => { on = false; const r = q; q = []; for (const cb of r) raf(cb); };
   }, [car, quality]);
-  const began = Date.now(); await page.goto(url); await page.waitForFunction(() => window.stats?.frame > 10 && window.apex, null, { timeout: 120000 }); await page.waitForTimeout(2500);
+  const began = Date.now(); await page.goto(url); await page.addStyleTag({ content: ".region-banner,.camera-status,[role=status]:not(.menu-save p){visibility:hidden!important}" }); await page.waitForFunction(() => window.stats?.frame > 10 && window.apex, null, { timeout: 120000 }); await page.waitForTimeout(2500);
   const view = () => page.locator(".camera-cycle span").getAttribute("data-view"), views = [];
   // The cockpit arrives a little later than the rest, so go round until nothing new turns up.
   for (let k = 0, old = 0; k < 40 && old < 14; k++) { const v = await view(); if (views.includes(v)) old++; else { views.push(v); old = 0; } await page.keyboard.press("c"); await page.waitForTimeout(k < 14 ? 420 : 200); }

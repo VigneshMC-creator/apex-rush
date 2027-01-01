@@ -22,6 +22,8 @@ export const shopFloor=4.3;
 /** The type that suits a plot: offices are tall, homes are not. */
 export function houseType(b:Building,id:number){
   const storeys=(b.height-shopFloor)/3.4,pick=hash(id,41);
+  // The second town: stucco and brick along the streets, panel and ribbed concrete behind them.
+  if(b.berlin)return storeys>12?[2,4,3][floor(pick*3)]:[1,1,1,0,1,4,2,0,3,1][floor(pick*10)];
   if(storeys>12)return pick<.5?3:2;
   if(storeys>7)return [2,3,4,5][floor(pick*4)];
   return [0,1,1,4,5,6,0][floor(pick*7)];
@@ -37,18 +39,28 @@ const stones=["#8a7468","#cfc6b2","#b3b0a8","#9aa0a3","#c4c0b4","#a89a8c","#d5d0
 const shutters=["#3f5148","#5b2f27","#33424f","#6d6350"];
 
 /** Walls for the shader, and everything that stands out from them as real geometry. */
-export function cityFacades(list:readonly Building[]=openBuildings){
-  const position:number[]=[],normal:number[]=[],facade:number[]=[],near=new SmallBoxes(),green=new Cells(),always=new Cells();let parts=0;
-  list.forEach((b,id)=>{
+export function cityWalls(){
+  const position:number[]=[],normal:number[]=[],facade:number[]=[];
+  openBuildings.forEach((b,id)=>{
+    const k=houseType(b,id),t=houseTypes[k],base=pavement+shopFloor,seed=hash(id,7);
+    for(const {from,to,hx,hz} of houseSteps(b,id))for(const [nx,nz] of sides){
+      const half=nx?hz:hx,out=nx?hx:hz,bays=max(1,round(half*2/t.bay)),fit=bays*t.bay/(half*2),low=base+from*t.storey,top=base+to*t.storey;
+      for(const [s,y] of [[-1,low],[1,low],[1,top],[-1,low],[1,top],[-1,top]] as const){position.push(b.x+nx*out+nz*s*half,y,b.z+nz*out-nx*s*half);normal.push(nx,0,nz);facade.push((s+1)*half*fit+bays*t.bay*floor(seed*9),y-base,k+.5,seed*.98+.01)}
+    }
+  });
+  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(position,3));g.setAttribute("normal",new T.Float32BufferAttribute(normal,3));g.setAttribute("facade",new T.Float32BufferAttribute(facade,4));g.computeBoundingSphere();return g;
+}
+/** What stands out from the walls of some of the houses, given by their numbers. */
+export function facadeParts(ids:readonly number[]){
+  const near=new SmallBoxes(),green=new Cells(),always=new Cells();let parts=0;
+  ids.forEach(id=>{const b=openBuildings[id];
     const k=houseType(b,id),t=houseTypes[k],base=pavement+shopFloor,steps=houseSteps(b,id),stone=stones[k],m=always.at(b.x,b.z),n=near,plant=green.at(b.x,b.z),seed=hash(id,7);
     const put=(cells:Boxes,x:number,y:number,z:number,w:number,h:number,d:number,c:string,yaw=0)=>{cells.box(x,y,z,w,h,d,c,yaw);parts++};
     steps.forEach((step,level)=>{
       const {hx,hz}=step,low=base+step.from*t.storey,top=base+step.to*t.storey,last=level===steps.length-1;
       for(const [nx,nz] of sides){
-        const half=nx?hz:hx,out=nx?hx:hz,bays=max(1,round(half*2/t.bay)),fit=bays*t.bay/(half*2);
+        const half=nx?hz:hx,out=nx?hx:hz,bays=max(1,round(half*2/t.bay));
         const at=(s:number,o:number):[number,number]=>[b.x+nx*(out+o)+nz*s,b.z+nz*(out+o)-nx*s],size=(a:number,d:number):[number,number]=>nx?[d,a]:[a,d];
-        const p=(s:number,y:number)=>{const [x,z]=at(s*half,0);return [x,y,z]},u=(s:number)=>(s+1)*half*fit;
-        for(const [s,y] of [[-1,low],[1,low],[1,top],[-1,low],[1,top],[-1,top]] as const){position.push(...p(s,y));normal.push(nx,0,nz);facade.push(u(s)+bays*t.bay*floor(seed*9),y-base,k+.5,seed*.98+.01)}
         // Ledges, ribs and piers: the parts that catch the light and throw shade.
         const wide=half*2+.1,axis=half*2/bays;
         if(k===1){for(let f=step.from;f<step.to;f+=f?1:2){const [x,z]=at(0,.06),[w,d]=size(wide,f===1?.34:.18);put(n,x,base+f*t.storey-.10,z,w,f===1?.26:.14,d,stone)}
@@ -97,8 +109,7 @@ export function cityFacades(list:readonly Building[]=openBuildings){
     if(seed>.3)for(const [nx,nz] of sides){if(hash(id,nx*3+nz+90)<.45)continue;const half=nx?b.halfZ:b.halfX,out=nx?b.halfX:b.halfZ,units=max(2,round(half*2/5)),i=floor(hash(id,nx+nz*2+70)*units),s=-half+(i+.5)*half*2/units,tone=["#8f2f28","#2e5a4a","#2f4a6b","#9a7a3a"][floor(seed*23)%4];
       for(let q=0;q<8;q++){const a=s+(q-3.5)*.52,o=.72,x=b.x+nx*(out+o)+nz*a,z=b.z+nz*(out+o)-nx*a,[w,d]=nx?[1.35,.52]:[.52,1.35];put(n,x,pavement+2.95,z,w,.06,d,q%2?"#e9e4d8":tone);const o2=1.38,[w2,d2]=nx?[.04,.52]:[.52,.04];put(n,b.x+nx*(out+o2)+nz*a,pavement+2.74,b.z+nz*(out+o2)-nx*a,w2,.24,d2,q%2?"#e9e4d8":tone)}}
   });
-  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(position,3));g.setAttribute("normal",new T.Float32BufferAttribute(normal,3));g.setAttribute("facade",new T.Float32BufferAttribute(facade,4));g.computeBoundingSphere();
-  return {walls:g,near,green:green.geometries(),always:always.geometries(),parts};
+  return {near,green:green.geometries(),always:always.geometries(),parts};
 }
 type Boxes={box(x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw?:number):void};
 /** Everything that gathers on a roof over the years. */

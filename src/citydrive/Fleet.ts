@@ -46,7 +46,7 @@ const small=["compact","muscle","hatch","sedan","keivan","crossover","taxi","cou
 /** City streets and bays only fit vehicles that can park and turn there. */
 /** What stands at the car meet, from index `openTraffic` on. */
 const guests=["exotic","muscle","compact","coupe","supercar","executive","hatch","coupe","offroader","sedan","supercar","pickup","estate"].map(at);
-export const fleetIndex=(map:string,i:number)=>map==="kaido"&&i>=288?guests[(i*7+1)%guests.length]:map==="city"?small[(i*5+2)%small.length]:mix[(i*7+3)%mix.length];
+export const fleetIndex=(map:string,i:number)=>map==="kaido"&&i>=360?guests[(i*7+1)%guests.length]:map==="city"?small[(i*5+2)%small.length]:mix[(i*7+3)%mix.length];
 export const fleetOf=(map:string,i:number)=>fleet[fleetIndex(map,i)];
 /** A believable weight for the size, in kilograms. Used when two vehicles meet. */
 export const fleetMass=(k:FleetKind)=>k.halfLength*k.halfWidth*k.height*4*(isBike(k)?120:112);

@@ -131,11 +131,11 @@ export function Rainfall({controls,sim}:RainProps){
     const c=controls.current,s=sim.current,u=rain.uniforms,active=(c.weather==="rain"||c.weather==="rain-4k")&&!tunnelAt(s.map,s.x,s.z);
     if(group.current)group.current.visible=active;
     if(!active){rain.fresh=true;return}
-    const dt=Math.max(1e-3,Math.min(delta,.1)),eye=camera.position,night=c.time==="night"?1:0;
+    const still=delta<1e-4,dt=Math.max(1e-3,Math.min(delta,.1)),eye=camera.position,night=c.time==="night"?1:0;
     // The camera's own speed, freed of cuts and of the jitter between two frames.
     const go=rain.way.copy(eye).sub(rain.last).divideScalar(dt);rain.last.copy(eye);
-    if(rain.fresh||go.length()>140)u.eyeWay.value.set(s.vx,0,s.vz);else u.eyeWay.value.lerp(go,1-Math.exp(-9*dt));rain.fresh=false;
-    rain.clock+=dt;u.time.value=rain.clock%3600;u.origin.value.copy(eye);u.night.value=night;u.flash.value=lightning.value;u.viewHigh.value=gl.getDrawingBufferSize(size2).y;
+    if(rain.fresh||go.length()>140)u.eyeWay.value.set(s.vx,0,s.vz);else if(!still)u.eyeWay.value.lerp(go,1-Math.exp(-9*dt));rain.fresh=false;
+    if(!still)rain.clock+=dt;u.time.value=rain.clock%3600;u.origin.value.copy(eye);u.night.value=night;u.flash.value=lightning.value;u.viewHigh.value=gl.getDrawingBufferSize(size2).y;
     const gust=Math.sin(clock.elapsedTime*.37)*.5+Math.sin(clock.elapsedTime*1.13)*.25;u.wind.value.set(1.9+1.5*gust+s.windX*.6,0,.7+.8*gust+s.windZ*.6);
     u.shelter.value=Math.min(1,tunnelBlend(s.map,s.x,s.z)+(c.sheltered??0));
     // Drops carry the light of the sky. In the dark that is next to nothing.

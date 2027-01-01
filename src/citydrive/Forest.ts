@@ -270,6 +270,7 @@ const atlases=new WeakMap<object,T.DataTexture>();
 const icy=frosted.replace("frost*.90","frost*.90*treeCold").replace("diffuseColor.rgb*vec3(.60,.66,.72)","diffuseColor.rgb*mix(vec3(1.),vec3(.60,.66,.72),treeCold)");
 const coldGlsl=(at:string)=>`(smoothstep(2130.,2420.,-${at}.y)*(1.-smoothstep(2050.,2500.,${at}.x)))`;
 
+const albums=new WeakMap<T.WebGLRenderer,Map<boolean,{colour:T.WebGLRenderTarget;facing:T.WebGLRenderTarget;kinds:T.BufferGeometry[]}>>();
 export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number},sun:{value:T.Vector3},{palm=false,snow=false,north=false,time={value:0}}:ForestOptions={}){
   /** Picture width relative to tree height, by kind. */
   const widths=[palm?.78:.5,.98,.74,1.5,1.42];
@@ -277,7 +278,7 @@ export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number}
   const key=()=>"forest"+(palm?"-palm":"")+(snow?"-snow":north?"-north":""),still=matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Every wood in the world shares these leaves, so they are drawn only once.
   let atlas=atlases.get(scan);if(!atlas)atlases.set(scan,atlas=foliageTexture(leafyBranches(scan),(x,y)=>x>.5?[44,58,28]:y>.5?[46,56,36]:[44,52,28]));
-  const kinds=([palm?4:0,1,2,3,5] as const).map(treeGeometry);
+  let album=albums.get(gl);if(!album)albums.set(gl,album=new Map());const shared=album.get(palm),kinds=shared?.kinds??([palm?4:0,1,2,3,5] as const).map(treeGeometry);
   const material=new T.MeshLambertMaterial({map:atlas,vertexColors:true,side:T.DoubleSide,alphaTest:.42,alphaToCoverage:true});
   material.onBeforeCompile=s=>{
     leafLighting(s);s.uniforms.treeHide=hide;s.uniforms.treeBeat=dither;s.uniforms.treeTime=time;
@@ -294,8 +295,13 @@ export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number}
   };
   material.customProgramCacheKey=key;
   // Photograph every tree from two sides: colour, then surface direction.
-  const w=512,h=1024,options={type:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,magFilter:T.LinearFilter,anisotropy:4} as const;
-  const colour=new T.WebGLRenderTarget(w*5,h*2,{...options,colorSpace:T.SRGBColorSpace}),facing=new T.WebGLRenderTarget(w*5,h*2,options);
+  // Woods of the same kinds share one set of pictures, each as tall as a tree ever stands on a screen.
+  const w=384,h=768,options={type:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,magFilter:T.LinearFilter,anisotropy:4} as const;
+  const colour=shared?.colour??new T.WebGLRenderTarget(w*5,h*2,{...options,colorSpace:T.SRGBColorSpace}),facing=shared?.facing??new T.WebGLRenderTarget(w*5,h*2,options);
+  if(!shared){
+  album.set(palm,{colour,facing,kinds});
+  // What lies in front only matters while the pictures are taken.
+  const inFront=new T.DepthTexture(w*5,h*2);colour.depthTexture=facing.depthTexture=inFront;
   const flat=new T.MeshBasicMaterial({map:atlas,vertexColors:true,side:T.DoubleSide,alphaTest:.4,toneMapped:false,fog:false});
   flat.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace("#include <color_fragment>",blossomGlsl)};
   const relief=new T.ShaderMaterial({uniforms:{map:{value:atlas}},side:T.DoubleSide,
@@ -314,7 +320,8 @@ export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number}
       target.scissorTest=false;target.viewport.set(0,0,w*5,h*2);
     }
   }finally{gl.autoClear=auto;gl.setClearColor(clear,alpha);gl.setRenderTarget(previous);gl.shadowMap.enabled=shadows}
-  flat.dispose();relief.dispose();
+  flat.dispose();relief.dispose();colour.depthTexture=facing.depthTexture=null;inFront.dispose();
+  }
 
   const cards=new T.MeshLambertMaterial({map:colour.texture,alphaTest:.4,alphaToCoverage:true});
   cards.customProgramCacheKey=key;
@@ -343,7 +350,7 @@ export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number}
       .replace("#include <uv_vertex>",`#include <uv_vertex>\nvMapUv=${pictureUv};`)
       .replace("#include <begin_vertex>",`vec2 toSun=normalize(treeSun.xz);vec3 transformed=tree.xyz+(vec3(toSun.y,0.,-toSun.x)*position.x*${widthGlsl}+vec3(0.,position.y,0.))*tree.w;`);
   };
-  return {kinds,material,cards,unseen,depth,dispose(){for(const d of [atlas,material,cards,unseen,depth,colour,facing,...kinds])d.dispose()}};
+  return {kinds,material,cards,unseen,depth,dispose(){for(const d of [material,cards,unseen,depth])d.dispose()}};
 }
 
 /** Tall roadside grass from scanned tufts. */

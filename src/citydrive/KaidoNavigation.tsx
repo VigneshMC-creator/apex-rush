@@ -1,6 +1,6 @@
 import {useMemo,useRef} from "react";
 import type {Controls} from "./DriveScene";
-import {cityArea,lake,openPlaces,openRoads,snapToRoad,openRegion,type Spot} from "./OpenWorldMap";
+import {towns,lake,openPlaces,openRoads,snapToRoad,openRegion,type Spot} from "./OpenWorldMap";
 import {inWild,nearestTrail,wildLakes,wildTrails} from "./WildMap";
 
 const label=(m:number)=>m>=1000?(m/1000).toFixed(1)+" km":Math.round(m)+" m";
@@ -18,19 +18,19 @@ export function KaidoNavigation({c,here,set,route,travel}:{c:Controls;here:Spot;
   return <section id="navigation-settings" className="kaido-map" aria-label="Open world GPS">
     <header><div><small>You are in</small><strong>{openRegion(here.x,here.z)}</strong></div>
       {selected&&<div className="kaido-route"><small>{selected.name??"Pinned road"}</small><strong>{label(length)}</strong></div>}</header>
-    <svg ref={svg} viewBox="-4150 -3750 8300 5650" role="img" aria-label="Destination map" onClick={e=>{
+    <svg ref={svg} viewBox="-4150 -5150 9320 7050" role="img" aria-label="Destination map" onClick={e=>{
       const m=svg.current?.getScreenCTM();if(!m)return;
       const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse()),at=inWild(p.x,p.y)?nearestTrail(p.x,p.y):snapToRoad(p.x,p.y);
       set({x:at.x,z:at.z,name:"road" in at?at.road.name:at.trail.name});
     }}>
-      <rect x="-4150" y="-3750" width="8300" height="5650" fill="#2b6d8c"/>
-      <path d="M-2380 -3750H4150V1590Q3000 1690 1900 1640T-300 1690T-1700 1720Q-2300 1700 -2420 1300L-2300 1024H-4150V-430Q-3500 -520 -2900 -560T-2048 -640L-2400 -1100Z" fill="#2c4632"/>
-      <path d="M-2380 -3750H2500V-2350Q1200 -2150 200 -2250T-2400 -2150Z" fill="#dbe4ec"/>
-      <path d="M2500 -3750H4150V300Q3200 420 2350 250Q2150 -900 2300 -2300Z" fill="#b96a3c"/>
-      <path d="M1950 330Q3000 420 4150 330V1590Q3000 1690 1950 1560Z" fill="#4b7a37"/>
+      <rect x="-4150" y="-5150" width="9320" height="7050" fill="#2b6d8c"/>
+      <path d="M-2380 -5150H5170V1590Q3000 1690 1900 1640T-300 1690T-1700 1720Q-2300 1700 -2420 1300L-2300 1024H-4150V-430Q-3500 -520 -2900 -560T-2048 -640L-2400 -1100Z" fill="#2c4632"/>
+      <path d="M-2380 -5150H2500V-2350Q1200 -2150 200 -2250T-2400 -2150Z" fill="#dbe4ec"/>
+      <path d="M2500 -5150H5170V360Q3200 420 2350 250Q2150 -900 2300 -2300Z" fill="#b96a3c"/>
+      <path d="M1950 330Q3000 420 5170 360V1590Q3000 1690 1950 1560Z" fill="#4b7a37"/>
       <path d="M-4150 -430Q-3500 -520 -2900 -560T-2060 -600V1010H-4150Z" fill="#3d5a30"/>
       <rect x="-800" y="540" width="1190" height="800" rx="160" fill="#5d7a3c"/>
-      <rect x={cityArea.west-50} y={cityArea.north-50} width="700" height="700" rx="60" fill="#6d747a"/>
+      {towns.map(t=><rect key={t.id} x={t.xs[0]-50} y={t.zs[0]-50} width={t.xs[t.xs.length-1]-t.xs[0]+100} height={t.zs[t.zs.length-1]-t.zs[0]+100} rx="60" fill="#6d747a"/>)}
       <ellipse cx={lake.x} cy={lake.z} rx={lake.halfX} ry={lake.halfZ} fill="#2b6d8c"/>
       {wildLakes.map(l=><ellipse key={l.name} cx={l.x} cy={l.z} rx={l.halfX} ry={l.halfZ} fill="#3a86a0"/>)}
       {trails.map((d,i)=><path key={"t"+i} d={d} fill="none" stroke="#e3c794" strokeWidth="22" strokeLinecap="round" strokeDasharray="46 26"/>)}

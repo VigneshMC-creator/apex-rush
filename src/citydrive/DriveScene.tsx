@@ -682,7 +682,7 @@ function DriveSceneImpl({
       const shadows=c.quality!=="low";
       if(sun.current.castShadow!==shadows)sun.current.castShadow=shadows;
       // Twice as fine for anyone who wants the whole picture.
-      const fineness=c.quality==="high"&&c.priority==="picture"?4096:2048,plan=sun.current.shadow;
+      const fineness=c.quality==="high"&&c.priority==="picture"?3072:2048,plan=sun.current.shadow;
       if(plan.mapSize.x!==fineness){plan.mapSize.set(fineness,fineness);plan.radius=fineness/2048*3;plan.map?.dispose();plan.map=null;shade.dirty=true}
       // Scenery is static: redraw its shadow map only after the car has moved on. In the open
       // world the trees ask for it whenever new ones join, which is a little sooner than this.

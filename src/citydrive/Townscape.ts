@@ -39,11 +39,11 @@ const sides=[[0,1],[1,0],[0,-1],[-1,0]] as const;
 /** Every building: scanned walls, see-into shops, balconies and rooftop plant. */
 /** With `shopsOnly` the walls, roofs' fittings and balconies are left to cityFacades(). */
 export function townGeometry(list:readonly TownBuilding[]=openBuildings,shopsOnly=false){
-  const walls=fronts.map(()=>new Skin()),shops=new Skin(),roofs=new Skin(),trim=new Cells(),glass=new Cells(),random=seededRandom(8123),c=new T.Color();
+  const walls=fronts.map(()=>new Skin()),hoshinaShops=new Skin(),berlinFronts=new Skin(),roofs=new Skin(),trim=new Cells(),glass=new Cells(),random=seededRandom(8123),c=new T.Color();
   const stone=["#a39d90","#8d5f4b","#c9ccca","#4c4a49"];
   list.forEach((b,id)=>{
     const street=b.street??pavement,which=frontOf[b.style],f=fronts[which],m=trim.at(b.x,b.z),base=street+shopHeight,edge=stone[b.style];
-    const total=Math.max(1,Math.round((b.y+b.height-base)/f.floor)),step=total>9?Math.round(total*(.45+.25*b.tint)):total;
+    const shops=b.berlin?berlinFronts:hoshinaShops,total=Math.max(1,Math.round((b.y+b.height-base)/f.floor)),step=total>9?Math.round(total*(.45+.25*b.tint)):total;
     const shift=(b.tint*7|0)/f.bays;
     // Shops wrap the ground floor. Their fronts are drawn by a room shader.
     c.setHSL(b.tint,.5,.5);
@@ -94,7 +94,7 @@ export function townGeometry(list:readonly TownBuilding[]=openBuildings,shopsOnl
     if(id%3===1&&!b.plain){const s=id%2?1:-1,h=Math.min(8,total*f.floor*.6);m.box(b.x+b.halfX+.62,base+.7,b.z+s*b.halfZ*.62,1.05,h,.26,["#b82f26","#1f4f93","#e9e6db","#1c6a47"][id%4]);m.box(b.x+b.halfX+.1,base+1.2,b.z+s*b.halfZ*.62,.3,.12,.12,"#555b5e");m.box(b.x+b.halfX+.62,base+.62,b.z+s*b.halfZ*.62,1.15,.1,.34,"#2f3335")}
     void random;
   });
-  return {walls:walls.map(w=>w.geometry()),shops:shops.geometry(),roofs:roofs.geometry(),trim:trim.geometries(),glass:glass.geometries()};
+  return {walls:walls.map(w=>w.geometry()),shops:hoshinaShops.geometry(),berlinShops:berlinFronts.geometry(),roofs:roofs.geometry(),trim:trim.geometries(),glass:glass.geometries()};
 }
 
 /** Farmhouses: plaster and cedar boards under deep tiled roofs. */
@@ -156,6 +156,8 @@ export function houseGeometry(){
 
 /** Shop fascia artwork, one row per trade. */
 const openShops:[string,string,string,string][]=[["#f4f1e8","#1d2a24","喫茶 ひかり","COFFEE & CAKE"],["#a8261d","#fff4dc","らーめん 龍","RAMEN RYU"],["#17406f","#ffffff","星名薬局","PHARMACY"],["#20231f","#e8c77a","寿司 まさ","SUSHI MASA"],["#e9e3d3","#7a2f1c","パン工房","BAKERY"],["#0f6a4a","#ffffff","ほしなマート","HOSHINA MART"],["#2b2b2f","#f2f2f2","BOOKS 青空","AOZORA BOOKS"],["#efb233","#2a1d0c","カレー太陽","CURRY SUN"]];
+/** Trades of the second town. */
+export const berlinShops:typeof openShops=[["#f0e6d2","#5a2f1c","BÄCKEREI","BROT & KUCHEN"],["#7d1f28","#ffe9b8","KINO","PROGRAMM HEUTE"],["#1f5a3c","#ffffff","APOTHEKE","TAG & NACHT"],["#1c2e57","#ffd98a","HOTEL","ZIMMER FREI"],["#e7b53a","#1f1a12","SPÄTI","24 H OFFEN"],["#f2efe6","#1d4a63","OPTIKER","BRILLEN"],["#2d3f2c","#f3e7c8","CAFÉ","FRÜHSTÜCK"],["#efe9dd","#8c2f4a","BLUMEN","STRÄUSSE"]];
 export function shopSigns(rows=openShops){
   const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=1024;const x=canvas.getContext("2d")!;
   rows.forEach(([bg,fg,a,b],i)=>{

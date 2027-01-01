@@ -5,7 +5,7 @@ import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre,steeringLo
 import {tyreGrip,type TyreId} from "./WheelSets.ts";
 import {inWild,nearestTrail,wildFeel,wildGround,wildDepth,wildNear,wildRadius,wildSolids} from "./WildMap.ts";
 import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
-import {fuelPumpAt,onGround,openVehicles,driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTrafficRoad,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
+import {fuelPumpAt,onGround,openVehicles,driveLimit,westLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTrafficRoad,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
 export const cars = [
   "porsche",
   "bmw-e30",
@@ -1526,7 +1526,7 @@ export class Drive {
       const into=this.vx*nx+this.vz*nz,hold=min(1,(deep-wade)*3.2);if(into<0){this.vx-=into*nx*hold;this.vz-=into*nz*hold}
       const drag=Math.exp(-(1.2+2*min(1,deep-wade))*dt);this.vx*=drag;this.vz*=drag;
     }
-    if(this.x<-driveLimit){this.x=-driveLimit;this.vx=0}
+    if(this.x<-westLimit){this.x=-westLimit;this.vx=0}
   }
   private openContacts(spec:(typeof vehicleSpecs)[Car],s:number,c:number,dt:number){
     const {abs,floor,sign,hypot}=Math;
@@ -1572,7 +1572,7 @@ export class Drive {
       if(into<0){this.vx-=into*nx*hold;this.vz-=into*nz*hold}
       this.vx*=drag;this.vz*=drag;
     }
-    if(abs(this.x)>driveLimit){this.x=sign(this.x)*driveLimit;this.vx=0}
+    if(this.x>driveLimit){this.x=driveLimit;this.vx=0}else if(this.x<-westLimit){this.x=-westLimit;this.vx=0}
     if(abs(this.z)>driveLimit){this.z=sign(this.z)*driveLimit;this.vz=0}
   }
 
