@@ -1,3 +1,4 @@
+import {houseSteps,houseType,houseTypes} from "./Facades";
 import * as T from "three";
 import {Cells} from "./OpenWorldBuild";
 import {cityArea,openBuildings,openHouses,pavement,type Building} from "./OpenWorldMap";
@@ -36,7 +37,8 @@ class Skin{
 const sides=[[0,1],[1,0],[0,-1],[-1,0]] as const;
 
 /** Every building: scanned walls, see-into shops, balconies and rooftop plant. */
-export function townGeometry(list:readonly TownBuilding[]=openBuildings){
+/** With `shopsOnly` the walls, roofs' fittings and balconies are left to cityFacades(). */
+export function townGeometry(list:readonly TownBuilding[]=openBuildings,shopsOnly=false){
   const walls=fronts.map(()=>new Skin()),shops=new Skin(),roofs=new Skin(),trim=new Cells(),glass=new Cells(),random=seededRandom(8123),c=new T.Color();
   const stone=["#a39d90","#8d5f4b","#c9ccca","#4c4a49"];
   list.forEach((b,id)=>{
@@ -51,6 +53,11 @@ export function townGeometry(list:readonly TownBuilding[]=openBuildings){
     }
     for(const [sx,sz] of [[-1,-1],[1,-1],[1,1],[-1,1]])m.box(b.x+sx*b.halfX,street,b.z+sz*b.halfZ,.62,shopHeight,.62,edge);
     m.box(b.x,base-.2,b.z,b.halfX*2+.5,.34,b.halfZ*2+.5,edge);
+    if(shopsOnly){
+      for(const {to,hx,hz} of houseSteps(b,id)){const top=base+to*houseTypes[houseType(b,id)].storey;c.set("#77756f");roofs.quad([[b.x-hx,top,b.z+hz],[b.x+hx,top,b.z+hz],[b.x+hx,top,b.z-hz],[b.x-hx,top,b.z-hz]],[0,1,0],[[0,0],[1,0],[1,1],[0,1]],c)}
+      if(id%3===1){const s=id%2?1:-1,h=Math.min(8,total*f.floor*.6);m.box(b.x+b.halfX+.62,base+.7,b.z+s*b.halfZ*.62,1.05,h,.26,["#b82f26","#1f4f93","#e9e6db","#1c6a47"][id%4]);m.box(b.x+b.halfX+.1,base+1.2,b.z+s*b.halfZ*.62,.3,.12,.12,"#555b5e")}
+      return;
+    }
     let y=base;
     for(const [from,to,scale] of step<total?[[0,step,1],[step,total,.78]] as const:[[0,total,1]] as const){
       const hx=b.halfX*scale,hz=b.halfZ*scale,top=base+to*f.floor;y=base+from*f.floor;
@@ -237,7 +244,7 @@ export function weathered(material:T.MeshStandardMaterial,night:{value:number},s
   if(scan)material.customProgramCacheKey=()=>"weathered-scanned";
   material.onBeforeCompile=s=>{
     s.uniforms.townNight=night;if(scan){s.uniforms.propStone={value:scan.concrete};s.uniforms.propRelief={value:scan.relief}}
-    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 propPoint,propFace;varying float propUp;").replace("#include <begin_vertex>","#include <begin_vertex>\npropPoint=position;propUp=normal.y;propFace=normal;");
+    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 propPoint,propFace;varying float propUp;").replace("#include <begin_vertex>","#include <begin_vertex>\n#ifdef USE_INSTANCING\npropPoint=(instanceMatrix*vec4(position,1.)).xyz;propFace=normalize(mat3(instanceMatrix)*(normal/vec3(dot(instanceMatrix[0].xyz,instanceMatrix[0].xyz),dot(instanceMatrix[1].xyz,instanceMatrix[1].xyz),dot(instanceMatrix[2].xyz,instanceMatrix[2].xyz))));propUp=normal.y;\n#else\npropPoint=position;propUp=normal.y;propFace=normal;\n#endif");
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 propPoint,propFace;varying float propUp;uniform float townNight;"+(scan?"uniform sampler2D propStone,propRelief;":"")+noiseGlsl+lampPools)
       .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
         if(townNight>.01){

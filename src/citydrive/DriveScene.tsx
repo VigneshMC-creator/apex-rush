@@ -1,3 +1,5 @@
+import {wipers} from "./Wipers";
+import {frameBeat} from "./RearView";
 import type {HelpLevel} from "./SteerHelp";
 import type {Priority} from "./settings";
 import {trackHeading,bendPreview,followShot,seatedEye} from "./CameraSpring";
@@ -222,7 +224,7 @@ function DriveSceneImpl({
   const onKnock = useCallback((amount: number) => { lens.current.shake = Math.max(lens.current.shake, amount); }, []);
   const onScenery = useCallback(() => { cast.current.dirty = true; }, []);
   // Lets the browser checks inspect the scene. Removed from production builds.
-  useEffect(()=>{if(import.meta.env.DEV)Object.assign(window,{apex:{scene,gl,camera,sim:sim.current,controls:controls.current}})});
+  useEffect(()=>{if(import.meta.env.DEV||import.meta.env.VITE_QA)Object.assign(window,{apex:{scene,gl,camera,sim:sim.current,controls:controls.current,wipers,frameBeat}})});
   const { camera, gl, scene } = useThree();
   useEffect(() => {
     const c = gl.domElement;

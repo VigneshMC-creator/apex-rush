@@ -1,3 +1,4 @@
+import {cityFacades,facadeMaterial} from "./Facades";
 import {tinyScenery} from "./RearView";
 import {coastLife} from "./CoastLife";
 import {useEffect,useMemo,useRef} from "react";
@@ -19,9 +20,9 @@ import {natureScans,townScans,useScans,type Scan,type Scans} from "./Scans";
 import {grovePictures,nearTrees,shadowReach} from "./Woods";
 import {createRoadReflection,roadFinish,roadVehicle} from "./WetRoad";
 import {useSurfaceMaps} from "./SurfaceMaps";
-import {frontMaterial,houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
+import {houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
 import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
-import {openTunnelBlend,smoothstep,nearPad,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
+import {openBuildings,openTunnelBlend,smoothstep,nearPad,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
 
 import {inWild} from "./WildMap";
 import {deckLamps,lightRibbon,stationSigns,structureGeometry,yardRibbons} from "./Structures";
@@ -248,15 +249,17 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const pondMesh=new T.Mesh(keep(pondGeometry()),pool);pondMesh.receiveShadow=true;world.add(pondMesh);
   const people=createPeople(world,keep,shared.time),petals=createPetals(world,keep,shared.time),voyagers=createVoyagers(world,keep,shared.time,night);
   // The town: scanned walls, rooms behind shop glass and tiled roofs.
-  const town=townGeometry(),homes=houseGeometry();
+  const town=townGeometry(openBuildings,true),homes=houseGeometry();
   const lampPosts=[...openPoles.filter(p=>p.kind==="lamp"),...deckLamps],lampGlow=keep(new T.MeshBasicMaterial({color:"#f6f3e2"}));
   const heads=keep(new T.InstancedMesh(keep(new T.BoxGeometry(.8,.05,.32)),lampGlow,lampPosts.length)),head=new T.Matrix4();
   lampPosts.forEach((p,i)=>heads.setMatrixAt(i,head.makeRotationY(p.yaw).setPosition(p.x+Math.cos(p.yaw)*2.1,p.y+7.75,p.z-Math.sin(p.yaw)*2.1)));
   heads.computeBoundingSphere();world.add(heads);
-  town.walls.forEach((g,i)=>solid(g,keep(frontMaterial(i,scan(`facade-${i as 0|1|2|3}`),scan(`facade-${i as 0|1|2|3}-relief`),night))));
+  const houses=cityFacades();solid(houses.walls,keep(facadeMaterial(night,shared.sun)));
+  // Small parts are only drawn where they can be made out.
+  const smallParts=houses.near.meshes(props).map(m=>{world.add(m);return keep(m)});for(const g of houses.green)solid(g);for(const g of houses.always)solid(g);
   solid(town.shops,keep(shopMaterial(keep(shopSigns()),night)));solid(town.roofs);
   const pane=keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.07,metalness:.55,envMapIntensity:1.2}));
-  for(const g of [...town.trim,...homes.solid])solid(g);for(const g of [...town.glass,...homes.glass])solid(g,pane).castShadow=false;
+  for(const g of [...town.trim,...homes.solid])solid(g);for(const g of homes.glass)solid(g,pane).castShadow=false;
   solid(homes.tiles,keep(new T.MeshStandardMaterial({map:scan("roof"),normalMap:scan("roof-normal"),vertexColors:true,roughness:.7,normalScale:new T.Vector2(1.6,1.6)})));
   const wires=new T.LineSegments(keep(wireGeometry()),keep(new T.LineBasicMaterial({color:"#1c2124"})));world.add(wires);
   const bore=tunnelGeometry(),lining=keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.7,side:T.DoubleSide,emissive:"#ffd9a0",emissiveIntensity:.05}));
@@ -389,6 +392,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
       const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);bay.position.set(camera.position.x,0,camera.position.z);
       const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
+      for(const m of smallParts){const b=m.boundingSphere!;m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<(c.quality==="high"?130:c.quality==="medium"?95:45)}
       for(const m of solids)if(m.material===props){const b=m.geometry.boundingSphere;if(b&&b.radius<450)m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<520}
       camera.updateMatrixWorld();matrix.multiplyMatrices((camera as T.PerspectiveCamera).projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
       const cabin=c.mode==="cockpit"||c.mode==="wide"?420:150,count=[0,0,0,0];

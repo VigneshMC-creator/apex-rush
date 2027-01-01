@@ -5,7 +5,7 @@ import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre,steeringLo
 import {tyreGrip,type TyreId} from "./WheelSets.ts";
 import {inWild,nearestTrail,wildFeel,wildGround,wildDepth,wildNear,wildRadius,wildSolids} from "./WildMap.ts";
 import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
-import {fuelPumpAt,onGround,openVehicles,driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
+import {fuelPumpAt,onGround,openVehicles,driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTrafficRoad,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
 export const cars = [
   "porsche",
   "bmw-e30",
@@ -746,6 +746,7 @@ export function frontWheelAngle(steer: number, wheelbase: number, offset: number
 export type Dent={x:number;z:number;nx:number;nz:number;depth:number};
 /** A vehicle knocked off its route. It slides, spins and stays where it stops. */
 export type Wreck={x:number;z:number;yaw:number;vx:number;vz:number;spin:number;px:number;pz:number;pyaw:number;age:number;force:number;side:number};
+const roadAhead={pace:1,turn:0,top:1,crossing:-1,line:0,entry:0,through:0};
 export class Drive {
   /** Share of the drag saved in the wake of a vehicle ahead, 0 to .42. */
   draft=0;
@@ -816,6 +817,34 @@ export class Drive {
   private helpBeat=0;private helpGoal=0;
   /** What the steering help adds at the front wheels just now, in radians. */
   helpAngle=0;
+  /** Who is on each crossing, or has been waved through to it. */
+  private crossings=new Map<number,Map<number,{entry:number;through:number;seen:number}>>();
+  /** Who has waited longest at each crossing, and since when. */
+  private queued=new Map<number,{i:number;since:number;seen:number}>();
+  /** Crossings are taken in turn. Returns the free road up to the stop line, or no limit for whoever may go. */
+  private takeTurn(i:number,speed:number,half:number,clear:number){
+    const {crossing,line,entry,through}=roadAhead,now=this.trafficTime,front=line-half;
+    let on=this.crossings.get(crossing);if(!on)this.crossings.set(crossing,on=new Map());
+    for(const [j,v] of on)if(now-v.seen>1.1)on.delete(j);
+    let mine=on.get(i);
+    // Whoever was waved through but got held up in front of the line gives the turn back.
+    if(mine&&front>.5&&speed<1&&clear<front+1){on.delete(i);mine=undefined}
+    // Once over the line there is no going back. The tail has to be clear as well.
+    if(line<=0||mine){if(mine)mine.seen=now;else on.set(i,{entry,through,seen:now});return Infinity}
+    if(front>speed*speed/5.2+9)return Infinity;
+    // Only the first in the row asks. The others follow, and hold nothing up.
+    if(clear<front)return Infinity;
+    const first=this.queued.get(crossing);if(first&&(now-first.seen>.6||on.has(first.i)))this.queued.delete(crossing);
+    const waiting=this.queued.get(crossing);
+    // Nobody drives onto a crossing that is blocked on the far side.
+    let free=!(waiting&&waiting.i!==i&&now-waiting.since>3.5)&&clear>front+24;
+    for(const v of on.values()){
+      const same=Math.cos(v.entry-entry)>.9&&Math.abs(v.through-through)<.35,facing=Math.cos(v.entry-entry)<-.9&&Math.abs(v.through)<.35&&Math.abs(through)<.35;if(!same&&!facing)free=false;
+    }
+    if(free){on.set(i,{entry,through,seen:now});return Infinity}
+    if(!waiting&&speed<1.5&&front<9)this.queued.set(crossing,{i,since:now,seen:now});else if(waiting?.i===i)waiting.seen=now;
+    return Math.max(0,front-1.6);
+  }
   private advanceTraffic(dt: number, spec: (typeof vehicleSpecs)[Car]) {
     if(this.followTraffic(dt))return;
     const count = trafficCount(this.map);
@@ -831,6 +860,7 @@ export class Drive {
       }
       trafficPose(this.map, i, t.time, t);
       if (parkedTraffic(this.map,i)) { t.rate = 1; continue; }
+      if (this.map === "kaido" && this.trafficTime < .02) { openTrafficRoad(i, t.time, roadAhead); t.rate = roadAhead.pace * .95; }
       const forwardX = Math.sin(t.yaw), forwardZ = Math.cos(t.yaw);
       const apart = this.map === "kaido" && Math.abs(t.y - this.rideHeight) > 3.5 ? 1e6 : 0;
       const dx = this.x - t.x + apart, dz = this.z - t.z + apart;
@@ -840,7 +870,8 @@ export class Drive {
       const sin = Math.abs(Math.sin(t.yaw - this.yaw));
       const width = spec.halfWidth * cos + spec.halfLength * sin;
       const length = spec.halfLength * cos + spec.halfWidth * sin;
-      const updateGap=Math.floor(this.trafficTime*15)!==Math.floor((this.trafficTime-dt)*15)||this.trafficTime<dt*2;
+      // Vehicles far away only get a look in now and then, and must not miss it.
+      const updateGap=this.map==="kaido"&&Math.abs(t.x-this.x)+Math.abs(t.z-this.z)>260||Math.floor(this.trafficTime*15)!==Math.floor((this.trafficTime-dt)*15)||this.trafficTime<dt*2;
       const own = fleetOf(this.map, i);
       let gap = ahead >= 0 && across < width + own.halfWidth + .25 ? ahead - length - own.halfLength - (this.map==="kaido"?10:1.35) : Infinity;
       // Start with clear space behind the car, where the chase camera sits.
@@ -857,14 +888,26 @@ export class Drive {
         if(a>=0&&b<w+own.halfWidth+.25)gap=Math.min(gap,a-l-own.halfLength-1.35);
       }
       // A following driver must also yield to a queue behind the player.
+      const open=this.map==="kaido";if(open)openTrafficRoad(i,t.time,roadAhead);
+      // Where two ways cross, one lets the other go first: whoever turns waits for whoever does not.
+      const giveWay=(x:number,z:number,vx:number,vz:number,room:number,mine:boolean)=>{
+        const pace=Math.max(4,roadAhead.top*Math.max(t.rate,.25)),ux=vx-forwardX*pace,uz=vz-forwardZ*pace,uu=ux*ux+uz*uz;if(uu<1)return;
+        const when=-(x*ux+z*uz)/uu;if(when<0||when>3.4)return;
+        if(Math.hypot(x+ux*when,z+uz*when)<room&&!mine)gap=Math.min(gap,Math.max(0,pace*when-own.halfLength-3.2));
+      };
+      if(open&&apart===0&&this.speed>2&&Math.hypot(dx,dz)<48&&cos<.82)giveWay(dx,dz,this.vx,this.vz,own.halfWidth+spec.halfLength*.6+1,false);
+      t.turn=open?roadAhead.turn:0;
+      const look=open?Math.max(40,16+t.rate*roadAhead.top*3):40;
       if(updateGap)for (let j = 0; j < count; j++) {
         const other = this.traffic[j];
-        if (j === i || Math.abs(other.x-t.x)>40 || Math.abs(other.z-t.z)>40 || Math.abs(other.y-t.y)>3.5 || !this.wrecks.has(j) && Math.abs(Math.sin((t.yaw-other.yaw)/2))>.3) continue;
+        if (j === i || Math.abs(other.x-t.x)>look || Math.abs(other.z-t.z)>look || Math.abs(other.y-t.y)>3.5 || !this.wrecks.has(j) && Math.abs(Math.sin((t.yaw-other.yaw)/2))>.3) continue;
         const x = other.x - t.x, z = other.z - t.z;
         const distance = x * forwardX + z * forwardZ;
         if (distance > 0 && Math.abs(x * forwardZ - z * forwardX) < 1.9)
           gap = Math.min(gap, distance - own.halfLength - fleetOf(this.map, j).halfLength - 1.6);
       }
+      // Looked at last, as it matters who else is in front.
+      if(open&&roadAhead.crossing>=0)gap=Math.min(gap,this.takeTurn(i,t.rate*roadAhead.top,own.halfLength,updateGap?gap:t.room));
       if(updateGap)t.queueScale=Math.min(1, Math.max(0, gap / Math.max(8,Math.hypot(t.vx,t.vz)*.9)));
       const scale=Math.min(t.queueScale,Math.min(1,Math.max(0,gap/Math.max(8,Math.hypot(t.vx,t.vz)*.9))));
       t.previous = t.time;
@@ -877,10 +920,17 @@ export class Drive {
           t.time += 16 - (t.time + phase) % 16;
           t.previous = t.time;
         }
+      } else if(open) {
+        // Feet on real pedals: speed builds and falls over seconds, and only an emergency brakes hard.
+        const far=Math.abs(t.x-this.x)+Math.abs(t.z-this.z)>260,step=far?dt*12:dt,heavy=own.height>2.5,top=roadAhead.top,now=t.rate*top,room=updateGap?(t.room=gap):Math.min(gap,t.room-=now*dt*.5);
+        const want=Math.min(roadAhead.pace*(heavy?.9:.94+.06*((i*7)%11)/10)*(1-.14*this.wetness)*top,room>200?99:Math.min(Math.sqrt(Math.max(0,room)*5),Math.max(0,room)/.85));
+        const hard=room<now*now/9;t.rate=(want>now?Math.min(want,now+(heavy?1:1.8)*step):Math.max(want,now-(hard?8.5:3)*step))/top;
+        t.held=t.rate*top<.4?t.held+dt:0;t.time+=dt*t.rate;
       } else {
         t.time += dt * scale;
       }
       trafficPose(this.map, i, t.time, t);
+      if(open){t.vx*=t.rate;t.vz*=t.rate;continue}
       t.rate=Math.max(0,Math.min(1,(t.time-t.previous)/dt));
       t.vx *= scale;
       t.vz *= scale;
@@ -962,6 +1012,8 @@ export class Drive {
   }
   traffic = Array.from({ length: vehicles }, () => ({
     time: 0, previous: 0, queueScale:1,rate:0,
+    /** Free road ahead in metres, the bend coming up, and how long it has stood still. */
+    room:1e3,turn:0,held:0,
     x: 0,
     z: 0,
     y: 0,

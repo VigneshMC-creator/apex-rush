@@ -63,6 +63,30 @@ export class Cells{
   geometries(){return [...this.map.values()].map(m=>m.geometry())}
 }
 
+const boxShape=()=>{
+  // One metre each way, standing on the ground, without the side nobody sees.
+  const g=new T.BoxGeometry(1,1,1).translate(0,.5,0),index=Array.from(g.index!.array);g.setIndex(index.filter((_,i)=>Math.floor(i/6)!==3));g.deleteAttribute("uv");
+  // Its own colour is white, so that each box shows the colour it was given.
+  g.setAttribute("color",new T.BufferAttribute(new Float32Array(g.attributes.position.count*3).fill(1),3));return g;
+};
+/** Tens of thousands of small boxes. Each is kept as its size, place and colour, not as triangles,
+ * and sorted into squares small enough that only those close by are drawn. */
+export class SmallBoxes{
+  private cells=new Map<string,number[]>();count=0;
+  constructor(private size=64){}
+  box(x:number,y:number,z:number,w:number,h:number,d:number,color:string,yaw=0){
+    const key=Math.floor(x/this.size)+","+Math.floor(z/this.size),c=rgb(color);let list=this.cells.get(key);if(!list)this.cells.set(key,list=[]);
+    list.push(x,y,z,w,h,d,yaw,c[0],c[1],c[2]);this.count++;
+  }
+  meshes(material:T.Material){
+    const shape=boxShape(),m=new T.Matrix4(),q=new T.Quaternion(),up=new T.Vector3(0,1,0),at=new T.Vector3(),size=new T.Vector3(),tint=new T.Color();
+    return [...this.cells.values()].map(list=>{
+      const n=list.length/10,mesh=new T.InstancedMesh(shape,material,n);
+      for(let i=0;i<n;i++){const k=i*10;mesh.setMatrixAt(i,m.compose(at.set(list[k],list[k+1],list[k+2]),q.setFromAxisAngle(up,list[k+6]),size.set(list[k+3],list[k+4],list[k+5])));mesh.setColorAt(i,tint.setRGB(list[k+7],list[k+8],list[k+9]))}
+      mesh.computeBoundingSphere();mesh.receiveShadow=true;mesh.name="Small parts";return mesh;
+    });
+  }
+}
 /** Heights and slopes for the vertex shader, ground cover for the fragment shader. */
 export function terrainTextures(){
   const n=worldGrid,data=new Float32Array(n*n);

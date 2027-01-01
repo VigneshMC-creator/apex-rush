@@ -28,7 +28,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     gl.info.autoReset=false;
     // Reading compiler logs forces each shader to finish before the next starts,
     // so ask for them with ?shaders when working on one.
-    gl.debug.checkShaderErrors=import.meta.env.DEV&&new URLSearchParams(location.search).has("shaders");
+    gl.debug.checkShaderErrors=!!import.meta.env.VITE_QA||import.meta.env.DEV&&new URLSearchParams(location.search).has("shaders");
     // Also runs when the scene returns after loading a model, so start over.
     setShadersWarming(true);state.look="";
     gl.shadowMap.autoUpdate=false;

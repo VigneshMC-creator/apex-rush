@@ -227,7 +227,7 @@ export function fleetMaterial(night:{value:number},brake=true){
     s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute float kind;attribute float slowing;varying float vKind,vSlow;varying vec3 vBody;").replace("#include <begin_vertex>","#include <begin_vertex>\nvKind=kind;vSlow=slowing;vBody=position;");
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform float fleetNight;varying float vKind,vSlow;varying vec3 vBody;")
       .replace("#include <color_fragment>",`#include <color_fragment>
-        float k=floor(vKind+.5);bool painted=k<.5;vec3 coat=diffuseColor.rgb;
+        float k=floor(vKind+.5);bool painted=k<.5;vec3 coat=diffuseColor.rgb*.80;
         if(k==1.)coat=vec3(.014,.020,.024)+vec3(.030,.030,.028)*smoothstep(.55,.05,abs(vBody.x))*smoothstep(.7,1.15,vBody.y);else if(k==2.)coat=vec3(.016,.017,.018);else if(k==3.)coat=vec3(.46,.47,.48);
         else if(k==4.)coat=vec3(.72,.75,.78);else if(k==5.)coat=vec3(.30,.008,.008);else if(k==6.)coat=vec3(.012);else if(k==7.)coat=vec3(.60,.61,.60);
         else if(k==9.)coat=vec3(.035,.045,.07);else if(k==10.)coat=vec3(.62,.62,.55);else if(k==11.)coat=vec3(.75,.62,.28);

@@ -52,7 +52,7 @@ function streakMaterial(uniforms:Record<string,T.IUniform>){
         vec4 v=mix(va,vb,end+.5);v.xy+=(vec2(-way.y,way.x)*position.x*2.+way*end*.35)*wide;
         gl_Position=gone>.5?vec4(2.,2.,2.,1.):projectionMatrix*v;at=position.xy*2.;
         float reach=mix(1.-smoothstep(6.5,8.5,length(p-origin)),smoothstep(5.,8.,length(p-origin))*(1.-smoothstep(20.,28.,length(p-origin))),outer);
-        vec3 l=lightAt(p);tint=vec4(l,thin*reach*(.34+.66*hash1(drop.x*31.7+drop.y))*(1.-shelter));
+        tint=vec4(lightAt(p),thin*reach*(.34+.66*hash1(drop.x*31.7+drop.y))*(1.-shelter));
       }`,
     fragmentShader:`varying vec2 at;varying vec4 tint;
       void main(){

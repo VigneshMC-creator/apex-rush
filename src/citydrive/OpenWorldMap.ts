@@ -878,7 +878,7 @@ openRoads.forEach((road,r)=>{
   let previous=-1,last=0;
   for(const index of stops){
     const key=Math.round(road.x[index])+","+Math.round(road.z[index]);let node=junctionAt.get(key);
-    if(node===undefined){node=junctions.length;junctions.push({x:road.x[index],z:road.z[index]});links.push([]);junctionAt.set(key,node)}
+    if(node===undefined){node=junctions.length;junctions.push({x:road.x[index],z:road.z[index],y:road.y[index]});links.push([]);junctionAt.set(key,node)}
     onRoad[r].push({index,node});
     if(previous>=0){
       const length=road.s[index]-road.s[last];
@@ -938,7 +938,22 @@ export function openRoute(start:Spot,end:Spot,range=Infinity):Spot[]{
 }
 
 // ---- Traffic -------------------------------------------------------------
-type Circuit={x:Float32Array;z:Float32Array;y:Float32Array;step:number;length:number};
+type Circuit={x:Float32Array;z:Float32Array;y:Float32Array;step:number;length:number;
+  /** The fastest anyone drives on this round, in metres a second, and the share of it that suits each place. */
+  top:number;pace:Float32Array;
+  /** How far the road turns within the next stretch, in radians. Left is positive. */
+  turn:Float32Array;
+  /** The crossing at each place, or the next one: its number, the way to its stop line (nought
+   * inside), the direction it is entered in and how far this round turns on it. */
+  crossing:Int16Array;line:Float32Array;entry:Float32Array;through:Float32Array};
+/** What people drive on each kind of road, in metres a second. */
+const usual:Record<RoadKind,number>={expressway:25.5,main:19,lane:14,avenue:14.5,street:10.5};
+/** Crossings are places where at least three ways meet, with room round them for the widest road. */
+const crossings=junctions.flatMap((p,node)=>{
+  if((links[node]?.length??0)<3)return [];let half=0;
+  onRoad.forEach((list,r)=>{if(list.some(q=>q.node===node))half=max(half,openRoads[r].half)});return [{x:p.x,z:p.z,y:p.y,room:half+4.2}];
+});
+function crossingAt(x:number,z:number,y:number){for(let i=0;i<crossings.length;i++){const c=crossings[i];if(abs(c.x-x)<c.room&&abs(c.z-z)<c.room&&hypot(c.x-x,c.z-z)<c.room&&(c.y===undefined||abs(c.y-y)<3.5))return i}return -1}
 function circuit(stops:Spot[],lane:number):Circuit{
   const raw:Spot[]=[];
   stops.forEach((stop,i)=>{
@@ -961,9 +976,27 @@ function circuit(stops:Spot[],lane:number):Circuit{
     const px=x.slice(),pz=z.slice();
     for(let i=0;i<n;i++){const a=(i+n-1)%n,b=(i+1)%n;x[i]=.5*px[i]+.25*(px[a]+px[b]);z[i]=.5*pz[i]+.25*(pz[a]+pz[b])}
   }
-  return {x,z,y,step,length:n*step};
+  // A driver knows the road: slow enough for every bend, braking before it and not in it.
+  const way=new Float32Array(n),v=new Float32Array(n),turn=new Float32Array(n),round=(i:number)=>((i%n)+n)%n,bend=(a:number,b:number)=>Math.atan2(sin(b-a),cos(b-a));
+  for(let i=0;i<n;i++)way[i]=Math.atan2(x[round(i+1)]-x[i],z[round(i+1)]-z[i]);
+  for(let i=0;i<n;i++){
+    const curve=abs(bend(way[round(i-2)],way[round(i+2)]))/(4*step),road=nearestRoad(x[i],z[i],y[i])?.road;
+    v[i]=min(usual[road?.kind??"lane"],sqrt(2.5/max(curve,.0008)));let sum=0;for(let k=0;k<8;k++)sum+=bend(way[round(i+k)],way[round(i+k+1)]);turn[i]=sum;
+  }
+  for(let pass=0;pass<2;pass++){for(let i=n-1;i>=0;i--)v[i]=min(v[i],sqrt(v[round(i+1)]**2+2*2.1*step));for(let i=0;i<n;i++)v[i]=min(v[i],sqrt(v[round(i-1)]**2+2*1.5*step))}
+  let top=0;for(const q of v)top=max(top,q);const pace=v.map(q=>q/top);
+  const crossing=new Int16Array(n).fill(-1),line=new Float32Array(n).fill(1e3),entry=new Float32Array(n),through=new Float32Array(n),inside=new Int16Array(n).fill(-1);
+  for(let i=0;i<n;i++)inside[i]=crossingAt(x[i],z[i],y[i]);
+  for(let i=0;i<n;i++){
+    if(inside[i]<0||inside[round(i-1)]===inside[i])continue;
+    let last=i;while(inside[round(last+1)]===inside[i]&&last-i<40)last++;const turned=bend(way[round(i-3)],way[round(last+2)]);
+    for(let k=i;k<=last;k++){const q=round(k);crossing[q]=inside[i];line[q]=0;entry[q]=way[round(i-3)];through[q]=turned}
+    for(let k=1;k<36;k++){const q=round(i-k);if(inside[q]>=0)break;crossing[q]=inside[i];line[q]=k*step;entry[q]=way[round(i-3)];through[q]=turned}
+  }
+  return {x,z,y,step,length:n*step,top,pace,turn,crossing,line,entry,through};
 }
-const loop=(points:[number,number][])=>{const spots=points.map(([x,z])=>({x,z}));return [spots,[...spots].reverse()]};
+// A height picks the street below where a flyover passes over it.
+const loop=(points:[number,number,number?][])=>{const spots:Spot[]=points.map(([x,z,y])=>y===undefined?{x,z}:{x,z,y});return [spots,[...spots].reverse()]};
 const grandTour=loop([[-1280,908],[260,818],[800,800],[1390,762],[1520,-450],[150,-1290],[-1250,-905],[-1690,500]]);
 const passTour=loop([[46,610],[34,-292],[-190,-1060],[-850,-1215],[-1490,-450],[-1120,315],[-450,860]]);
 const coastTour=loop([[-1712,1190],[-300,1520],[800,1290],[800,860],[500,800],[-900,880]]);
@@ -971,10 +1004,10 @@ const northTour=loop([[-250,-1880],[-600,-2980],[900,-3120],[1560,-2660],[2320,-
 const valleyTour=loop([[2010,40],[3080,760],[3260,1360],[2300,1290],[1540,1060],[1100,950],[1100,800],[1390,762],[1585,520]]);
 const capeTour=loop([[1120,1430],[1840,1390],[1960,1160],[1540,1060],[1100,950],[950,800],[800,1290]]);
 const skyTour=loop([[260,818],[725,650],[1180,648],[1610,640],[1585,520],[1390,762],[950,800],[650,800]]);
-const bayTour=loop([[402,1336],[540,1768],[1040,1800],[1380,1650],[1840,1390],[1960,1160],[1540,1060],[1250,985],[1100,950],[950,1100],[650,1100]]);
-const eastTour=loop([[1255,690],[1250,985],[1200,1220],[1120,1430],[676,1470],[402,1336],[500,800],[800,650],[950,500]]);
-const cityTour=loop([[650,725],[800,650],[950,800],[800,950]]);
-const circuits=[
+const bayTour=loop([[402,1336],[540,1768],[1040,1800],[1380,1650],[1840,1390],[1960,1160],[1540,1060],[1100,950],[950,1100],[650,1100]]);
+const eastTour=loop([[1255,690],[1250,985],[1200,1220],[1120,1430],[676,1470],[402,1336],[500,800,18],[650,650,18],[800,650,18],[950,500,18]]);
+const cityTour=loop([[650,650,18],[800,650,18],[950,650,18],[950,800,18],[950,950,18],[800,950,18],[650,950,18],[650,800,18]]);
+export const circuits=[
   circuit(grandTour[0],0),circuit(grandTour[1],1),circuit(coastTour[0],0),circuit(coastTour[1],1),
   circuit(passTour[0],0),circuit(passTour[1],1),circuit(cityTour[0],1),circuit(cityTour[1],1),
   circuit(northTour[0],0),circuit(northTour[1],1),circuit(valleyTour[0],0),circuit(valleyTour[1],1),circuit(capeTour[0],0),circuit(capeTour[1],1),
@@ -994,11 +1027,23 @@ for(const pad of pads){
   }
 }
 export const openVehicles=openTraffic+openParked.length;
+/** Each vehicle's round and its place in the row on it, worked out once. */
+const places=Array.from({length:openTraffic},(_,i)=>{
+  const m=shares.length,which=shares[i%m],path=circuits[which],rank=floor(i/m)*shares.filter(s=>s===which).length+shares.slice(0,i%m).filter(s=>s===which).length,total=openTraffic/m*shares.filter(s=>s===which).length;
+  return {path,start:(rank+.37)/total*path.length};
+});
+let placeAt=0;
+function placeOf(i:number,time:number){const {path,start}=places[i];placeAt=((start+time*path.top)%path.length+path.length)%path.length/path.step;return path}
+/** What the road asks of a vehicle where it is now: the share of its top speed, and the bend ahead. */
+export type RoadAhead={pace:number;turn:number;top:number;crossing:number;line:number;entry:number;through:number};
+export function openTrafficRoad(i:number,time:number,out:RoadAhead){
+  if(i>=openTraffic){out.pace=out.turn=0;out.top=1;out.crossing=-1;return}
+  const path=placeOf(i,time),n=path.pace.length,a=floor(placeAt)%n,t=placeAt-floor(placeAt);out.top=path.top;out.pace=mix(path.pace[a],path.pace[(a+1)%n],t);out.turn=path.turn[a];
+  out.crossing=path.crossing[a];out.line=max(0,path.line[a]-t*path.step);out.entry=path.entry[a];out.through=path.through[a];
+}
 export function openTrafficPose(i:number,time:number,out:{x:number;z:number;y?:number;yaw:number;vx:number;vz:number}){
   if(i>=openTraffic){const p=openParked[i-openTraffic];out.x=p.x;out.z=p.z;out.y=p.y;out.yaw=p.yaw;out.vx=out.vz=0;return}
-  const m=shares.length,which=shares[i%m],path=circuits[which],rank=floor(i/m)*shares.filter(s=>s===which).length+shares.slice(0,i%m).filter(s=>s===which).length;
-  const total=openTraffic/m*shares.filter(s=>s===which).length,speed=(which<2?17:which<4?14:which<6?12.5:which<8?9:which<10?15.5:which<14?13.5:which<18?18:12);
-  const u=(((rank+.37)/total*path.length+time*speed)%path.length+path.length)%path.length/path.step;
+  const path=placeOf(i,time),speed=path.top,u=placeAt;
   const n=path.x.length,a=floor(u)%n,b=(a+1)%n,c=(a+2)%n,t=u-floor(u);
   out.x=mix(path.x[a],path.x[b],t);out.z=mix(path.z[a],path.z[b],t);out.y=mix(path.y[a],path.y[b],t);
   const dx=mix(path.x[b]-path.x[a],path.x[c]-path.x[b],t),dz=mix(path.z[b]-path.z[a],path.z[c]-path.z[b],t),l=hypot(dx,dz)||1;
