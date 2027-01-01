@@ -48,7 +48,8 @@ import { unlockAudio, ignition, applySoundSettings } from "./audio";
 import {channelVolume,restoreSound,saveSound,type SoundSettings} from "./SoundSettings";
 import { useEffect, useRef, useState, useCallback } from "react";
 import { Canvas } from "@react-three/fiber";
-import { prepareCabin, prepareExterior } from "./PorscheFiles";
+import { cabinPath, cockpit, modelReady, prepareCabin, prepareExterior } from "./PorscheFiles";
+import { useCabinPreload } from "./CabinPreload";
 import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import {PhoneWheel} from "./PhoneWheel";
@@ -203,8 +204,10 @@ export function App() {
     [quality, setQuality] = useState(initial.quality);
   const [porscheExteriorReady, setPorscheExteriorReady] = useState(openAir(initial.map) && initial.car==="porsche");
   const exteriorLoaded = useRef(porscheExteriorReady);
-  const [cabinReady,setCabinReady]=useState(!openAir(initial.map) && initial.car==="porsche");
-  const cabinLoaded=useRef(cabinReady);
+  // The cockpit that is in the scene, seen or not. Each car has its own.
+  const [cabin,setCabin]=useState<string|null>(!openAir(initial.map) && initial.car==="porsche"?cockpit:null);
+  const cabinMounted=useRef(cabin);
+  const mountCabin=useCallback((path:string)=>{cabinMounted.current=path;setCabin(path)},[]);
   const [map, setMap] = useState<Controls["map"]>(initial.map),
     [time, setTime] = useState<Controls["time"]>(initial.time),
     [running, setRunning] = useState(false),
@@ -407,12 +410,12 @@ export function App() {
     displayApple(false);
     const token = ++request.current;
     setCameraStatus("");
-    if(c.car!=="amg" && (v==="cockpit"||v==="wide") && !cabinLoaded.current) {
+    const path=cabinPath(c.car);
+    if(path && (v==="cockpit"||v==="wide") && cabinMounted.current!==path) {
       setCameraStatus("Loading cockpit…");
-      prepareCabin().then(()=>{
+      prepareCabin(c.car).then(()=>{
         if(request.current!==token)return;
-        cabinLoaded.current=true;
-        setCabinReady(true);
+        mountCabin(path);
         return partReady("Cabin");
       }).then(()=>{
         if(request.current!==token)return;
@@ -425,7 +428,7 @@ export function App() {
       return;
     }
     // Crossing between cabin and outside needs other shaders the first time.
-    if(c.car!=="amg" && cabinLoaded.current && outside(v)!==outside(c.mode) && !viewPrepared(!outside(v)) && !(c.car==="porsche"&&!exteriorLoaded.current)) {
+    if(path && cabinMounted.current===path && outside(v)!==outside(c.mode) && !viewPrepared(!outside(v)) && !(c.car==="porsche"&&!exteriorLoaded.current)) {
       setCameraStatus("Preparing view…");
       void partReady("Cabin").then(()=>{
         if(request.current!==token)return;
@@ -518,6 +521,7 @@ export function App() {
   const onReady = useCallback(() => {
     requestAnimationFrame(()=>markSceneReady());
   }, []);
+  useCabinPreload(controls,ready,car,cabinMounted,mountCabin);
   function changeTime(v:Controls["time"]){
     if(friends.sceneLocked)return;
     controls.current.time=v;setTime(v);
@@ -531,6 +535,9 @@ export function App() {
   function changeCar(next:Controls["car"]){
     const view=controls.current.mode;
     controls.current.car=next;setCar(next);setPaint(controls.current.paint[next]);setWheels(controls.current.wheels?.[next]??originalWheels);
+    // Another car has another cockpit. Look on from behind until it is there.
+    const path=cabinPath(next);
+    if(path&&!outside(view)&&cabinMounted.current!==path){controls.current.mode="chase";setMode("chase")}
     cameraView(vehicleCameras(next).includes(view)?view:"chase");
   }
   function cinematicDrive(rain:boolean){
@@ -600,7 +607,7 @@ export function App() {
         <DriveScene
           car={car}
           loadPorscheExterior={porscheExteriorReady}
-          loadCabin={cabinReady}
+          loadCabin={cabin!==null && cabin===cabinPath(car) && (cabin===cockpit || modelReady(cabin))}
           controls={controls}
           hud={hud}
           hudSpeed={hudSpeed}

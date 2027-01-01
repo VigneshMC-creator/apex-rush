@@ -35,3 +35,15 @@ export type CabinCar=keyof typeof ownCabins;
 export const cabinFile=(id:CabinCar):string=>(ownCabins[id] as Seat).from??id;
 // Only the Evo donor has its steering column on the right.
 export const cabinDirection=(id:CabinCar)=>id==="evo-ix"?-1:1;
+/** The Porsche's cockpit is part of a model of the whole car. */
+export const porscheCabin="./porsche_911_with_interior.glb";
+/** The file with the cockpit of this car. The Mercedes carries its own inside the body. */
+export const cabinPath=(car:Car):string|null=>car==="amg"?null:car in ownCabins?`./garage/${cabinFile(car as CabinCar)}-cabin.glb`:porscheCabin;
+export type Link={saveData?:boolean;effectiveType?:string;type?:string};
+/** Whether a cabin may be fetched before anyone asks for it. Small ones always may. The large
+ * one is left alone where data costs money, where it would crawl, or where memory is short. */
+export function mayPreload(path:string,link?:Link,memory?:number){
+  if(link?.saveData)return false;
+  if(path!==porscheCabin)return true;
+  return link?.type!=="cellular"&&!/2g|3g/.test(link?.effectiveType??"")&&(memory??8)>=4;
+}

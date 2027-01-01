@@ -4,6 +4,7 @@ import { setCabinNeon } from "../citydrive/CabinNeon";
 import { cockpit, usePorscheFile } from "../citydrive/PorscheFiles";
 import { shadersWarming } from "../citydrive/ShaderWarmup";
 import { useFrame } from "@react-three/fiber";
+import { CabinLamp, lightCabin } from "../citydrive/CabinLamp";
 import { useEffect, useMemo, useRef } from "react";
 import * as T from "three";
 
@@ -112,7 +113,7 @@ function createWindshieldSurface(
 }
 
 function prepare(file: { scene: T.Group },brand:Brand) {
-  const fill = new T.PointLight(0xfff4e7, 0.85, 1.6, 1.4);
+  const fill = new CabinLamp(0xfff4e7, 0.85, 1.6, 1.4);
   fill.position.set(-2.36, 0.96, -0.17);
   const body = new T.Group(),
     wheel = new T.Group(),
@@ -139,7 +140,7 @@ function prepare(file: { scene: T.Group },brand:Brand) {
   owned.add(badge.geometry);
   owned.add(badge.material);
   owned.add(badgeMap);
-  const accent = new T.PointLight(0x689eff, 0.04, 0.62, 1.5);
+  const accent = new CabinLamp(0x689eff, 0.04, 0.62, 1.5);
   accent.position.set(-1.97, 0.57, 0.2);
   const stripMaterial = new T.MeshBasicMaterial({
     color: "#75b8ff",
@@ -409,6 +410,7 @@ function prepare(file: { scene: T.Group },brand:Brand) {
   if (!windshield)
     throw new Error("Porsche glass material did not include a windshield");
   owned.add(windshield.geometry);
+  lightCabin(body, [fill, accent]);
   return {
     panels,
     accent,
@@ -468,6 +470,8 @@ export function Porsche({
     for (const strip of car.doorStrips) strip.visible = c.doorNeon;
     setCabinNeon(car.stripMaterial.color, c.neonColor, clock.elapsedTime);
     car.accent.color.copy(car.stripMaterial.color);
+    car.fill.update();
+    car.accent.update();
     car.wheel.quaternion.setFromAxisAngle(axis, s.renderSteeringWheel);
     const signal = !!c.signalOn;
     if (clock.elapsedTime >= car.next || signal !== car.signal) {

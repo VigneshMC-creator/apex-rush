@@ -3,12 +3,15 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import { use } from "react";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Mesh, Texture } from "three";
+import { cabinPath, porscheCabin } from "./CabinLayout";
+import type { Car } from "./physics";
 
 // Share the parsed geometry across camera changes. Keep draw calls and React
 // state out of the download loop, especially on partial mobile connections.
 const files = new Map<string, Promise<GLTF>>();
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
-export const cockpit = "./porsche_911_with_interior.glb";
+export { cabinPath };
+export const cockpit = porscheCabin;
 export const exterior = "./exterior.glb";
 export const grille = "./porsche-front-grille.glb";
 
@@ -73,7 +76,7 @@ function load(path: string) {
       // React reads these two fields. Without them even a loaded file suspends
       // for a moment, which takes the whole scene down and rebuilds it.
       Object.assign(file!,{status:"fulfilled",value:model});
-      finishAsset(path);return model;
+      loaded.add(path);finishAsset(path);return model;
     }).catch(error=>{
       failAsset(path);
       files.delete(path);
@@ -86,8 +89,12 @@ function load(path: string) {
 export function usePorscheFile(path: string) {
   return use(load(path));
 }
-export function prepareCabin() {
-  return load(cockpit).catch(error=>{ files.delete(cockpit); throw error; });
+const loaded = new Set<string>();
+/** True once a model is here and unpacked, so that showing it never waits. */
+export const modelReady = (path: string) => loaded.has(path);
+export function prepareCabin(car: Car) {
+  const path = cabinPath(car);
+  return path ? load(path) : Promise.resolve(undefined);
 }
 export function prepareExterior() {
   return Promise.all([load(exterior), load(grille)]);

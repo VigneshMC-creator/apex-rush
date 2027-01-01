@@ -1,5 +1,6 @@
 import {leatherNormal} from "./CabinFinish";
 import * as T from "three";
+import {CabinLamp,lightCabin} from "./CabinLamp";
 import {drawCockpitDisplay,operateCockpitDisplay} from "./CockpitDisplay";
 import {setCabinNeon} from "./CabinNeon";
 import type {Controls} from "./DriveScene";
@@ -94,7 +95,7 @@ export function mercedesCabin(root:T.Group){
   line(dash,[[.14,.873,-.536],[.29,.87,-.546],[.49,.863,-.542],[.61,.852,-.524]]);
   line(dash,[[-.69,.853,-.53],[-.63,.873,-.54],[-.548,.878,-.544]]);
   for(const side of [-1,1])line(doors,[[side*.653,.835,-.536],[side*.655,.846,-.37],[side*.655,.84,-.14],[side*.656,.82,.13],[side*.652,.8,.36]]);
-  const fill=new T.PointLight(0xe5edff,0,1.7,1.5);fill.position.set(0,1.22,.01);root.add(fill);
+  const fill=new CabinLamp(0xe5edff,0,1.7,1.5);fill.position.set(0,1.22,.01);root.add(fill);lightCabin(root,[fill]);
   const grain=document.createElement("canvas");grain.width=grain.height=256;
   const ctx=grain.getContext("2d")!,pixels=ctx.createImageData(256,256);
   for(let i=0;i<pixels.data.length;i+=4){
@@ -159,6 +160,7 @@ export function mercedesCabin(root:T.Group){
       pivot.quaternion.setFromAxisAngle(axis,s.renderSteeringWheel);
       badgeLight.value=c.time==="night"?1:0;
       fill.intensity=inside?(c.interior?.65:c.time==="night"?.085:.16):0;
+      fill.update();
       setCabinNeon(strip.color,c.neonColor,t);dash.visible=c.dashNeon;doors.visible=c.doorNeon;
       if(t>next||signal!==!!c.signalOn){
         next=t+(inside?.05:.24);signal=!!c.signalOn;

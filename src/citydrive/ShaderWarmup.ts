@@ -31,6 +31,36 @@ export function startShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,ot
   const programs=new Set((gl.info.programs??[]) as unknown as Program[]),size=programs.size;
   return {size,ready(){for(const p of programs){if(!p.isReady())return false;programs.delete(p)}return true}};
 }
+/** The same for the side not in view, during a drive: a few objects a frame. The cabin brings
+ * lamps of its own, which means another version of every shader in the world, and a hundred
+ * of them at once held the picture for half a second. */
+function easeShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
+  const cabin=scene.getObjectByName("Cabin"),want=!cabin?.visible,small=new T.WebGLRenderTarget(16,16,{type:T.HalfFloatType}),todo:T.Object3D[]=[],kinds=new Set<string>();
+  const inside=new Set<T.Object3D>();cabin?.traverse(o=>{inside.add(o)});
+  // One object for every kind of material and mesh is enough.
+  scene.traverse(o=>{
+    const m=(o as T.Mesh).material;if(!m||!want&&inside.has(o))return;
+    const mesh=o as T.InstancedMesh,kind=[m].flat().map(q=>q.uuid).join()+(mesh.isInstancedMesh?"i"+!!mesh.instanceColor:"")+o.receiveShadow+Object.keys(mesh.geometry.attributes).length;
+    if(!kinds.has(kind)){kinds.add(kind);todo.push(o)}
+  });
+  const seen=new Set<Program>();let drained=false;
+  return {
+    /** Starts the next few. True once every shader has been started and is finished. */
+    step(){
+      const before=gl.getRenderTarget(),mask=camera.layers.mask,shown=!!cabin?.visible,known=gl.info.programs?.length??0;
+      if(todo.length){
+        gl.setRenderTarget(small);if(cabin)cabin.visible=want;camera.layers.enable(heroLayer);
+        try{const from=performance.now();while(todo.length&&performance.now()-from<3&&(gl.info.programs?.length??0)-known<3){const o=todo.pop()!;const family=o.children;o.children=[];try{gl.compile(o,camera,scene)}finally{o.children=family}}}
+        finally{camera.layers.mask=mask;if(cabin)cabin.visible=shown;gl.setRenderTarget(before)}
+        return false;
+      }
+      if(!drained){drained=true;small.dispose();for(const p of (gl.info.programs??[]) as unknown as Program[])seen.add(p)}
+      for(const p of seen){if(!p.isReady())return false;seen.delete(p)}
+      prepared.add(want);return true;
+    },
+    cancel(){if(!drained)small.dispose()},
+  };
+}
 let warming=false,readyFor="";
 /** The map whose scenery has been fully prepared. */
 export const preparedMap=()=>readyFor;
@@ -38,20 +68,25 @@ export const setPreparedMap=(map:string)=>{readyFor=map};
 export const shadersWarming=()=>warming;
 export const setShadersWarming=(value:boolean)=>{warming=value};
 
-type Wait={name:string;done:()=>void;since:number;warm?:ReturnType<typeof startShaders>;textures?:T.Texture[]};
-const waits:Wait[]=[];
+type Wait={name:string;promise:Promise<void>;done:()=>void;since:number;warm?:ReturnType<typeof easeShaders>;compiled?:boolean;textures?:T.Texture[]};
+const waits:Wait[]=[];let beat=0;
 /** Resolves once the named part of the scene can be shown without a stall. */
-export const partReady=(name:string)=>new Promise<void>(done=>{waits.push({name,done,since:performance.now()})});
+export function partReady(name:string){
+  // Whoever asks while the part is being prepared waits for the same work.
+  const same=waits.find(w=>w.name===name);if(same)return same.promise;
+  let done=()=>{};const promise=new Promise<void>(resolve=>{done=resolve});
+  waits.push({name,promise,done,since:performance.now()});return promise;
+}
 /** Called once a frame. Prepares newly loaded parts while the drive goes on:
  * shaders compile side by side and pictures go to the graphics card one at a time. */
 export function prepareParts(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
   const w=waits[0];if(!w)return;
   const part=scene.getObjectByName(w.name);let mounted=false;
   part?.traverse(o=>{if((o as T.Mesh).isMesh)mounted=true});
-  const late=performance.now()-w.since>25000;
+  const late=performance.now()-w.since>40000;
   if(!mounted&&!late)return;
   if(!w.warm&&!late){
-    w.warm=startShaders(gl,scene,camera,true);
+    w.warm=easeShaders(gl,scene,camera);
     const found=new Set<T.Texture>();
     part!.traverse(o=>{
       const material=(o as T.Mesh).material;
@@ -63,9 +98,10 @@ export function prepareParts(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
     });
     w.textures=[...found];return;
   }
-  const next=w.textures?.pop();
-  if(next&&!late){gl.initTexture(next);return}
-  if(late||w.warm!.ready()){waits.shift();w.done()}
+  // A large picture takes the card longer than a frame, so the drive gets a few frames between two.
+  if(w.textures?.length&&!late){if(beat++%4===0)gl.initTexture(w.textures.pop()!);return}
+  if(!w.compiled&&!late&&w.warm!.step())w.compiled=true;
+  if(late||w.compiled){if(late)w.warm?.cancel();waits.shift();w.done()}
 }
 
 /** Draws every hidden effect once behind the loading screen. A graphics driver

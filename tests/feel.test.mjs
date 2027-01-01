@@ -72,3 +72,16 @@ test("waves stay within their height, never stand still and run in towards the b
   for (let k = 0; k < 4000; k++) { const h = seaHeight(k * 3.7, k * 1.9, k * 0.13); high = Math.max(high, h); low = Math.min(low, h); } assert.ok(high <= most && low >= -most && high > most * 0.6 && low < -most * 0.6);
   for (const [dx, dz, len] of waves) { assert.ok(Math.abs(Math.hypot(dx, dz) - 1) < 0.01); assert.ok(dz < 0, "the shore lies to the north"); assert.ok(len > 5); }
 });
+
+import { existsSync } from "node:fs";
+import { cabinPath, mayPreload, porscheCabin } from "../src/citydrive/CabinLayout.ts";
+test("each car fetches its own cockpit, never another car's first", () => {
+  for (const car of cars) { const path = cabinPath(car); if (car === "amg") { assert.equal(path, null); continue; } assert.ok(existsSync(path.replace("./", "public/")), `${car}: ${path}`); }
+  assert.equal(cabinPath("porsche"), porscheCabin); assert.match(cabinPath("bmw-m4"), /bmw-m4-cabin/); assert.match(cabinPath("raptor"), /raptor-cabin/);
+});
+test("the large cockpit is not fetched unasked on metered, slow or small devices", () => {
+  const small = cabinPath("bmw-m4");
+  assert.ok(mayPreload(porscheCabin) && mayPreload(porscheCabin, { effectiveType: "4g", type: "wifi" }, 8));
+  for (const [link, memory] of [[{ saveData: true }, 8], [{ type: "cellular", effectiveType: "4g" }, 8], [{ effectiveType: "3g" }, 8], [{ effectiveType: "slow-2g" }, 8], [{}, 2]]) assert.ok(!mayPreload(porscheCabin, link, memory), JSON.stringify(link));
+  assert.ok(mayPreload(small, { type: "cellular" }, 2)); assert.ok(!mayPreload(small, { saveData: true }, 8), "a saver is always respected");
+});
