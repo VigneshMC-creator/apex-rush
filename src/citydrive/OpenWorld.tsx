@@ -8,6 +8,11 @@ import {atmosphere} from "./Atmosphere";
 import {skyDirection} from "./SkyDirection";
 import {createForest} from "./Forest";
 import {createGrass} from "./Grass";
+import {createMeadow} from "./Meadow";
+import {seaGrid,waveGlsl} from "./Ocean";
+import {skylineGeometry,towerMaterial} from "./Skyline";
+import {createVoyagers} from "./Voyagers";
+import {createPeople,createPetals,gardenGeometry,pondGeometry} from "./Garden";
 import {grainGlsl} from "./NaturalGround";
 import {natureScans,townScans,useScans,type Scan,type Scans} from "./Scans";
 import {grovePictures,nearTrees,shadowReach} from "./Woods";
@@ -15,16 +20,18 @@ import {createRoadReflection,roadFinish,roadVehicle} from "./WetRoad";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {frontMaterial,houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
 import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
-import {coastForecourt,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
+import {openTunnelBlend,smoothstep,nearPad,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
 
 import {inWild} from "./WildMap";
+import {deckLamps,lightRibbon,stationSigns,structureGeometry,yardRibbons} from "./Structures";
 import {balloonGeometry,landmarkGeometry,roadSignGeometry,rotorGeometry,turbines} from "./Landmarks";
 
 type Shader=Parameters<T.Material["onBeforeCompile"]>[0];
 /** Distant trees are detailed pictures, so few full models are ever needed. */
 const reach={low:{near:24,far:460,grass:0},medium:{near:40,far:820,grass:1},high:{near:47,far:920,grass:1}} as const;
-const scanNames=[...natureScans,...townScans,"roof","roof-normal"] as const;
+const scanNames=[...natureScans,...townScans,"roof","roof-normal","concrete","concrete-normal"] as const;
 const {abs,floor,hypot,max,min}=Math;
+const hash2=(x:number,z:number)=>{const v=Math.sin(x*12.9898+z*78.233)*43758.5453;return v-floor(v)};
 
 const laneGlsl=`
   float laneLine(float at,float half_){float w=fwidth(vLane.x)+.0001;float d=abs(vLane.x-at);return clamp((half_-d)/w+.5,0.,1.)*min(1.,half_*2.6/w);}
@@ -100,7 +107,7 @@ const terrainFragment=`
   vec4 cover=texture2D(landCover,at/${(worldHalf*2).toFixed(1)}+.5);
   float broad=landNoise(at*.021),patchy=landNoise(at*.11+7.),fine=landNoise(at*.9);
   float slopeUp=landUp;
-  vec3 meadow=mix(vec3(.080,.108,.034),vec3(.152,.156,.066),broad*.75+patchy*.35);
+  vec3 meadow=mix(vec3(.066,.084,.030),vec3(.142,.134,.064),broad*.75+patchy*.35);
   vec3 floorTone=mix(vec3(.045,.062,.02),vec3(.095,.082,.04),patchy);
   vec3 ground=mix(meadow,floorTone,cover.r*.86);
   // Rice plots: long rectangles in several stages of growth, split by banks.
@@ -146,7 +153,8 @@ const terrainFragment=`
     if(woods<.99)grain+=(1.-woods)*landGrain(landLawn,at*.42,stepX*.42,stepY*.42);
     if(woods>.01)grain+=woods*landGrain(landForest,at*.29,stepX*.29,stepY*.29);
     if(stone>.01)grain=mix(grain,landGrain(landRock,wall*.13,wallX*.13,wallY*.13),stone);
-    ground*=mix(vec3(1.),clamp(pow(grain,vec3(1.4)),vec3(.10),vec3(2.8)),(1.-smoothstep(50.,260.,distanceTo)*.8)*(1.-smoothstep(300.,420.,distanceTo))*(1.-.86*max(snow_,desert_*(1.-stone))));
+    float sand_=(1.-smoothstep(3.6,5.2,landPoint.y+patchy))*(1.-cover.b);grain=mix(grain,vec3(dot(grain,vec3(.333))),sand_*.85);
+      ground*=mix(vec3(1.),clamp(pow(grain,vec3(mix(1.4,.55,sand_))),vec3(.10),vec3(2.8)),(1.-smoothstep(50.,260.,distanceTo)*.8)*(1.-smoothstep(300.,420.,distanceTo))*(1.-.86*max(snow_,desert_*(1.-stone))));
   }
   if(close>0.)ground*=mix(1.,.80+.4*landNoise(at*3.7),close*.5);
   diffuseColor.rgb=ground;
@@ -192,22 +200,23 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   });
 
   // Asphalt.
-  const road={wet:{value:0},rear:roadVehicle(),mirror:createRoadReflection(),material:keep(new T.MeshStandardMaterial({color:0x5b5e62,roughness:.86}))};
+  const road={wet:{value:0},rain:{value:0},rear:roadVehicle(),mirror:createRoadReflection(),material:keep(new T.MeshStandardMaterial({color:0x5b5e62,roughness:.86}))};
   trash.push(road.mirror);
-  const finish=roadFinish(shared.time,road.wet,road.mirror,road.rear);
+  const finish=roadFinish(shared.time,road.wet,road.mirror,road.rear,road.rain);
   road.material.onBeforeCompile=(s:Shader)=>{
     finish(s);s.uniforms.laneLawn={value:scan("lawn")};s.uniforms.townNight=night;
-    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute vec4 lane;varying vec4 vLane;")
-      .replace("#include <begin_vertex>","#include <begin_vertex>\nvLane=lane;transformed.y+=smoothstep(170.,900.,distance(cameraPosition.xz,position.xz))*1.9;");
-    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec4 vLane;uniform sampler2D laneLawn;uniform float townNight;"+laneGlsl+lampPools+noiseGlsl+biomeGlsl)
+    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute vec4 lane;attribute float lampLit;varying vec4 vLane;varying float vLamp;")
+      .replace("#include <begin_vertex>","#include <begin_vertex>\nvLane=lane;vLamp=lampLit;transformed.y+=smoothstep(170.,900.,distance(cameraPosition.xz,position.xz))*1.9;");
+    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec4 vLane;varying float vLamp;uniform sampler2D laneLawn;uniform float townNight;"+laneGlsl+lampPools+noiseGlsl+biomeGlsl)
       .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
+        if(townNight>.01)totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.80,.56)*townNight*vLamp*2.1;
         if(townNight>.01&&laneKind>2.5)totalEmissiveRadiance+=diffuseColor.rgb*vec3(1.,.74,.46)*townNight*townLight(roadPoint.xz)*1.6;`)
       .replace("#include <roughnessmap_fragment>",laneFragment+"\n#include <roughnessmap_fragment>");
   };
-  for(const g of roadRibbons()){keep(g);const m=new T.Mesh(g,road.material);m.receiveShadow=true;world.add(m)}
+  for(const g of [...roadRibbons().map(lightRibbon),...yardRibbons()]){keep(g);const m=new T.Mesh(g,road.material);m.receiveShadow=true;world.add(m)}
 
   // Props share one material, split into 512 m cells for culling.
-  const night={value:0},props=keep(weathered(new T.MeshStandardMaterial({vertexColors:true,roughness:.78,metalness:.02}),night));
+  const night={value:0},props=keep(weathered(new T.MeshStandardMaterial({vertexColors:true,roughness:.78,metalness:.02}),night,{concrete:scan("concrete"),relief:scan("concrete-normal")}));
   const solids:T.Mesh[]=[];
   const solid=(g:T.BufferGeometry,m:T.Material=props)=>{keep(g);const mesh=new T.Mesh(g,m);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh);return mesh};
   roadsideGeometry().forEach(g=>solid(g));
@@ -216,6 +225,11 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const signMaterial=keep(new T.MeshStandardMaterial({map:signs.map,roughness:.45,emissiveMap:signs.map,emissive:"#ffffff",emissiveIntensity:.06}));
   world.add(new T.Mesh(signs.signs,signMaterial));
   landmarkGeometry().forEach(g=>solid(g));
+  // Bridges, underpasses, filling stations and their lights.
+  const built=structureGeometry(),glowing=keep(new T.MeshBasicMaterial({vertexColors:true,toneMapped:false})),warning=keep(new T.MeshBasicMaterial({vertexColors:true,toneMapped:false})),boards=stationSigns();
+  built.solids.forEach(g=>solid(g));boards.posts.forEach(g=>solid(g));keep(boards.map);
+  world.add(new T.Mesh(keep(built.glow),glowing),new T.Mesh(keep(built.warning),warning));
+  const boardMaterial=keep(new T.MeshStandardMaterial({map:boards.map,roughness:.4,emissiveMap:boards.map,emissive:"#ffffff",emissiveIntensity:.25}));world.add(new T.Mesh(keep(boards.signs),boardMaterial));
   const rules=roadSignGeometry();keep(rules.map);keep(rules.signs);rules.posts.forEach(g=>solid(g));
   const ruleMaterial=keep(new T.MeshStandardMaterial({map:rules.map,roughness:.4,alphaTest:.5,emissiveMap:rules.map,emissive:"#ffffff",emissiveIntensity:.06}));world.add(new T.Mesh(rules.signs,ruleMaterial));
   // Wind turbines turn, and balloons drift over the valley.
@@ -225,9 +239,16 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     mills.forEach((m,i)=>{mill.position.set(m.x+Math.sin(m.yaw)*5.2,m.y,m.z+Math.cos(m.yaw)*5.2);mill.rotation.set(0,m.yaw,now*(.62+i%3*.07)+i,"YXZ");mill.scale.setScalar(1);mill.updateMatrix();rotors.setMatrixAt(i,mill.matrix)});rotors.instanceMatrix.needsUpdate=true;
     flights.forEach(([x,z,h],i)=>{mill.position.set(x+90*Math.sin(now*.011+i*1.7),h+9*Math.sin(now*.05+i),z+70*Math.cos(now*.009+i*2.3));mill.rotation.set(0,now*.02+i,0,"YXZ");mill.scale.setScalar(1.5);mill.updateMatrix();balloons.setMatrixAt(i,mill.matrix)});balloons.instanceMatrix.needsUpdate=true;
   };
+  // Skyscrapers, the garden in mid town, people, petals, and all that sails or flies.
+  const towers=skylineGeometry();solid(towers.glass,keep(towerMaterial(night)));towers.solids.forEach(g=>solid(g));gardenGeometry().forEach(g=>solid(g));
+  const pool=keep(new T.MeshStandardMaterial({color:"#11302b",roughness:.05,metalness:.15,envMapIntensity:1.5}));
+  pool.onBeforeCompile=(s:Shader)=>{s.uniforms.time=shared.time;s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 poolAt;").replace("#include <begin_vertex>","#include <begin_vertex>\npoolAt=position;");
+    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 poolAt;uniform float time;"+noiseGlsl).replace("#include <normal_fragment_maps>","normal=normalize(normal+(viewMatrix*vec4(landNoise(poolAt.xz*1.6+time*.35)-.5,0.,landNoise(poolAt.zx*1.5-time*.3)-.5,0.)).xyz*.07);")};
+  const pondMesh=new T.Mesh(keep(pondGeometry()),pool);pondMesh.receiveShadow=true;world.add(pondMesh);
+  const people=createPeople(world,keep,shared.time),petals=createPetals(world,keep,shared.time),voyagers=createVoyagers(world,keep,shared.time,night);
   // The town: scanned walls, rooms behind shop glass and tiled roofs.
   const town=townGeometry(),homes=houseGeometry();
-  const lampPosts=openPoles.filter(p=>p.kind==="lamp"),lampGlow=keep(new T.MeshBasicMaterial({color:"#f6f3e2"}));
+  const lampPosts=[...openPoles.filter(p=>p.kind==="lamp"),...deckLamps],lampGlow=keep(new T.MeshBasicMaterial({color:"#f6f3e2"}));
   const heads=keep(new T.InstancedMesh(keep(new T.BoxGeometry(.8,.05,.32)),lampGlow,lampPosts.length)),head=new T.Matrix4();
   lampPosts.forEach((p,i)=>heads.setMatrixAt(i,head.makeRotationY(p.yaw).setPosition(p.x+Math.cos(p.yaw)*2.1,p.y+7.75,p.z-Math.sin(p.yaw)*2.1)));
   heads.computeBoundingSphere();world.add(heads);
@@ -261,29 +282,50 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const backdrop=new T.Mesh(keep(backdropGeometry()),hills);backdrop.frustumCulled=false;backdrop.renderOrder=860;world.add(backdrop);
   /** Water that knows its depth: clear over the sand, dark in the middle, with a
    * line of foam at the edge and the far bank mirrored near the horizon. */
-  const water=(level:number,wooded:number,calm:number)=>{
+  const water=(level:number,wooded:number,calm:number,open=false)=>{
     const m=keep(new T.MeshStandardMaterial({color:"#0d3f52",roughness:wooded?.075:.13,metalness:.02,envMapIntensity:1.3,transparent:true}));
     m.onBeforeCompile=(s:Shader)=>{
       s.uniforms.seaTime=shared.time;s.uniforms.landHeight={value:maps.height};s.uniforms.bankTone=bankTone;
-      s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 seaPoint;").replace("#include <begin_vertex>","#include <begin_vertex>\nseaPoint=(modelMatrix*vec4(position,1.)).xyz;");
-      s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>\nuniform float seaTime;uniform vec3 bankTone;uniform highp sampler2D landHeight;varying vec3 seaPoint;${noiseGlsl}${landYGlsl}
+      s.vertexShader=s.vertexShader.replace("#include <common>",`#include <common>\nvarying vec3 seaPoint;uniform float seaTime;uniform highp sampler2D landHeight;${landYGlsl}${open?waveGlsl:""}`).replace("#include <begin_vertex>",`#include <begin_vertex>
+        seaPoint=(modelMatrix*vec4(position,1.)).xyz;
+        ${open?`{
+          // Waves rise in deep water near the camera and die out on the beach.
+          ivec2 cell_=clamp(ivec2((seaPoint.xz+${worldHalf.toFixed(1)})/${worldCell.toFixed(1)}),ivec2(0),ivec2(${worldGrid-1}));
+          bool known_=max(abs(seaPoint.x),abs(seaPoint.z))<${worldHalf.toFixed(1)};
+          float deep_=known_?-landY(cell_):30.,grow_=smoothstep(.25,4.5,deep_)*(1.-smoothstep(260.,900.,distance(cameraPosition.xz,seaPoint.xz)));
+          vec3 move_;vec2 slope_;float crest_;seaSum(seaPoint.xz,seaTime,0.,move_,slope_,crest_);transformed+=move_*grow_;
+        }`:""}`);
+      s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>${open?waveGlsl:""}\nuniform float seaTime;uniform vec3 bankTone;uniform highp sampler2D landHeight;varying vec3 seaPoint;${noiseGlsl}${landYGlsl}
         float bed(vec2 p){vec2 g=(p+${worldHalf.toFixed(1)})/${worldCell.toFixed(1)};if(min(g.x,g.y)<0.||max(g.x,g.y)>${(worldGrid-2).toFixed(1)})return -30.;ivec2 i=ivec2(g);vec2 f=g-vec2(i);
           return mix(mix(landY(i),landY(i+ivec2(1,0)),f.x),mix(landY(i+ivec2(0,1)),landY(i+ivec2(1,1)),f.x),f.y);}`)
         .replace("#include <color_fragment>",`#include <color_fragment>
+          ${open?"if(seaPoint.z<1520.)discard;":""}
           float deep=max(0.,${level.toFixed(2)}-bed(seaPoint.xz)),clear_=exp(-deep*.62);
-          diffuseColor.rgb=mix(vec3(.010,.052,.066),vec3(.085,.205,.165),clear_);
+          // Water swallows red first and blue last, so depth turns sand to turquoise and then to ink.
+          diffuseColor.rgb=${open?"mix(vec3(.006,.046,.082),vec3(.34,.40,.33)*exp(-deep*vec3(.95,.20,.24)),exp(-deep*.27))":"mix(vec3(.010,.052,.066),vec3(.085,.205,.165),clear_)"};
           float lap=landNoise(seaPoint.xz*.55+vec2(seaTime*.12,0.)),edge_=deep+.10*sin(seaTime*.8+lap*6.);
           float foam=(1.-smoothstep(.05,.30,edge_))*smoothstep(.38,.72,landNoise(seaPoint.xz*2.6+seaTime*.25)+.25*lap);
           float swell=sin(dot(seaPoint.xz,vec2(.065,.27))-seaTime*1.6)+.48*sin(dot(seaPoint.xz,vec2(-.21,.40))-seaTime*2.2);
           float breaker=smoothstep(.94,1.32,swell)*(1.-smoothstep(1.2,5.5,deep))*smoothstep(.37,.7,lap);
           foam=max(foam,breaker*.85);
+          ${open?`vec3 rise_;vec2 tilt_;float crest=0.;float grain_=max(length(dFdx(seaPoint.xz)),length(dFdy(seaPoint.xz)));
+          seaSum(seaPoint.xz,seaTime,grain_,rise_,tilt_,crest);float alive=smoothstep(.25,4.5,deep),lace=landNoise(seaPoint.xz*.9+seaTime*.1)*.6+landNoise(seaPoint.xz*3.3-seaTime*.3)*.4;
+          // Lines of surf follow the depth in to the shore, and the steepest crests break white.
+          float surf=sin(deep*2.05+seaTime*.95+2.6*landNoise(seaPoint.xz*.045)),line=smoothstep(.62,.98,surf)*(1.-smoothstep(1.,4.6,deep))*smoothstep(.05,.35,deep);
+          foam=max(foam,line*smoothstep(.30,.62,lace));
+          foam=max(foam,smoothstep(.58,.92,crest+.34*(lace-.5))*alive*smoothstep(.42,.70,lace)*.62*(1.-smoothstep(300.,1100.,length(vViewPosition))));
+          // Thin crests let the light through.
+          diffuseColor.rgb+=vec3(.0,.050,.042)*max(0.,crest)*alive;`:""}
           diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.62,.66,.65),foam*.75);diffuseColor.a=smoothstep(.0,.16,deep)*mix(1.,.62,clear_)+foam*.3;`)
         .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
           float seaFar=1.-smoothstep(40.,900.,length(vViewPosition));
           vec2 w=vec2(landNoise(seaPoint.xz*.21+seaTime*.5)-landNoise(seaPoint.xz*.21+vec2(1.7,0.)+seaTime*.5),landNoise(seaPoint.zx*.17-seaTime*.45)-landNoise(seaPoint.zx*.17+vec2(1.9,0.)-seaTime*.45));
           w+=.55*vec2(landNoise(seaPoint.xz*1.3-seaTime*.9)-.5,landNoise(seaPoint.zx*1.2+seaTime*.8)-.5);
-          w+=vec2(.065,.27)*cos(dot(seaPoint.xz,vec2(.065,.27))-seaTime*1.6)*2.1+vec2(-.21,.40)*cos(dot(seaPoint.xz,vec2(-.21,.40))-seaTime*2.2)*.8;
-          normal=normalize(normal+(viewMatrix*vec4(w.x,0.,w.y,0.)).xyz*(.03+.15*seaFar)*${calm.toFixed(2)});`)
+          ${open?`vec2 chop=vec2(landNoise(seaPoint.xz*.055+seaTime*.16)-landNoise(seaPoint.xz*.055+vec2(2.3,0.)+seaTime*.16),landNoise(seaPoint.zx*.048-seaTime*.14)-landNoise(seaPoint.zx*.048+vec2(2.1,0.)-seaTime*.14));
+          vec3 up_w=(viewMatrix*vec4(normalize(vec3(-tilt_.x*alive,1.,-tilt_.y*alive)),0.)).xyz;
+          normal=normalize(up_w+(viewMatrix*vec4(w.x,0.,w.y,0.)).xyz*(.02+.13*seaFar)+(viewMatrix*vec4(chop.x,0.,chop.y,0.)).xyz*.075);`
+          :`w+=vec2(.065,.27)*cos(dot(seaPoint.xz,vec2(.065,.27))-seaTime*1.6)*2.1+vec2(-.21,.40)*cos(dot(seaPoint.xz,vec2(-.21,.40))-seaTime*2.2)*.8;
+          normal=normalize(normal+(viewMatrix*vec4(w.x,0.,w.y,0.)).xyz*(.03+.15*seaFar)*${calm.toFixed(2)});`}`)
         .replace("#include <opaque_fragment>",`{
           vec3 look_=normalize(vViewPosition),up_=normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz),back_=reflect(-look_,normal);
           float rise=dot(back_,up_),shine_=.03+.97*pow(clamp(1.-dot(normal,look_),0.,1.),5.);
@@ -294,12 +336,13 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
         // The horizon keeps some blue in it instead of melting into the haze.
         .replace("#include <fog_fragment>",`vec3 crisp_=gl_FragColor.rgb;\n#include <fog_fragment>\ngl_FragColor.rgb=mix(gl_FragColor.rgb,crisp_,${wooded?".0":".34"});`);
     };
-    m.customProgramCacheKey=()=>"water"+level+wooded+calm;return m;
+    m.customProgramCacheKey=()=>"water"+level+wooded+calm+open;return m;
   };
   const bankTone={value:new T.Color(.03,.045,.02)};
-  const bay=new T.Mesh(keep(new T.PlaneGeometry(15000,7000).rotateX(-Math.PI/2)),water(0,0,1));bay.position.set(0,0,5050);bay.renderOrder=850;world.add(bay);
+  const bay=new T.Mesh(keep(seaGrid()),water(0,0,1,true));bay.frustumCulled=false;bay.renderOrder=850;world.add(bay);
+  const calmSea=water(0,0,1);
   // The western sea lies on three sides of the wild coast, which draws its own bay.
-  const west=([[10000,7976,-7096,-5012],[10000,526,-7096,1287],[8000,1454,-8096,297]] as const).map(([w,d,x,z])=>{const m=new T.Mesh(keep(new T.PlaneGeometry(w,d).rotateX(-Math.PI/2)),bay.material);m.position.set(x,0,z);m.renderOrder=850;world.add(m);return m});
+  const west=([[10000,7976,-7096,-5012],[10000,526,-7096,1287],[8000,1454,-8096,297]] as const).map(([w,d,x,z])=>{const m=new T.Mesh(keep(new T.PlaneGeometry(w,d).rotateX(-Math.PI/2)),calmSea);m.position.set(x,0,z);m.renderOrder=850;world.add(m);return m});
   const pond=new T.Mesh(keep(new T.PlaneGeometry(lake.halfX*2.5,lake.halfZ*2.5).rotateX(-Math.PI/2)),water(lake.level,1,.24));pond.position.set(lake.x,lake.level,lake.z);pond.renderOrder=851;world.add(pond);
   /** The hills hide the sea from everywhere but the coast and the high passes. */
   const seaInSight=(camera:T.Camera)=>camera.position.z>1040||camera.position.y>terrainAt(camera.position.x,camera.position.z)+25||camera.position.y>95;
@@ -315,21 +358,35 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
 
   const grass=keep(createGrass(scans.grass,shared.time,shared.car,(x,z,tone,out)=>{
     const hit=nearestRoad(x,z),edge=hit?.edge??40,block=blockAt(x,z);
-    if(coastForecourt(x,z)||edge<=1.15||block||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
+    if(edge<=1.15||edge<34&&nearPad(x,z,2)||block||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
+    // Scattered taller tufts stand between the blades of the meadow.
+    if(hash2(x,z)>.27)return;
     if(fieldMask(x,z)>.5&&edge>7){out.tall=.5+.2*tone;out.tone=.15+tone*.3}
-    else out.tall=(.34+.8*fbm(x/14,z/14,2)*(.45+.9*tone))*(edge<1.9?.62:1);
+    else out.tall=.72*(.34+.8*fbm(x/14,z/14,2)*(.45+.9*tone))*(edge<1.9?.62:1);
     const y=terrainAt(x,z);if(y<4.2||lakeShore(x,z)<1.07)out.tall=0;
     // On the shoulder the road skirt sits above the terrain.
     out.y=edge<2.6&&hit?max(y-.05,hit.y-.5):y-.05;
-  }));world.add(grass.mesh);
+  },new T.Color(.74,.70,.60),.30));world.add(grass.mesh);
+  const meadow=keep(createMeadow(shared.time,shared.car,(x,z,tone,out)=>{
+    const hit=nearestRoad(x,z),edge=hit?.edge??40;
+    if(hit&&hit.road.deck[hit.index]&&edge<1.5&&hit.y-terrainAt(x,z)<4||edge<=.62&&!(hit&&hit.road.deck[hit.index])||edge<34&&nearPad(x,z,2)||blockAt(x,z)||inWild(x,z)||cityMask(x,z)>.97&&edge<4||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
+    const y=terrainAt(x,z);if(y<4.2||lakeShore(x,z)<1.07)return;
+    const field=fieldMask(x,z)>.5&&edge>7,patch=fbm(x/17+5,z/17,2),town=cityMask(x,z);
+    // Kept short beside the kerb and in town, knee high further out.
+    out.tall=field?.55+.2*tone:(.20+.62*patch*(.5+.8*tone))*(edge<1.7?.55:1)*(1-.45*town);
+    out.tone=field?.2+.3*tone:Math.min(1,.20+.75*fbm(x/46-3,z/46+8,2)+(tone-.5)*.5);
+    out.bloom=smoothstep(fbm(x/23+40,z/23-7,2),.50,.66)*(field?.1:.42)*(edge<1.5?.3:1);
+    out.y=edge<2.6&&hit&&!hit.road.deck[hit.index]?max(y-.03,hit.y-.02-.34*smoothstep(edge,.5,1.7)):y-.03;
+  }));world.add(meadow.mesh);
 
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   let nearX=1e9,nearZ=1e9,nearR=0,first=true;
   return {
-    world,road,shared,night,bankTone,drift,ruleMaterial,lampGlow,lining,signMaterial,lands,
+    world,road,shared,night,fine:[grass.mesh,meadow.mesh,...world.children.filter(o=>o.name==="Petals"||o.name==="People")] as T.Object3D[],bankTone,glowing,warning,boardMaterial,drift,ruleMaterial,lampGlow,lining,signMaterial,lands,
     /** Returns true when shadow casters moved. */
     update(camera:T.Camera,s:Drive,c:Controls){
-      const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
+      const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);bay.position.set(camera.position.x,0,camera.position.z);
+      const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
       for(const m of solids)if(m.material===props){const b=m.geometry.boundingSphere;if(b&&b.radius<450)m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<520}
       camera.updateMatrixWorld();matrix.multiplyMatrices((camera as T.PerspectiveCamera).projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
@@ -365,6 +422,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
         });
       }
       grass.mesh.visible=range.grass>0;if(grass.mesh.visible)grass.update(x,z);
+      meadow.mesh.visible=c.quality!=="low"&&s.rideHeight-terrainAt(x,z)<9;if(meadow.mesh.visible)meadow.update(x,z);
       first=false;return moved;
     },
     dispose(){for(const m of groves.values())m?.geometry.dispose();for(const t of trash)t.dispose()},
@@ -385,10 +443,12 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
   useFrame(({clock,camera,scene:root})=>{
     const c=controls.current,s=sim.current;if(s.map!=="kaido")return;
     const {shared,road}=scene;shared.time.value=clock.elapsedTime;
-    scene.drift(clock.elapsedTime);road.rear.update(s,c);road.wet.value=s.wetness;
+    scene.drift(clock.elapsedTime);road.rear.update(s,c);road.rain.value=s.wetness;
+    // A dry road still mirrors by as much as the driver has chosen, less below a roof.
+    const gloss=Math.max(s.wetness,(c.roadShine??0)*.86*(1-.5*(c.sheltered??0)));road.wet.value=gloss;
     const yaw=s.previousYaw+(s.yaw-s.previousYaw)*s.alpha;
     shared.car.value.set(road.rear.value.x,road.rear.value.y,yaw,0);
-    if(c.quality!=="low"&&(c.renderFps??60)>(c.quality==="high"?33:44))road.mirror.update(gl,root,camera,s,clock.elapsedTime);else road.mirror.enabled.value=0;
+    if(c.quality!=="low"&&(c.renderFps??60)>(c.quality==="high"?30:42)&&((c.strain??0)<2||c.time==="night"))road.mirror.update(gl,root,camera,s,clock.elapsedTime,gloss,scene.fine);else road.mirror.enabled.value=0;
     if(look.current!==c.time+c.weather){
       look.current=c.time+c.weather;
       const air=atmosphere("kaido",c.time,c.weather);
@@ -396,9 +456,12 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
       shared.haze.value.set(air.fog);shared.light.value.set(air.sun).multiplyScalar(air.sunLevel*.32);shared.shade.value.set(air.sky).multiplyScalar(air.ambient*.34);
       scene.bankTone.value.set(c.time==="night"?"#05080a":c.time==="evening"?"#241a12":"#26301a");
       scene.night.value=c.time==="night"?1.15:c.time==="evening"?.42:0;
+      scene.glowing.color.setScalar(c.time==="night"?3.2:c.time==="evening"?1.8:.9);scene.boardMaterial.emissiveIntensity=c.time==="night"?.9:c.time==="evening"?.5:.16;
       scene.lampGlow.color.setRGB(1,.80,.55).multiplyScalar(c.time==="night"?7:c.time==="evening"?3:.55);
       scene.lining.emissiveIntensity=c.time==="night"?.12:.05;scene.signMaterial.emissiveIntensity=scene.ruleMaterial.emissiveIntensity=c.time==="night"?.5:.06;
     }
+    // Warning lamps on tall things blink slowly.
+    scene.warning.color.setScalar((clock.elapsedTime%1.8<.9?1:.12)*(c.time==="day"?1.1:3.4));
     if(scene.update(camera,s,c))onScenery();
   });
   return <primitive object={scene.world} dispose={null}/>;

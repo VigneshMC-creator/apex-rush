@@ -4,7 +4,8 @@ import { skyDirection } from "./SkyDirection";
 import { shadersWarming } from "./ShaderWarmup";
 
 export function createRoadReflection() {
-  const target = new T.WebGLRenderTarget(512, 288);
+  // Its smaller copies stand in for the blur of rough asphalt, without grain or blocks.
+  const target = new T.WebGLRenderTarget(512, 288, { generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter });
   const image: { value: T.Texture | null } = { value: target.texture };
   const projection = { value: new T.Matrix4() };
   const enabled = { value: 0 };
@@ -18,25 +19,25 @@ export function createRoadReflection() {
   const clipVector = new T.Vector4(), corner = new T.Vector4();
   let next = 0, hdrChecked=false;
   const lastEye=new T.Vector3(),lastAim=new T.Quaternion();
-  function update(gl: T.WebGLRenderer, scene: T.Scene, view: T.Camera, drive: Drive, now: number) {
-    if (shadersWarming() || drive.wetness < 0.08 || !(view instanceof T.PerspectiveCamera)) {
+  function update(gl: T.WebGLRenderer, scene: T.Scene, view: T.Camera, drive: Drive, now: number, level = drive.wetness, unseen: readonly T.Object3D[] = []) {
+    if (shadersWarming() || level < 0.08 || !(view instanceof T.PerspectiveCamera)) {
       enabled.value = 0;
       return;
     }
     // Reproject between refreshes, but never reuse a stale view after a cut.
-    if(enabled.value && now<next && lastEye.distanceToSquared(view.position)<16
+    if(enabled.value && now<next && lastEye.distanceToSquared(view.position)<.55
       && Math.abs(lastAim.dot(view.quaternion))>.998)return;
     lastEye.copy(view.position);lastAim.copy(view.quaternion);
     if(!hdrChecked){
       hdrChecked=true;
       if(gl.extensions.has("EXT_color_buffer_float"))target.texture.type=T.HalfFloatType;
     }
-    next = now + (gl.getPixelRatio() < 0.75 ? 0.17 : 0.11);
-    point.set(drive.x, groundHeight(drive.map, drive.x, drive.z), drive.z);
+    next = now + (gl.getPixelRatio() < 0.75 ? 0.09 : 0.06);
+    point.set(drive.x, groundHeight(drive.map, drive.x, drive.z, true, drive.rideHeight), drive.z);
     // Fit the local tangent plane along both axes, including banked corners.
-    const {x,z,map}=drive;
-    normal.set(groundHeight(map,x-1,z)-groundHeight(map,x+1,z),2,
-      groundHeight(map,x,z-1)-groundHeight(map,x,z+1)).normalize();
+    const {x,z,map,rideHeight:at}=drive;
+    normal.set(groundHeight(map,x-1,z,true,at)-groundHeight(map,x+1,z,true,at),2,
+      groundHeight(map,x,z-1,true,at)-groundHeight(map,x,z+1,true,at)).normalize();
     clip.setFromNormalAndCoplanarPoint(normal, point);
     ground.value.set(normal.x, normal.y, normal.z, clip.constant);
     camera.position.copy(view.position).addScaledVector(normal, -2 * clip.distanceToPoint(view.position));
@@ -69,10 +70,13 @@ export function createRoadReflection() {
     image.value = null;
     gl.shadowMap.autoUpdate = false;
     gl.xr.enabled = false;
+    // Blades, petals and the like are too small to make out in a road.
+    const hidden=unseen.filter(o=>o.visible);for(const o of hidden)o.visible=false;
     try {
       gl.setRenderTarget(target);
       gl.render(scene, camera);
     } finally {
+      for(const o of hidden)o.visible=true;
       gl.setRenderTarget(previous, previousFace, previousMip);
       gl.shadowMap.autoUpdate = shadows;
       gl.xr.enabled = xr;
@@ -107,6 +111,8 @@ export function roadFinish(
   wet: { value: number },
   reflection: ReturnType<typeof createRoadReflection>,
   rearLights: ReturnType<typeof roadVehicle>,
+  /** Falling rain. A road can shine without it, and then its film lies still. */
+  rain: { value: number } = wet,
 ) {
   return (shader: Parameters<T.Material["onBeforeCompile"]>[0]) => {
     shader.uniforms.rearLights = rearLights;
@@ -114,6 +120,7 @@ export function roadFinish(
     shader.uniforms.sunCast = {value:rearLights.light};
     shader.uniforms.roadTime = time;
     shader.uniforms.roadWetness = wet;
+    shader.uniforms.roadRain = rain;
     shader.uniforms.roadMirror = reflection.image;
     shader.uniforms.roadProjection = reflection.projection;
     shader.uniforms.roadMirrorReady = reflection.enabled;
@@ -124,7 +131,7 @@ export function roadFinish(
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
         varying vec3 roadPoint;
-        uniform float roadTime, roadWetness, roadMirrorReady;
+        uniform float roadTime, roadWetness, roadMirrorReady, roadRain;
         uniform sampler2D roadMirror;
         uniform mat4 roadProjection;
         uniform vec4 roadPlane, rearLights, footprint, sunCast;
@@ -199,8 +206,9 @@ export function roadFinish(
             + roadNoise(roadXZ * 2.2) * .28;
           water = smoothstep(.43, .75, pools) * roadWetness;
           stream = sin(roadXZ.x * 23. + sin(roadXZ.y * 4. - roadTime * 7.))
-            * cos(roadXZ.y * 3.4 - roadTime * 5.3);
-          diffuseColor.rgb *= 1. - .32 * roadWetness - water * .12;
+            * cos(roadXZ.y * 3.4 - roadTime * 5.3) * roadRain;
+          // Water darkens asphalt by filling its pores. A dry, polished road keeps its grey.
+          diffuseColor.rgb *= 1. - mix(.20, .32, roadRain) * roadWetness - water * .12;
           roughnessFactor = mix(roughnessFactor, mix(.20,.025,smoothstep(.42,.90,water)) + .008*stream, roadWetness);
         }`,
       )
@@ -221,28 +229,30 @@ export function roadFinish(
         #endif
         if (water > .01) {
           vec2 ripples = vec2(sin(roadXZ.x * 31. + roadTime * 8.3), cos(roadXZ.y * 26. - roadTime * 7.4));
-          normal = normalize(normal + vec3(ripples * water * .028, 0.));
+          normal = normalize(normal + vec3(ripples * water * .028 * roadRain, 0.));
         }`,
       )
       .replace(
         "#include <opaque_fragment>",
-        `if (roadMirrorReady > 0.5 && roadWetness > .08) {
+        `if (roadMirrorReady > 0.5 && roadWetness > .05) {
           vec4 reflected = roadProjection * vec4(roadPoint, 1.);
           vec2 mirrorUV = reflected.xy / max(reflected.w, .01) * .5 + .5;
-          mirrorUV += vec2(stream, sin(roadXZ.y * 27. + roadTime * 9.)) * .0035 * water;
+          mirrorUV += vec2(stream, sin(roadXZ.y * 27. + roadTime * 9.) * roadRain) * .0035 * water;
+          // The stones under the film bend the picture a little, more where it is thin.
+          mirrorUV += normalize(normal).xy * .010 * (1. - .8 * water);
           float margin = min(min(mirrorUV.x, 1. - mirrorUV.x), min(mirrorUV.y, 1. - mirrorUV.y));
           float fade = step(.01,reflected.w)*smoothstep(0., .075, margin)
-            * (1. - smoothstep(.20, .85, abs(dot(roadPlane, vec4(roadPoint, 1.)))))
-            * (1. - smoothstep(32., 78., length(vViewPosition)));
-          float fresnel = .13 + .51 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
-          vec2 spread = vec2(.020,.032)*roughnessFactor;
-          vec3 mirrorColor = texture2D(roadMirror, clamp(mirrorUV, 0., 1.)).rgb*.40;
-          mirrorColor += .15*(texture2D(roadMirror,clamp(mirrorUV+vec2(spread.x,0.),0.,1.)).rgb
-            +texture2D(roadMirror,clamp(mirrorUV-vec2(spread.x,0.),0.,1.)).rgb
-            +texture2D(roadMirror,clamp(mirrorUV+vec2(0.,spread.y),0.,1.)).rgb
-            +texture2D(roadMirror,clamp(mirrorUV-vec2(0.,spread.y),0.,1.)).rgb);
+            * (1. - smoothstep(.30, 1.5, abs(dot(roadPlane, vec4(roadPoint, 1.)))))
+            * (1. - smoothstep(60., 150., length(vViewPosition)));
+          float fresnel = .13 + .62 * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.);
+          // Damp stone smears a reflection, mostly up and down, as on any wet street at night.
+          float smear = mix(3.1, .9, water);
+          vec2 spread = vec2(.0035, .020) * (1. - .7 * water);
+          vec3 mirrorColor = textureLod(roadMirror, clamp(mirrorUV, 0., 1.), smear).rgb * .40;
+          for (int i = 1; i < 3; i++) mirrorColor += .15 * (textureLod(roadMirror, clamp(mirrorUV + spread * float(i), 0., 1.), smear).rgb
+            + textureLod(roadMirror, clamp(mirrorUV - spread * float(i), 0., 1.), smear).rgb);
           // Standing water reflects more sharply than merely damp aggregate.
-          outgoingLight = mix(outgoingLight, mirrorColor * .86, fade * roadWetness * mix(.19,1.,water) * fresnel);
+          outgoingLight = mix(outgoingLight, mirrorColor * .92, fade * roadWetness * mix(.34,1.,water) * fresnel);
         }
         // Twin pools of reflected light follow the actual road surface.
         vec2 deltaTail = roadXZ - rearLights.xy;

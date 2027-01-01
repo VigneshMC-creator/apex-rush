@@ -1,10 +1,10 @@
 import {airLoads} from "./Aerodynamics.ts";
 import {fleetMass,fleetOf,isBike} from "./Fleet.ts";
-import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre,steeringLock,steeringRack,impactSeverity} from "./Handling.ts";
+import {cornering,gravity,handling,powerCurve,roadTexture,smooth,tyre,steeringLock,steeringRack,loadSensitivity,slipstream,impactSeverity} from "./Handling.ts";
 import {tyreGrip,type TyreId} from "./WheelSets.ts";
 import {inWild,nearestTrail,wildFeel,wildGround,wildDepth,wildNear,wildRadius,wildSolids} from "./WildMap.ts";
 import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
-import {coastFuelPump,driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
+import {fuelPumpAt,onGround,openVehicles,driveLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
 export const cars = [
   "porsche",
   "bmw-e30",
@@ -547,8 +547,8 @@ export function parkLinkAt(x: number, z: number, clearance = 0) {
     Math.abs(z - linkCenter(x, link)) < 3.25 + clearance);
 }
 
-export function roadSurface(map: RoadMap, x: number, z: number) {
-  if(map==="kaido")return inWild(x,z)?"grass":openSurface(x,z);
+export function roadSurface(map: RoadMap, x: number, z: number, at?: number) {
+  if(map==="kaido")return inWild(x,z)?"grass":openSurface(x,z,at);
   if(map==="snow")return Math.abs(snowOffset(x,z))<5.5*snowWidth(z)?"asphalt":"grass";
   if(map==="dunes")return Math.abs(duneOffset(x,z))<5.5*duneWidth(z)||desertStationPaved(x,z)?"asphalt":"grass";
   if(map==="alpine")return Math.abs(passOffset(x,z))<5.5*passWidth(z)?"asphalt":"grass";
@@ -562,8 +562,9 @@ export function roadSurface(map: RoadMap, x: number, z: number) {
   return isPark(block) && Math.abs(x - block.x) > 1.5 ? "grass" : "concrete";
 }
 
-export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true) {
-  if(map==="kaido")return inWild(x,z)?wildGround(x,z):openGround(x,z);
+/** `at` is the height of whoever asks, so that a bridge overhead is not their ground. */
+export function groundHeight(map: RoadMap, x: number, z: number, includeParkRoad = true, at?: number) {
+  if(map==="kaido")return inWild(x,z)?wildGround(x,z):openGround(x,z,at);
   if(map==="snow")return snowY(z);
   if(map==="dunes")return duneY(z);
   if(map==="alpine")return passY(z);
@@ -635,14 +636,15 @@ export function tireContactHeight(
   x: number,
   z: number,
   yaw: number,
+  at?: number,
 ) {
   // Sample across the loaded tread so the edge of a curb can support a tire.
   const dx = Math.cos(yaw) * 0.105;
   const dz = -Math.sin(yaw) * 0.105;
   return Math.max(
-    groundHeight(map, x, z),
-    groundHeight(map, x + dx, z + dz),
-    groundHeight(map, x - dx, z - dz),
+    groundHeight(map, x, z, true, at),
+    groundHeight(map, x + dx, z + dz, true, at),
+    groundHeight(map, x - dx, z - dz, true, at),
   );
 }
 
@@ -653,6 +655,7 @@ export function chassisContact(
   yaw: number,
   car: Car,
   result: { height: number; pitch: number; roll: number },
+  at?: number,
 ) {
   const [front, rear] = porscheAxles;
   const spec = vehicleSpecs[car];
@@ -669,24 +672,28 @@ export function chassisContact(
     x + frontZ * sin - frontWidth * cos,
     z + frontZ * cos + frontWidth * sin,
     yaw,
+    at,
   );
   const fr = tireContactHeight(
     map,
     x + frontZ * sin + frontWidth * cos,
     z + frontZ * cos - frontWidth * sin,
     yaw,
+    at,
   );
   const rl = tireContactHeight(
     map,
     x + rearZ * sin - rearWidth * cos,
     z + rearZ * cos + rearWidth * sin,
     yaw,
+    at,
   );
   const rr = tireContactHeight(
     map,
     x + rearZ * sin + rearWidth * cos,
     z + rearZ * cos - rearWidth * sin,
     yaw,
+    at,
   );
   const frontHeight = (fl + fr) / 2;
   const rearHeight = (rl + rr) / 2;
@@ -694,7 +701,7 @@ export function chassisContact(
   result.pitch = Math.atan(forwardSlope);
   result.roll = Math.atan((fr + rr - fl - rl) / (2 * (frontWidth + rearWidth)));
   result.height = Math.max(
-    groundHeight(map, x, z) - 0.045,
+    groundHeight(map, x, z, true, at) - 0.045,
     frontHeight + frontZ * forwardSlope,
   );
 }
@@ -708,9 +715,9 @@ export const parked = [
   [-15, 14],
 ];
 const parkedEnd=16+parked.length;
-export const vehicles=openTraffic;
-export const trafficCount=(map:RoadMap)=>map==="kaido"?openTraffic:map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
-const parkedTraffic=(map:RoadMap,i:number)=>map==="city"&&i>=16&&i<parkedEnd;
+export const vehicles=openVehicles;
+export const trafficCount=(map:RoadMap)=>map==="kaido"?openVehicles:map==="city"?parkedEnd+16:(map==="alpine"||map==="snow")?96:map==="dunes"?64:map==="valley"?24:12;
+const parkedTraffic=(map:RoadMap,i:number)=>map==="city"&&i>=16&&i<parkedEnd||map==="kaido"&&i>=openTraffic;
 const steeringRatio = 5;
 const sceneryCell = 12;
 export type SceneryCollider = { x: number; z: number; halfX: number; halfZ: number };
@@ -737,6 +744,18 @@ export type Dent={x:number;z:number;nx:number;nz:number;depth:number};
 /** A vehicle knocked off its route. It slides, spins and stays where it stops. */
 export type Wreck={x:number;z:number;yaw:number;vx:number;vz:number;spin:number;px:number;pz:number;pyaw:number;age:number;force:number;side:number};
 export class Drive {
+  /** Share of the drag saved in the wake of a vehicle ahead, 0 to .42. */
+  draft=0;
+  private findDraft(spec:(typeof vehicleSpecs)[Car]){
+    if(this.speed<55||this.closedCourse)return 0;
+    const s=Math.sin(this.yaw),c=Math.cos(this.yaw);let best=0;
+    for(let i=0;i<trafficCount(this.map);i++){
+      const t=this.traffic[i],dx=t.x-this.x,dz=t.z-this.z;if(Math.abs(dx)>55||Math.abs(dz)>55||this.map==="kaido"&&Math.abs(t.y-this.rideHeight)>3.5)continue;
+      const ahead=-(dx*s+dz*c);if(ahead<=0||Math.cos(t.yaw-this.yaw-Math.PI)<.9)continue;
+      const other=fleetOf(this.map,i);best=Math.max(best,slipstream(ahead-spec.halfLength-other.halfLength,dx*c-dz*s,other.halfWidth*2*other.height));
+    }
+    return best;
+  }
   /** Traffic the player has hit, by vehicle number. */
   wrecks=new Map<number,Wreck>();
   dents:Dent[]=[];
@@ -805,9 +824,10 @@ export class Drive {
         t.previous = t.time; t.time += dt * t.rate; continue;
       }
       trafficPose(this.map, i, t.time, t);
-      if (parkedTraffic(this.map,i)) continue;
+      if (parkedTraffic(this.map,i)) { t.rate = 1; continue; }
       const forwardX = Math.sin(t.yaw), forwardZ = Math.cos(t.yaw);
-      const dx = this.x - t.x, dz = this.z - t.z;
+      const apart = this.map === "kaido" && Math.abs(t.y - this.rideHeight) > 3.5 ? 1e6 : 0;
+      const dx = this.x - t.x + apart, dz = this.z - t.z + apart;
       const ahead = dx * forwardX + dz * forwardZ;
       const across = Math.abs(dx * forwardZ - dz * forwardX);
       const cos = Math.abs(Math.cos(t.yaw - this.yaw));
@@ -833,7 +853,7 @@ export class Drive {
       // A following driver must also yield to a queue behind the player.
       if(updateGap)for (let j = 0; j < count; j++) {
         const other = this.traffic[j];
-        if (j === i || Math.abs(other.x-t.x)>40 || Math.abs(other.z-t.z)>40 || !this.wrecks.has(j) && Math.abs(Math.sin((t.yaw-other.yaw)/2))>.3) continue;
+        if (j === i || Math.abs(other.x-t.x)>40 || Math.abs(other.z-t.z)>40 || Math.abs(other.y-t.y)>3.5 || !this.wrecks.has(j) && Math.abs(Math.sin((t.yaw-other.yaw)/2))>.3) continue;
         const x = other.x - t.x, z = other.z - t.z;
         const distance = x * forwardX + z * forwardZ;
         if (distance > 0 && Math.abs(x * forwardZ - z * forwardX) < 1.9)
@@ -872,17 +892,17 @@ export class Drive {
       w.vx *= keep; w.vz *= keep;
       w.spin -= Math.sign(w.spin) * Math.min(Math.abs(w.spin), (1.5 + Math.abs(w.spin) * 1.1) * dt);
       w.x += w.vx * dt; w.z += w.vz * dt; w.yaw += w.spin * dt;
-      this.keepWreckOnRoad(w, kind.halfWidth);
+      this.keepWreckOnRoad(w, kind.halfWidth, i);
     } else { w.vx = w.vz = w.spin = 0; }
     t.previous = t.time; t.rate = 0; t.queueScale = 0;
     t.x = w.x; t.z = w.z; t.yaw = w.yaw; t.vx = w.vx; t.vz = w.vz;
     const away = Math.hypot(this.x - w.x, this.z - w.z);
     if (w.age > 6 && away > 170 || w.age > 45 && away > 70) this.wrecks.delete(i);
   }
-  private keepWreckOnRoad(w: Wreck, halfWidth: number) {
+  private keepWreckOnRoad(w: Wreck, halfWidth: number, i: number) {
     const bounce = (nx: number, nz: number) => { const into = w.vx * nx + w.vz * nz; if (into > 0) { w.vx -= nx * into * 1.25; w.vz -= nz * into * 1.25; w.spin *= .6; } };
     if (this.map === "kaido") {
-      const hit = nearestRoad(w.x, w.z);
+      const hit = nearestRoad(w.x, w.z, this.traffic[i].y);
       if (!hit || !hit.road.rail[hit.index] || hit.distance < .01) return;
       const over = hit.distance + halfWidth - (hit.road.half + railOffset);
       if (over > 0 && over < 2.5) { const nx = (w.x - hit.x) / hit.distance, nz = (w.z - hit.z) / hit.distance; w.x -= nx * over; w.z -= nz * over; bounce(nx, nz); }
@@ -929,7 +949,7 @@ export class Drive {
     const t = this.traffic[i], w = this.wrecks.get(i);
     if (w) {
       const a = this.alpha;
-      pose.x = w.px + (w.x - w.px) * a; pose.z = w.pz + (w.z - w.pz) * a; pose.yaw = w.pyaw + (w.yaw - w.pyaw) * a; pose.vx = w.vx; pose.vz = w.vz;
+      pose.y = t.y; pose.x = w.px + (w.x - w.px) * a; pose.z = w.pz + (w.z - w.pz) * a; pose.yaw = w.pyaw + (w.yaw - w.pyaw) * a; pose.vx = w.vx; pose.vz = w.vz;
       return;
     }
     trafficPose(this.map, i, t.previous + (t.time - t.previous) * this.alpha, pose);
@@ -938,6 +958,7 @@ export class Drive {
     time: 0, previous: 0, queueScale:1,rate:0,
     x: 0,
     z: 0,
+    y: 0,
     yaw: 0,
     vx: 0,
     vz: 0,
@@ -985,7 +1006,7 @@ export class Drive {
   private tanks=Object.fromEntries(cars.map(c=>[c,1])) as Record<Car,number>;
   refuel(car:Car){ this.fuel=this.tanks[car]=1; }
   stationFuel(car:Car){
-    if(!(this.map==="dunes"&&desertStationPump(this.x,this.z)||this.map==="kaido"&&coastFuelPump(this.x,this.z)))return this.map==="dunes"?"Find the Apex Oasis pumps at 6 km.":"Find an Apex Fuel pump on the map.";
+    if(!(this.map==="dunes"&&desertStationPump(this.x,this.z)||this.map==="kaido"&&fuelPumpAt(this.x,this.z)))return this.map==="dunes"?"Find the Apex Oasis pumps at 6 km.":"Find an Apex Fuel pump on the map.";
     if(this.crashed||this.speed>4||this.closedCourse)return "Park beside a fuel pump to refuel.";
     this.refuel(car);return "Refueled · Tank full";
   }
@@ -1026,16 +1047,22 @@ export class Drive {
       this.previousZ = this.z = parking.z + 5;
     }
   }
-  private place(p:{x:number;z:number;yaw:number}){
-    this.previousX=this.x=p.x;this.previousZ=this.z=p.z;this.previousYaw=this.yaw=p.yaw;
+  private place(p:{x:number;z:number;yaw:number;y?:number}){
+    this.previousX=this.x=p.x;this.previousZ=this.z=p.z;this.previousYaw=this.yaw=p.yaw;this.land(p.y);
   }
+  /** Puts the car down at a height, or on the ground where none is given. */
+  land(y?:number){
+    this.settled=false;this.rideHeight=this.previousRideHeight=y??(this.map==="kaido"?groundHeight("kaido",this.x,this.z):0);
+  }
+  /** Height of the road the car is on. Tells a bridge from the street below it. */
+  get y(){return this.rideHeight}
   reset(map = this.map) {
     // Free roam puts the car back on the closest road instead of the start.
     const fresh=new Drive(map);
     if(map==="kaido"&&this.map===map&&(this.x||this.z)&&!inWild(this.x,this.z)){
-      const p=snapToRoad(this.x,this.z);
+      const p=snapToRoad(this.x,this.z,this.rideHeight);
       const back=Math.cos(this.yaw-p.yaw)<0,yaw=back?p.yaw+Math.PI:p.yaw,lane=laneOffset(p.road,true);
-      fresh.place({x:p.x-Math.cos(yaw)*lane,z:p.z+Math.sin(yaw)*lane,yaw});
+      fresh.place({x:p.x-Math.cos(yaw)*lane,z:p.z+Math.sin(yaw)*lane,y:p.y,yaw});
     }
     if(map==="kaido"&&this.map===map&&inWild(this.x,this.z)){
       const p=nearestTrail(this.x,this.z);fresh.place({x:p.x,z:p.z,yaw:Math.cos(this.yaw-p.yaw)<0?p.yaw+Math.PI:p.yaw});
@@ -1194,10 +1221,10 @@ export class Drive {
     const spec = vehicleSpecs[car], h = handling[car], s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const ahead = car === "porsche" ? porscheAxles[0].x - porscheBodyOffset.length : spec.front;
     const behind = car === "porsche" ? porscheBodyOffset.length - porscheAxles[1].x : -spec.rear;
-    const side = spec.track, base = ahead + behind, surface = roadSurface(this.map, this.x, this.z);
+    const side = spec.track, base = ahead + behind, surface = roadSurface(this.map, this.x, this.z, this.rideHeight), at = this.rideHeight;
     const ground = (along: number, across: number) => {
       const x = this.x - along * s + across * c, z = this.z - along * c - across * s;
-      return groundHeight(this.map, x, z) + (surface === "grass" ? roadTexture(x, z, surface) : 0);
+      return groundHeight(this.map, x, z, true, at) + (surface === "grass" ? roadTexture(x, z, surface) : 0);
     };
     const under = [ground(ahead, -side), ground(ahead, side), ground(-behind, -side), ground(-behind, side)];
     // A round tyre rolls up a kerb, it is not lifted in an instant. Slopes a road
@@ -1384,6 +1411,8 @@ export class Drive {
       const dx = this.x - t.x,
         dz = this.z - t.z;
       if (Math.abs(dx) > near || Math.abs(dz) > near) continue;
+      // On another level of a crossing.
+      if (this.map === "kaido" && Math.abs(t.y - this.rideHeight) > 3.5) continue;
       const a = Math.cos(this.yaw),
         b = Math.sin(this.yaw),
         c = Math.cos(t.yaw),
@@ -1423,7 +1452,7 @@ export class Drive {
   private wildContacts(spec:(typeof vehicleSpecs)[Car],s:number,c:number,dt:number){
     const {abs,sign,hypot,max,min}=Math;
     const ex=abs(c)*spec.halfWidth+abs(s)*spec.halfLength,ez=abs(s)*spec.halfWidth+abs(c)*spec.halfLength;
-    for(const o of wildSolids)if(abs(o.x-this.x)<20&&abs(o.z-this.z)<20)this.contactSolid(o.x,o.z,o.halfX+ex,o.halfZ+ez);
+    for(const o of wildSolids)if(abs(o.x-this.x)<20&&abs(o.z-this.z)<20)this.contactBox(o,spec,s,c);
     const seen=new Set<unknown>();
     for(const [ox,oz] of [[-4,-4],[4,-4],[-4,4],[4,4]])for(const o of wildNear(this.x+ox,this.z+oz)){
       if(seen.has(o))continue;seen.add(o);const r=wildRadius(o);if(!r)continue;
@@ -1443,7 +1472,7 @@ export class Drive {
   }
   private openContacts(spec:(typeof vehicleSpecs)[Car],s:number,c:number,dt:number){
     const {abs,floor,sign,hypot}=Math;
-    const hit=nearestRoad(this.x,this.z);
+    const hit=nearestRoad(this.x,this.z,this.rideHeight),raised=!!hit&&hit.road.deck[hit.index]===1&&hit.edge<2;
     if(hit&&hit.road.rail[hit.index]&&hit.distance>.01){
       const nx=(this.x-hit.x)/hit.distance,nz=(this.z-hit.z)/hit.distance;
       const extent=spec.halfWidth*abs(c*nx-s*nz)+spec.halfLength*abs(s*nx+c*nz);
@@ -1458,9 +1487,9 @@ export class Drive {
       }
     }
     const ex=abs(c)*spec.halfWidth+abs(s)*spec.halfLength,ez=abs(s)*spec.halfWidth+abs(c)*spec.halfLength;
-    if(!hit||hit.edge>-2.5)for(const solid of solidsNear(this.x,this.z))this.contactSolid(solid.x,solid.z,solid.halfX+ex,solid.halfZ+ez);
+    if(!raised&&(!hit||hit.edge>-2.5))for(const solid of solidsNear(this.x,this.z))this.contactBox(solid,spec,s,c);
     // Trunks are round: test the car's rectangle against each one.
-    if(!hit||hit.edge>0&&!hit.road.tunnel[hit.index]){
+    if(!hit||hit.edge>0&&!raised&&!hit.road.tunnel[hit.index]){
       const a0=floor((this.x-3)/treeTile),a1=floor((this.x+3)/treeTile),b0=floor((this.z-3)/treeTile),b1=floor((this.z+3)/treeTile);
       for(let a=a0;a<=a1;a++)for(let b=b0;b<=b1;b++)for(const tree of treesIn(a,b)){
         const r=trunkRadius(tree);if(!r)continue;
@@ -1521,6 +1550,19 @@ export class Drive {
     if(inward<0){this.vx-=inward*nx;this.vz-=inward*nz}
   }
 
+  /** The turned outline of the car against an upright box. Pushes out along the side with
+   * the least overlap, so a post beside a car at an angle is never felt before it is touched. */
+  private contactBox(o:{x:number;z:number;halfX:number;halfZ:number},spec:(typeof vehicleSpecs)[Car],s:number,c:number){
+    const dx=this.x-o.x,dz=this.z-o.z,w=spec.halfWidth,l=spec.halfLength,S=Math.abs(s),C=Math.abs(c);
+    if(Math.abs(dx)>o.halfX+w+l||Math.abs(dz)>o.halfZ+w+l)return;
+    let least=Infinity,nx=0,nz=0;
+    // The box's two sides, then the car's: right is (c,-s) and ahead is (s,c).
+    for(const [ax,az,reach] of [[1,0,o.halfX+C*w+S*l],[0,1,o.halfZ+S*w+C*l],[c,-s,w+o.halfX*C+o.halfZ*S],[s,c,l+o.halfX*S+o.halfZ*C]]){
+      const away=dx*ax+dz*az,overlap=reach-Math.abs(away);if(overlap<=0)return;
+      if(overlap<least-1e-6){const way=away<0?-1:1;least=overlap;nx=ax*way;nz=az*way}
+    }
+    this.x+=nx*least;this.z+=nz*least;this.strike(nx,nz);
+  }
   private contactSolid(x: number, z: number, halfX: number, halfZ: number) {
     const dx = this.x - x;
     const dz = this.z - z;
@@ -1552,7 +1594,7 @@ export class Drive {
       cos = Math.cos(this.yaw);
     let f = -sin * this.vx - cos * this.vz,
       l = cos * this.vx - sin * this.vz;
-    const surface = roadSurface(this.map, this.x, this.z);
+    const surface = roadSurface(this.map, this.x, this.z, this.rideHeight);
     const wildHere = this.map === "kaido" && inWild(this.x, this.z), feel = wildHere ? wildFeel(this.x, this.z) : null;
     const cold = this.map === "kaido" && !wildHere ? snowMask(this.x, this.z) : 0;
     if (feel) {
@@ -1601,11 +1643,12 @@ export class Drive {
     // Project grade onto the heading, including reversing and cross-slope turns.
     const height=this.map==="snow"?snowY:this.map==="alpine"?passY:this.map==="dunes"?duneY:undefined;
     const grade=height?(height(this.z-1)-height(this.z+1))*.5*cos:
-      this.map==="kaido"?Math.max(-.6,Math.min(.6,(groundHeight("kaido",this.x-sin*1.5,this.z-cos*1.5)-groundHeight("kaido",this.x+sin*1.5,this.z+cos*1.5))/3)):0;
+      this.map==="kaido"?Math.max(-.6,Math.min(.6,(groundHeight("kaido",this.x-sin*1.5,this.z-cos*1.5,true,this.rideHeight)-groundHeight("kaido",this.x+sin*1.5,this.z+cos*1.5,true,this.rideHeight))/3)):0;
     const normal=1/Math.hypot(1,grade);
     const air=airLoads(car,carMass[car],f,l);
     const mu = h.mu * grip * normal * (1 - .6 * Math.min(1, this.stun * 2));
-    const capFront = mu * (this.loadFront+air.front), capRear = mu * (this.loadRear+air.rear);
+    const capFront = mu * (this.loadFront+air.front) * loadSensitivity(this.loadFront, gravity * h.frontWeight), capRear = mu * (this.loadRear+air.rear) * loadSensitivity(this.loadRear, gravity * (1 - h.frontWeight));
+    if (this.trafficBeat % 10 === 0) this.draft = this.findDraft(spec);
 
     // ---- Along the car: engine, brakes, air and slope ----
     const way = ask < 0 || f < -.3 ? -1 : 1;
@@ -1630,7 +1673,7 @@ export class Drive {
     const alongRear = way * Math.min(toRear, capRear * .93) * (1 - locked) - facing * (stopRear * (1 - locked) + capRear * .62 * locked);
     // Lifting off lets the engine hold the car back, harder in a low gear.
     const engineBrake = (1 - Math.min(1, this.throttle * 4)) * (.25 + .75 * Math.min(1, this.rpm / redline[car])) * smooth(speed, 1, 6);
-    const drag = air.drag + facing * (.13 + engineBrake) + (surface === "asphalt" ? 0 : rollingResistance * f / (1 + speed / 27));
+    const drag = air.drag * (1 - this.draft) + facing * (.13 + engineBrake) + (surface === "asphalt" ? 0 : rollingResistance * f / (1 + speed / 27));
 
     // ---- Across the car: each axle slides at its own angle ----
     const ahead = (1 - h.frontWeight) * spec.wheelbase, behind = h.frontWeight * spec.wheelbase;
@@ -1663,8 +1706,8 @@ export class Drive {
     // The car is aimed, not balanced: a light hand keeps the nose on the arc the
     // steering asks for, within what the tyres can hold.
     const arc = mu * gravity / Math.max(1, speed);
-    const wanted = Math.max(-arc, Math.min(arc, f * Math.tan(steer) / spec.wheelbase / (1 + speed * speed / 1500)));
-    twist += (wanted - this.yawRate) * 7.5 * (1 - drift) * smooth(speed, 3, 9) * (1 - .8 * Math.min(1, this.stun * 2));
+    const wanted = Math.max(-arc, Math.min(arc, f * Math.tan(steer) / spec.wheelbase / (1 + speed * speed / 2900)));
+    twist += (wanted - this.yawRate) * 9 * (1 - drift) * smooth(speed, 3, 9) * (1 - .8 * Math.min(1, this.stun * 2));
     // At speed the nose must not swing past the arc the tyres can hold and then
     // snap back. That overshoot is what makes a fast car feel nervous.
     const beyond = Math.abs(this.yawRate) - arc * .95;
@@ -1750,7 +1793,7 @@ export function trafficPose(
   map: RoadMap,
   i: number,
   time: number,
-  out: { x: number; z: number; yaw: number; vx: number; vz: number },
+  out: { x: number; z: number; y?: number; yaw: number; vx: number; vz: number },
 ) {
   if(map==="kaido"){openTrafficPose(i,time,out);return}
   if(map==="alpine"||map==="dunes"||map==="snow"){

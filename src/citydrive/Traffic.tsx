@@ -9,6 +9,7 @@ import {fleet,fleetIndex,isBike} from "./Fleet";
 import {fleetGeometry,fleetLamps,fleetMaterial,wheelGeometry} from "./FleetModels";
 import {groundHeight,trafficCount,type Drive,type RoadMap} from "./physics";
 import {useShadow} from "./Vehicles";
+import {openTraffic} from "./OpenWorldMap";
 
 const {abs,atan,atan2,cos,exp,hypot,max,min,sin}=Math;
 /** Full models up to this distance, then a lighter one with fixed wheels. */
@@ -52,7 +53,7 @@ function build(map:RoadMap,shadow:T.Texture){
   pool.instanceMatrix.setUsage(T.DynamicDrawUsage);pool.frustumCulled=false;pool.count=0;pool.renderOrder=904;pool.name="Traffic beams";group.add(pool);trash.push(pool,pool.geometry,pool.material as T.Material);
   const paint=kinds.map((k,i)=>new T.Color(fleet[k].paints[(i*5+(i>>3))%fleet[k].paints.length]));
   const state=kinds.map(()=>({x:NaN,z:0,yaw:0,turn:0,lean:0,roll:0,brake:0,front:0,wait:0}));
-  const pose={x:0,z:0,yaw:0,vx:0,vz:0},o=new T.Object3D(),wheel=new T.Matrix4(),spin=new T.Matrix4(),m=new T.Matrix4(),ahead=new T.Vector3(),size=new T.Vector3();o.rotation.order="YXZ";
+  const pose:{x:number;z:number;y?:number;yaw:number;vx:number;vz:number}={x:0,z:0,y:0,yaw:0,vx:0,vz:0},o=new T.Object3D(),wheel=new T.Matrix4(),spin=new T.Matrix4(),m=new T.Matrix4(),ahead=new T.Vector3(),size=new T.Vector3();o.rotation.order="YXZ";
   const lamp=new T.Vector3(),toEye=new T.Vector3();
   return {
     group,night,
@@ -70,7 +71,7 @@ function build(map:RoadMap,shadow:T.Texture){
         }
         // Beside the car: a rush of air as it goes by, or a horn when kept waiting.
         const rx=pose.x-sim.x,rz=pose.z-sim.z,apart=hypot(rx,rz);
-        if(apart<16){
+        if(apart<16&&abs((pose.y??0)-sim.rideHeight)<4&&!(map==="kaido"&&i>=openTraffic)){
           const along=-(rx*sin(sim.yaw)+rz*cos(sim.yaw)),across=rx*cos(sim.yaw)-rz*sin(sim.yaw),closing=hypot(pose.vx-sim.vx,pose.vz-sim.vz),heavy=kind.height>2.5;
           if(s.front>0&&along<=0&&closing>11&&abs(across)<8)passBy(across/5,min(1,closing/48)*(1-abs(across)/9),heavy);
           s.front=along;
@@ -81,7 +82,7 @@ function build(map:RoadMap,shadow:T.Texture){
         // Nothing behind the lens needs drawing, except what stands close by.
         if(d>30&&(dx*ahead.x+dz*ahead.z)<-kind.halfLength)continue;
         const speed=dt>0?min(45,moved/dt):0,pull=max(-9,min(9,speed*s.turn)),front=kind.axles[0],rear=kind.axles[kind.axles.length-1];
-        const hx=sin(pose.yaw),hz=cos(pose.yaw),a=groundHeight(map,pose.x+hx*front,pose.z+hz*front),b=groundHeight(map,pose.x+hx*rear,pose.z+hz*rear);
+        const hx=sin(pose.yaw),hz=cos(pose.yaw),a=groundHeight(map,pose.x+hx*front,pose.z+hz*front,true,pose.y),b=groundHeight(map,pose.x+hx*rear,pose.z+hz*rear,true,pose.y);
         // A bike leans into the bend. Everything on four wheels leans out of it.
         s.lean+=((wreck?.side?wreck.side*1.38:isBike(kind)?-atan(pull/9.8)*.95:pull*(kind.height>2.5?.0075:.0045))-s.lean)*(1-exp(-5*dt));
         const nose=atan((a-b)/(front-rear));
@@ -91,7 +92,7 @@ function build(map:RoadMap,shadow:T.Texture){
         addMover(i,pose.x,o.position.y,pose.z,pose.yaw,kind.halfLength,d);
         // Lamps burn after dark, and brake lights at any hour.
         const places=lamps.get(k)!,dead=wreck&&wreck.force>.45;
-        if(on||s.brake>.3)for(const [list,rear] of [[places.front,false],[places.rear,true]] as const)for(let n=0;n<list.length;n++){
+        if((on&&!(map==="kaido"&&i>=openTraffic))||s.brake>.3)for(const [list,rear] of [[places.front,false],[places.rear,true]] as const)for(let n=0;n<list.length;n++){
           if(!rear&&(!on||dead&&n===i%2))continue;const [x,y,z,size]=list[n];
           lamp.set(x,y,z).applyMatrix4(o.matrix);toEye.subVectors(camera.position,lamp).normalize();
           const facing=(toEye.x*hx+toEye.z*hz)*(rear?-1:1);if(facing<.02||lit>=most)continue;
@@ -99,7 +100,7 @@ function build(map:RoadMap,shadow:T.Texture){
           spot.setXYZ(lit,lamp.x,lamp.y,lamp.z);wide.setX(lit,(rear?1.0+s.brake*.6:2.1)*(.75+size));
           if(rear)tint.setXYZ(lit,glow*aim,glow*aim*.045,glow*aim*.02);else tint.setXYZ(lit,glow*aim,glow*aim*.95,glow*aim*.84);lit++;
         }
-        if(on&&d<200&&!dead&&places.front.length){
+        if(on&&d<200&&!(map==="kaido"&&i>=openTraffic)&&!dead&&places.front.length){
           const reachOut=isBike(kind)?15:kind.height>2.5?25:22;
           ray.makeTranslation(0,.05,kind.halfLength+reachOut/2-.6);ray.multiply(m.makeRotationY(Math.PI));ray.scale(size.set(isBike(kind)?4.5:8.5,1,reachOut));
           pool.setMatrixAt(pools++,m.multiplyMatrices(o.matrix,ray));

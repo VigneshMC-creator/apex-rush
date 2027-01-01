@@ -21,10 +21,10 @@ export function atmosphere(map:RoadMap,time:Settings["time"],weather:Settings["w
   if(kaido){near=night?20:clear?150:40;far=night?1500:clear?(evening?3800:5200):900}
   return {
     fog,near,far,view:kaido?14000:open?900:540,
-    sun:night?"#a7b9d7":evening?"#ffb477":"#fff4e4",
-    sky:evening?"#c7d6ff":day&&clear?"#cfdff2":"#e6f2ff",
-    ground:evening?"#886177":day&&clear?"#74705a":"#898278",
-    sunLevel:night?(open?.4:.10):!clear?.80:evening?(open?3.65:2.1):4.6,
-    ambient:night?(open?.43:.22):evening?(open?1.0:.78):clear?.82:1.12,
+    sun:night?"#9fb8e6":evening?"#ffb477":"#fff4e4",
+    sky:night?"#7f9bd0":evening?"#c7d6ff":day&&clear?"#cfdff2":"#e6f2ff",
+    ground:night?"#3a4258":evening?"#886177":day&&clear?"#74705a":"#898278",
+    sunLevel:night?(kaido?1.55:open?.4:.10):!clear?.80:evening?(open?3.65:2.1):4.6,
+    ambient:night?(kaido?1.05:open?.43:.22):evening?(open?1.0:.78):clear?.82:1.12,
   };
 }

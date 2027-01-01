@@ -233,11 +233,12 @@ export const lampPools=`
     vec2 inside=smoothstep(vec2(-8.),vec2(8.),town)*(1.-smoothstep(vec2(${(cityArea.east-cityArea.west-8).toFixed(1)}),vec2(${(cityArea.east-cityArea.west+8).toFixed(1)}),town));
     return (lampPool(side.x,town.y)+lampPool(side.y,town.x)+.05*(exp(-side.x*side.x/300.)+exp(-side.y*side.y/300.)))*inside.x*inside.y;
   }`;
-export function weathered(material:T.MeshStandardMaterial,night:{value:number}){
+export function weathered(material:T.MeshStandardMaterial,night:{value:number},scan?:{concrete:T.Texture;relief:T.Texture}){
+  if(scan)material.customProgramCacheKey=()=>"weathered-scanned";
   material.onBeforeCompile=s=>{
-    s.uniforms.townNight=night;
-    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 propPoint;varying float propUp;").replace("#include <begin_vertex>","#include <begin_vertex>\npropPoint=position;propUp=normal.y;");
-    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 propPoint;varying float propUp;uniform float townNight;"+noiseGlsl+lampPools)
+    s.uniforms.townNight=night;if(scan){s.uniforms.propStone={value:scan.concrete};s.uniforms.propRelief={value:scan.relief}}
+    s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying vec3 propPoint,propFace;varying float propUp;").replace("#include <begin_vertex>","#include <begin_vertex>\npropPoint=position;propUp=normal.y;propFace=normal;");
+    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 propPoint,propFace;varying float propUp;uniform float townNight;"+(scan?"uniform sampler2D propStone,propRelief;":"")+noiseGlsl+lampPools)
       .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
         if(townNight>.01){
           float lit=townLight(propPoint.xz)*step(propPoint.y,${(cityArea.height+7.6).toFixed(1)});
@@ -248,7 +249,42 @@ export function weathered(material:T.MeshStandardMaterial,night:{value:number}){
         float streak=landNoise(vec2((propPoint.x+propPoint.z)*4.3,propPoint.y*.55)),mottle=landNoise(propPoint.xz*1.3+propPoint.y*.7);
         float grit=landNoise((propPoint.xz+propPoint.y)*23.)*propNear;
         float broad=landNoise(propPoint.xz*.19+propPoint.y*.15);
-        diffuseColor.rgb*=mix(.78+.34*streak,.86+.24*mottle,propFlat)*(.80+.20*grit)*(.86+.24*broad);
+        ${scan?`
+        // What a thing is made of follows from its colour: grey is concrete, brown is wood,
+        // green is leaf, and near-white is painted steel. Each gets a surface of its own.
+        float hi_=max(vColor.r,max(vColor.g,vColor.b)),lo_=min(vColor.r,min(vColor.g,vColor.b)),vivid=(hi_-lo_)/max(hi_,.01);
+        float leafy=smoothstep(1.10,1.32,vColor.g/max(vColor.r,.002))*smoothstep(1.15,1.5,vColor.g/max(vColor.b,.002));
+        float woody=smoothstep(1.35,1.75,vColor.r/max(vColor.b,.002))*smoothstep(.42,.55,vColor.g/max(vColor.r,.002))*(1.-smoothstep(.30,.42,hi_))*(1.-leafy);
+        float stony=(1.-smoothstep(.14,.30,vivid))*smoothstep(.075,.15,hi_)*(1.-smoothstep(.70,.84,hi_)),steely=(1.-smoothstep(.10,.25,vivid))*smoothstep(.70,.84,hi_);
+        // Unrolled along the face, whichever way it is turned.
+        vec3 face_=normalize(propFace);vec2 run_=length(face_.xz)>.01?normalize(vec2(-face_.z,face_.x)):vec2(1.,0.);
+        vec2 skin=propFlat>.5?propPoint.xz:vec2(dot(propPoint.xz,run_),propPoint.y);vec2 skinX=dFdx(skin),skinY=dFdy(skin);
+        float propStep=max(length(skinX),length(skinY));vec3 relief_=vec3(0.,0.,1.);
+        diffuseColor.rgb*=mix(1.,mix(.84+.24*streak,.90+.17*mottle,propFlat)*(.88+.22*broad),1.-.55*steely);
+        if(stony>.02&&propStep<.30){
+          // Two sizes of the same scan, blended by noise, so that no tile repeats.
+          float blend_=smoothstep(.35,.65,landNoise(skin*.21));
+          vec3 a_=textureGrad(propStone,skin*.36,skinX*.36,skinY*.36).rgb,b_=textureGrad(propStone,skin.yx*.17+.37,skinX.yx*.17,skinY.yx*.17).rgb,mean_=textureLod(propStone,skin,11.).rgb;
+          diffuseColor.rgb*=mix(vec3(1.),clamp(mix(a_,b_,blend_)/max(mean_,vec3(.01)),vec3(.35),vec3(1.9)),stony*.92);
+          relief_=mix(relief_,textureGrad(propRelief,skin*.36,skinX*.36,skinY*.36).xyz*2.-1.,stony*propNear);
+          // Rain runs down from every edge, and formwork leaves its joints.
+          float drip=smoothstep(.52,.80,landNoise(vec2(skin.x*2.3,skin.y*.10)))*(1.-propFlat);diffuseColor.rgb*=1.-.26*drip*stony;
+          vec2 joint=abs(fract(skin/vec2(3.6,2.4)+.5)-.5)*vec2(3.6,2.4);float seam=(1.-smoothstep(.012,.022+propStep,min(joint.x,joint.y)))*min(1.,.03/max(propStep,.001));
+          diffuseColor.rgb*=1.-.34*seam*stony*(1.-propFlat);
+        }
+        if(woody>.02&&propStep<.16){
+          float along_=landNoise(vec2(skin.x*2.1,skin.y*36.))*.6+landNoise(vec2(skin.x*5.,skin.y*95.))*.4,knot=smoothstep(.80,.95,landNoise(skin*vec2(1.3,4.6)+9.));
+          diffuseColor.rgb*=mix(1.,(.62+.66*along_)*(1.-.45*knot),woody*propNear);relief_.xy+=vec2(0.,(along_-.5)*.7)*woody*propNear;
+        }
+        if(leafy>.02&&propStep<.12){
+          // Small overlapping leaves: each cell is one leaf with its own tilt and green.
+          vec2 twig=skin*17.,cell_=floor(twig),in_=fract(twig)-.5,own_=vec2(landHash(cell_),landHash(cell_+7.))-.5;float gone=1.-smoothstep(.10,.55,propStep*17.);
+          float blade_=1.-smoothstep(.22,.52,length((in_-own_*.35)*vec2(1.,1.5+own_.x)));
+          diffuseColor.rgb*=mix(1.,(.42+.80*blade_)*(.80+.5*landHash(cell_+3.)),leafy*gone);relief_.xy+=own_*1.15*leafy*gone;
+          diffuseColor.rgb*=mix(1.,.72+.56*landNoise(skin*2.7),leafy);
+        }
+        if(steely>.02&&propStep<.3)diffuseColor.rgb*=1.-.13*steely*smoothstep(.55,.85,landNoise(vec2(skin.x*1.4,skin.y*.16)))*(1.-propFlat);`:`
+        diffuseColor.rgb*=mix(.78+.34*streak,.86+.24*mottle,propFlat)*(.80+.20*grit)*(.86+.24*broad);`}
         if(propUp>.95&&vColor.g>vColor.r*1.1){
           // A mown park lawn, not paving.
           diffuseColor.rgb*=(.72+.36*landNoise(propPoint.xz*.21))*(.70+.60*landNoise(propPoint.xz*9.)*propNear+.30*(1.-propNear));
@@ -256,8 +292,11 @@ export function weathered(material:T.MeshStandardMaterial,night:{value:number}){
           vec2 slab=fract(propPoint.xz/.6),w=fwidth(propPoint.xz/.6)+.001;vec2 gap=smoothstep(vec2(.0),w+.025,min(slab,1.-slab));
           float shade=.88+.22*landHash(floor(propPoint.xz/.6));diffuseColor.rgb*=mix(1.,mix(.62,1.,min(gap.x,gap.y))*shade,propNear)*(.46+.3*landNoise(propPoint.xz*.35));
         }`)
-      .replace("#include <roughnessmap_fragment>","float roughnessFactor=roughness*(.88+.24*mottle);")
-      .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal=normalize(normal+vec3(dFdx(grit),dFdy(grit),0.)*.30*propNear);");
+      .replace("#include <roughnessmap_fragment>",scan?"float roughnessFactor=clamp(roughness*(.88+.24*mottle)+.14*stony-.42*steely*(.7+.3*mottle),.12,1.);":"float roughnessFactor=roughness*(.88+.24*mottle);")
+      .replace("#include <metalnessmap_fragment>",scan?"float metalnessFactor=metalness+.16*steely;":"#include <metalnessmap_fragment>")
+      .replace("#include <normal_fragment_maps>", scan?`#include <normal_fragment_maps>
+      {vec3 side_=propFlat>.5?vec3(1.,0.,0.):vec3(run_.x,0.,run_.y),up_=propFlat>.5?vec3(0.,0.,1.):vec3(0.,1.,0.);
+      normal=normalize(normal+((viewMatrix*vec4(side_,0.)).xyz*relief_.x+(viewMatrix*vec4(up_,0.)).xyz*relief_.y)*.62);}`:"#include <normal_fragment_maps>\nnormal=normalize(normal+vec3(dFdx(grit),dFdy(grit),0.)*.30*propNear);");
   };
   return material;
 }

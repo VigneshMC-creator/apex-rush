@@ -111,7 +111,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       dpr:gl.getPixelRatio(),scale:state.scale,drawn:[image.width,image.height],...gl.info.render,...gl.info.memory,
     }});
     // Give up the finest edge smoothing before any sharpness, and take it back late.
-    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),range:[number,number]=[Math.max(base[0],c.quality==="high"?.78:c.quality==="medium"?.70:.55),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
+    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),range:[number,number]=[Math.max(base[0],c.quality==="high"?.74:c.quality==="medium"?.62:.50),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
     if(load>1.06)c.tight=true;else if(load<.62&&state.scale>least+(most-least)*.7)c.tight=false;
     // Still too slow at the smallest size: leave out effects, one after the other, and take
     // them back only after a long calm, so that nothing flickers on and off.
@@ -136,9 +136,10 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // Resolution changes are rare, quantised, and only after a persistent load.
     // This avoids sharpness pumping and framebuffer rebuilds on every small bend.
     const proposed=scaleForBudget(c.quality,state.scale,state.gpu,fps,range);
-    if(Math.abs(proposed-state.scale)>.027){
+    if(Math.abs(proposed-state.scale)>.022){
       state.scaleHold++;
-      if(state.scaleHold>=4){
+      // Slow frames are put right at once. Sharpness comes back in its own time.
+      if(state.scaleHold>=(fps<52&&proposed<state.scale?1:4)){
         state.scale=Math.max(least,Math.min(most,Math.round(proposed*20)/20));
         state.scaleHold=0;
       }

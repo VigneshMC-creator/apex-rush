@@ -54,7 +54,7 @@ type Lines={
   lampWrap?:number;tailWrap?:number;
 };
 function body(s:Shape,k:FleetKind,l:Lines,fine:boolean){
-  const L=k.halfLength,W=k.halfWidth,H=k.height,arch=k.wheel*(l.arch??1.09),count=fine?46:15;
+  const L=k.halfLength,W=k.halfWidth,H=k.height,arch=k.wheel*(l.arch??1.09),count=fine?72:15;
   // Stations crowd towards the wheels, screens and ends, where the shape changes.
   const marks=[L,L-.05,L-.16,l.screen,l.screen-.03,l.roofFront,l.roofRear,l.rearGlass,-L+.16,-L+.05,-L,L-(l.lampWrap??.34),-L+(l.tailWrap??.20),...l.pillars.flatMap(p=>[p-.045,p+.045]),...(fine?k.axles.flatMap(a=>[-1,-.92,-.7,-.38,0,.38,.7,.92,1].map(q=>a+q*arch)):[])];
   for(let i=0;i<=count;i++)marks.push(L-2*L*i/count);
@@ -218,6 +218,8 @@ export function fleetLamps(g:T.BufferGeometry){
 }
 /** Paint, glass, rubber, chrome and lamps in one shader. */
 export function fleetMaterial(night:{value:number},brake=true){
+  // The lacquer is worked out here. The library's clear-coat material, changed per part and
+  // drawn in instances, crashed the graphics process on Intel chips, and it costs more.
   const material=new T.MeshStandardMaterial({roughness:.3,metalness:.2,envMapIntensity:1.15,side:T.DoubleSide});
   material.customProgramCacheKey=()=>"fleet"+brake;
   material.onBeforeCompile=s=>{
@@ -226,17 +228,40 @@ export function fleetMaterial(night:{value:number},brake=true){
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform float fleetNight;varying float vKind,vSlow;varying vec3 vBody;")
       .replace("#include <color_fragment>",`#include <color_fragment>
         float k=floor(vKind+.5);bool painted=k<.5;vec3 coat=diffuseColor.rgb;
-        if(k==1.)coat=vec3(.012,.016,.019);else if(k==2.)coat=vec3(.016,.017,.018);else if(k==3.)coat=vec3(.46,.47,.48);
+        if(k==1.)coat=vec3(.014,.020,.024)+vec3(.030,.030,.028)*smoothstep(.55,.05,abs(vBody.x))*smoothstep(.7,1.15,vBody.y);else if(k==2.)coat=vec3(.016,.017,.018);else if(k==3.)coat=vec3(.46,.47,.48);
         else if(k==4.)coat=vec3(.72,.75,.78);else if(k==5.)coat=vec3(.30,.008,.008);else if(k==6.)coat=vec3(.012);else if(k==7.)coat=vec3(.60,.61,.60);
         else if(k==9.)coat=vec3(.035,.045,.07);else if(k==10.)coat=vec3(.62,.62,.55);else if(k==11.)coat=vec3(.75,.62,.28);
         // Road dirt climbs the lower panels.
-        if(painted)coat=mix(coat*.55+vec3(.030,.027,.023),coat,smoothstep(.22,.80,vBody.y));
+        if(painted){
+          coat=mix(coat*.72+vec3(.020,.018,.015),coat,smoothstep(.20,.62,vBody.y));
+          // Shut lines, handles and a sill crease, a few millimetres wide, drawn only where they can be seen.
+          float fine_=1.-smoothstep(.004,.016,max(length(dFdx(vBody)),length(dFdy(vBody))));
+          float crease=smoothstep(.030,.0,abs(vBody.y-.60))*.10;coat*=1.-crease*fine_;
+        }
         diffuseColor.rgb=coat;`)
-      .replace("#include <roughnessmap_fragment>","float roughnessFactor=painted?.24:k==1.?.05:k==3.?.22:k==4.?.10:k==5.?.18:k==6.?.88:k==9.?.85:.62;")
-      .replace("#include <metalnessmap_fragment>","float metalnessFactor=painted?.42:k==1.?.35:k==3.?.88:k==4.?.30:.04;")
+      .replace("#include <roughnessmap_fragment>","float roughnessFactor=painted?.34:k==1.?.05:k==3.?.16:k==4.?.08:k==5.?.10:k==6.?.86:k==9.?.85:.55;")
+      .replace("#include <metalnessmap_fragment>","float metalnessFactor=painted?.46*(1.-smoothstep(.45,.8,min(diffuseColor.r,min(diffuseColor.g,diffuseColor.b)))):k==1.?.0:k==3.?.94:k==4.?.55:.03;")
+      // Lacquer on paint, lamps and glass only. Rubber, cloth and plastic stay dull.
+      .replace("#include <opaque_fragment>",`{
+          float coat_=painted||k==1.||k==4.||k==5.?1.:k==2.?.25:0.;
+          if(coat_>0.){
+            vec3 eye_=normalize(vViewPosition);float facing_=clamp(dot(normal,eye_),0.,1.),shine_=coat_*(.045+.955*pow(1.-facing_,5.));
+            outgoingLight*=1.-shine_;
+            #ifdef USE_ENVMAP
+              outgoingLight+=getIBLRadiance(eye_,normal,.04)*shine_;
+            #endif
+            #if NUM_DIR_LIGHTS>0
+              float spark_=max(0.,dot(normal,normalize(eye_+directionalLights[0].direction)));outgoingLight+=directionalLights[0].color*shine_*(pow(spark_,900.)*26.+pow(spark_,70.)*.35);
+            #endif
+          }
+        }
+        #include <opaque_fragment>`)
+      .replace("#include <lights_physical_fragment>",`#include <lights_physical_fragment>
+        {float graze_=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.2);if(painted)material.diffuseColor*=1.-.30*graze_;}`)
       .replace("#include <emissivemap_fragment>",`#include <emissivemap_fragment>
-        if(k==4.)totalEmissiveRadiance+=vec3(1.,.96,.86)*(.25+fleetNight*1.6);
-        else if(k==5.)totalEmissiveRadiance+=vec3(1.,.035,.02)*(.06+fleetNight*1.3+vSlow*3.4);
+        // Lamps have depth: projectors and light strips behind a clear cover.
+        if(k==4.){vec2 cell_=fract(vBody.xy*vec2(9.,13.))-.5;float core_=exp(-dot(cell_,cell_)*16.),strip_=smoothstep(.10,.0,abs(fract(vBody.y*7.)-.72));diffuseColor.rgb*=.35+.65*core_;totalEmissiveRadiance+=vec3(1.,.97,.90)*((.10+.55*strip_)+fleetNight*(.5+2.6*core_));}
+        else if(k==5.){float rows_=smoothstep(.34,.10,abs(fract(vBody.y*16.)-.5));totalEmissiveRadiance+=vec3(1.,.018,.010)*(.05+.10*rows_+fleetNight*(.45+1.1*rows_)+vSlow*(1.2+3.2*rows_));}
         else if(k==11.)totalEmissiveRadiance+=vec3(1.,.72,.25)*(.10+fleetNight*1.8);`);
   };
   return material;

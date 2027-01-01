@@ -21,7 +21,7 @@ import {Group,Segment,Slider,Toggle,keyHelp,menuTabs,paints,type MenuTab} from "
 import {mapTitle} from "./Navigation";
 import type {RoadMap} from "./physics";
 import { Navigation, tollywoodLookout, nextGatewayDestination } from "./Navigation";
-import { vehicleCameras, outside, type View } from "./Vehicles";
+import { vehicleCameras,cameraNames, outside, type View } from "./Vehicles";
 let audio: AudioContext | undefined;
 function horn(level:number) {
   if(level<=0)return;
@@ -53,7 +53,7 @@ import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import {PhoneWheel} from "./PhoneWheel";
 import {PhoneWheelPanel} from "./PhoneWheelPanel";
-import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings ,storedGearbox,storeGearbox,storedBlur,storeBlur,storedTilt,storeTilt} from "./settings";
+import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK, storeTwoK, type Settings ,storedGearbox,storeGearbox,storedBlur,storeBlur,storedTilt,storeTilt,storedShine,storeShine,storedLook,storeLook} from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 function ResolutionStatus({controls}:{controls:{current:Controls}}){
   const [resolution,setResolution]=useState(controls.current.renderResolution);
@@ -107,7 +107,7 @@ export function App() {
   });
   const [progress,setProgress]=useState(startupSnapshot);
   const [initialDpr]=useState(()=>renderDpr(initial.quality,innerWidth,innerHeight,devicePixelRatio,8192,initial.weather==="rain-4k",storedTwoK()));
-  const [twoK,setTwoK]=useState(storedTwoK),[chaseSize,setChaseSize]=useState(storedChaseSize),[blur,setBlur]=useState(storedBlur),[tilt,setTilt]=useState(storedTilt);
+  const [twoK,setTwoK]=useState(storedTwoK),[chaseSize,setChaseSize]=useState(storedChaseSize),[blur,setBlur]=useState(storedBlur),[tilt,setTilt]=useState(storedTilt),[shine,setShine]=useState(storedShine),[look,setLook]=useState(storedLook);
   const [seat, setSeat] = useState(() => {
     try {
       const cm = Number(localStorage.getItem("apex.seat.cm"));
@@ -140,6 +140,8 @@ export function App() {
       chaseSize:chaseSize/100,
       motionBlur:blur,
       chaseTilt:tilt,
+      roadShine:shine/100,
+      look,
       apple,
       music: false,
       mode: initial.car === "porsche" && !openAir(initial.map) ? "cockpit" : "chase",
@@ -537,7 +539,7 @@ export function App() {
     c.keys.clear();
     changeCar(rain?"bmw-e30":"bmw-m2");changeTime(rain?"night":"day");changeWeather(rain?"rain":"clear");
     c.quality=c.quality==="low"?"medium":c.quality;setQuality(c.quality);
-    c.motionBlur="off";setBlur("off");storeBlur("off");
+    c.motionBlur="edges";setBlur("edges");storeBlur("edges");
     c.neonColor=rain?"amber":"blue";setNeonColor(c.neonColor);
     if(c.map!=="kaido")c.travel?.("kaido");
     const place=openPlaces.find(p=>p.name===(rain?"Hoshina City":"Shiokaze Coast"));
@@ -641,7 +643,7 @@ export function App() {
           <path d="M3 7h4l2-3h6l2 3h4v13H3z" />
           <circle cx="12" cy="13" r="4" />
         </svg>
-        <span>{mode}</span>
+        <span data-view={mode}>{cameraNames[mode]}</span>
       </button>
       <FullscreenButton/>
       <button
@@ -735,10 +737,15 @@ export function App() {
               <Segment label="Resolution" value={twoK?"2k":"screen"} options={[["screen","Match screen"],["2k","2K · 2560 × 1440"]]} onChange={v=>{const on=v==="2k";controls.current.twoK=on;setTwoK(on);storeTwoK(on)}}/>
               <p className="menu-hint">{twoK?"The picture and your car are drawn at 2K. The scenery adjusts its detail to keep the drive smooth.":"Draws as many pixels as your screen has."}</p>
             </Group>
-            <Group title="Camera" wide><Slider label="Car size in chase view" value={chaseSize} min={80} max={140} step={5} onChange={v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)}}/><Slider label="Camera tilt in bends" value={tilt} min={0} max={10} step={1} format={v=>v?v+"°":"Off"} onChange={v=>{controls.current.chaseTilt=v;setTilt(v);storeTilt(v)}}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,{cockpit:"Cockpit",chase:"Chase",front:"Front",side:"Side",orbit:"Orbit",fpv:"Road",wide:"Dash",drone:"Drone"}[v]] as const)} onChange={cameraView}/></Group>
+            <Group title="Camera" wide><Slider label="Car size in chase view" value={chaseSize} min={80} max={140} step={5} onChange={v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)}}/><Slider label="Camera tilt in bends" value={tilt} min={0} max={10} step={1} format={v=>v?v+"°":"Off"} onChange={v=>{controls.current.chaseTilt=v;setTilt(v);storeTilt(v)}}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,cameraNames[v]] as const)} onChange={cameraView}/></Group>
             <Group title="Motion blur" wide>
               <Segment label="Motion blur" value={blur} options={[["off","Off"],["edges","Subtle edges"]]} onChange={v=>{controls.current.motionBlur=v;setBlur(v);storeBlur(v)}}/>
               <p className="menu-hint">{{off:"Everything stays sharp at any speed.",edges:"The road ahead stays sharp. Only what rushes past at the edges streaks.",film:"The whole picture streaks at speed, like a film camera."}[blur]}</p>
+            </Group>
+            <Group title="Road and colour" wide>
+              <Slider label="Road reflections" value={shine} min={0} max={100} step={10} format={v=>v?v+"%":"Off"} onChange={v=>{controls.current.roadShine=v/100;setShine(v);storeShine(v)}}/>
+              <Segment label="Colour" value={look} options={[["cinematic","Cinematic"],["natural","Natural"]]} onChange={v=>{controls.current.look=v;setLook(v);storeLook(v)}}/>
+              <p className="menu-hint">Dry roads mirror the sky, lights and cars like a thin sheet of water. Grip is not affected.</p>
             </Group>
             <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Resolution adapts to keep driving smooth.</p></Group>
           </>}

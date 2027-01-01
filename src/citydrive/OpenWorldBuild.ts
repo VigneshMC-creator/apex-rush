@@ -34,6 +34,17 @@ export class Merge{
     const a=p(-1,0,1),b=p(1,0,1),e=p(1,0,-1),f=p(-1,0,-1),i=p(-1,1,1),j=p(1,1,1),k=p(1,1,-1),l=p(-1,1,-1);
     this.face(a,b,j,i);this.face(e,f,l,k);this.face(b,e,k,j);this.face(f,a,i,l);this.face(i,j,k,l);
   }
+  /** A clipped shrub: a dome with an uneven skin, lighter on top, with flower heads if given. */
+  bush(x:number,y:number,z:number,wide:number,high:number,deep:number,color:string,yaw=0,bloom="",seed=1){
+    const n=9,rows=4,c=Math.cos(yaw),s=Math.sin(yaw),base=new T.Color(color),tone=new T.Color(),rough=(i:number,j:number)=>{const v=Math.sin((i%n)*12.9898+j*78.233+seed*37.719)*43758.5453;return v-Math.floor(v)};
+    const point=(i:number,j:number)=>{const t=j/rows,a=i/n*2*Math.PI,r=Math.pow(Math.cos(t*Math.PI/2),.45)*(.90+.20*rough(i,j)),q=(v:number)=>Math.sign(v)*Math.abs(v)**.72,u=q(Math.cos(a))*wide/2*r,w=q(Math.sin(a))*deep/2*r;return [x+u*c+w*s,y+high*Math.pow(t,.72)*(.94+.12*rough(i,j+7)),z-u*s+w*c]};
+    for(let j=0;j<rows;j++)for(let i=0;i<n;i++){
+      tone.copy(base).multiplyScalar(.52+.20*j+.22*rough(i+3,j+1));this.c=tone.toArray();
+      const a=point(i,j),b=point(i+1,j),d=point(i,j+1),e=point(i+1,j+1);this.tri(a,d,b);if(j<rows-1)this.tri(b,d,e);
+    }
+    if(!bloom)return;this.c=rgb(bloom);
+    for(let k=0;k<12;k++){const p=point(k*7%n+.5,1.5+rough(k,3)*2.2),r=.05+.035*rough(k,5),up=p[1]+.035;this.face([p[0]-r,up,p[2]],[p[0],up+.01,p[2]+r],[p[0]+r,up,p[2]],[p[0],up+.01,p[2]-r])}
+  }
   geometry(){
     const g=new T.BufferGeometry();
     g.setAttribute("position",new T.BufferAttribute(this.p.slice(0,this.at),3));
@@ -61,7 +72,7 @@ export function terrainTextures(){
   for(let j=0;j<m;j++)for(let i=0;i<m;i++){
     const x=(i+.5)*step-worldHalf,z=(j+.5)*step-worldHalf,k=(j*m+i)*4;if(z>1800||x<-2540){cover[k+3]=255;continue}const city=cityMask(x,z),field=fieldMask(x,z);
     cover[k]=255*smoothstep(fbm(x/170+40,z/170,3),.36,.54)*(1-field)*(1-city);
-    cover[k+1]=255*field;cover[k+2]=255*city;cover[k+3]=255;
+    cover[k+1]=255*field;cover[k+2]=255*(1-smoothstep(Math.hypot(Math.max(cityArea.west-x,x-cityArea.east,0),Math.max(cityArea.north-z,z-cityArea.south,0)),12,46));cover[k+3]=255;
   }
   const covers=new T.DataTexture(cover,m,m);covers.minFilter=covers.magFilter=T.LinearFilter;covers.needsUpdate=true;
   return {height,covers};
@@ -95,10 +106,12 @@ export function roadRibbons(){
         const a=Math.max(0,i-1),b=Math.min(n-1,i+1),dx=road.x[b]-road.x[a],dz=road.z[b]-road.z[a],l=Math.hypot(dx,dz);
         const nx=-dz/l,nz=dx/l,grade=(road.y[b]-road.y[a])/l,up=1/Math.hypot(1,grade);
         let mark=1;for(const j of road.joints)mark=Math.min(mark,smoothstep(Math.abs(road.s[i]-road.s[j]),h+4,h+10));
-        for(const [u,y] of [[-h-1.7,-.6],[-h-.5,-.02],[-h,0],[0,0],[h,0],[h+.5,-.02],[h+1.7,-.6]]){
+        for(const [wide,low] of [[-h-1.7,-.6],[-h-.5,-.02],[-h,0],[0,0],[h,0],[h+.5,-.02],[h+1.7,-.6]]){
+          // A bridge ends at its parapet and has no verge.
+          const span=road.deck[i]===1,u=span?Math.sign(wide)*Math.min(Math.abs(wide),h+.86):wide,y=span?0:low;
           const x=road.x[i]+nx*u,z=road.z[i]+nz*u;
           position.push(x,road.y[i]+y,z);normal.push(-dx/l*grade*up,up,-dz/l*grade*up);
-          lane.push(u,road.s[i],h,code+mark*.9);uv.push(x/5.5,z/5.5);
+          lane.push(span?Math.sign(u)*Math.min(Math.abs(u),h+.42):u,road.s[i],h,code+mark*.9);uv.push(x/5.5,z/5.5);
         }
         if(i<to){const k=(i-from)*7;for(let q=0;q<6;q++)index.push(k+q,k+q+1,k+q+8,k+q,k+q+8,k+q+7)}
       }
@@ -120,7 +133,7 @@ export function roadsideGeometry(){
   const cells=new Cells(),random=seededRandom(515);
   const zinc="#b9c0c4",zincDark="#8e979c";
   for(const road of openRoads)for(let i=0;i<road.x.length-1;i++){
-    if(!road.rail[i]||!road.rail[i+1])continue;
+    if(!road.rail[i]||!road.rail[i+1]||road.deck[i]&&road.deck[i+1])continue;
     const a=frame(road,i),b=frame(road,i+1),m=cells.at(a.x,a.z);
     for(const side of [-1,1]){
       const at=(f:typeof a,out:number,up:number)=>[f.x+f.nx*side*(road.half+railOffset+out),f.y+up,f.z+f.nz*side*(road.half+railOffset+out)];
@@ -201,7 +214,7 @@ export function roadsideGeometry(){
       const put=(s:number,out:number,h:number,w:number,tall:number,deep:number,color:string)=>{const x=x0+ax*s+nx*out,z=z0+az*s+nz*out;cells.at(x,z).box(x,y+h,z,w,tall,deep,color,yaw)};
       for(let s=22.5,k=0;s<run-14;s+=19,k++){
         const pick=random();
-        if(pick<.42){put(s,1.45,0,5.2,.46,.95,"#a8a399");put(s,1.45,.44,4.9,.5,.72,k%2?"#33502a":"#3c5a2c");put(s+(k%2?1.1:-.9),1.45,.86,1.6,.14,.6,["#b8486a","#d8b13a","#c9d0d6"][k%3])}
+        if(pick<.42){put(s,1.45,0,5.2,.46,.95,"#a8a399");for(let q=-2;q<=2;q++){const x=x0+ax*(s+q*.98)+nx*1.45,z=z0+az*(s+q*.98)+nz*1.45;cells.at(x,z).bush(x,y+.40,z,1.12,.50+.12*((k+q+4)%3),.86,k%2?"#4a7038":"#557d3c",yaw,["#d65a86","#e8bd3c","#f1efe8","#9a7ad8"][(k+(q+2>>1))%4],k*9+q)}}
         else if(pick<.62){put(s,1.7,.40,1.9,.07,.46,"#7a5434");put(s,1.7,0,1.5,.40,.10,"#3b4043");put(s,1.92,.5,1.9,.38,.06,"#7a5434")}
         else if(pick<.76){const tone=["#c8202a","#e9ebea","#1f56a8"][k%3];put(s,4.05,0,1.05,1.86,.74,tone);put(s,3.67,.86,.86,.80,.03,"#dfeaf0");put(s,3.665,.42,.80,.22,.03,"#20262a");put(s+1.15,4.05,0,.5,1.0,.5,"#7f8a90")}
         else if(pick<.9)for(let q=-2;q<=2;q++){put(s+q*1.25,.42,0,.13,.88,.13,"#565d61");put(s+q*1.25,.42,.74,.135,.07,.135,"#e8d36a")}
@@ -324,13 +337,15 @@ export function backdropGeometry(){
 
 /** Road signs drawn into one atlas. */
 export function signGeometry(){
-  const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=2048;
-  const ctx=canvas.getContext("2d")!,rows=16,rh=128;
+  const canvas=document.createElement("canvas");canvas.width=1024;canvas.height=2816;
+  const ctx=canvas.getContext("2d")!,rows=22,rh=128;
   const texts:[string,string,string][]=[
     ["#0d6b42","Hoshina City  ↑","Minori Fields  ↖"],["#0d6b42","Kaido Expressway  ↑","Tanzawa Tunnel  8 km"],["#0d6b42","Kita Mountains  ↑","Takamine Pass  ←"],
     ["#1d4f9c","Shiokaze Coast  →","Sugi Avenue  ↑"],["#1d4f9c","Takamine Pass  ↑","Winding road  4 km"],["#f3f1e9","ひかり 珈琲","HIKARI COFFEE ROASTERS"],["#b9271f","APEX RUSH GP","KAIDO CIRCUIT LEGENDS"],["#13294b","星名 タワー","HOSHINA TOWER"],
     ["#0d6b42","Frost Summit  ↑","Snow above 200 m"],["#a4471a","Red Dunes  ↑","Mesa Road  ↗"],["#0d6b42","Ember Valley  →","Cape Road  ↘"],["#1d4f9c","Wild Coast  ←","Off-road trails and beach"],
-    ["#c9960c","SLOW  徐行","Steep hairpins ahead"],["#f3f1e9","道の駅 SUMMIT","REST AREA  500 m"],["#13294b","KAIDO RADIO 98.6","MUSIC FOR THE LONG WAY ROUND"],["#b9271f","APEX TYRES","GRIP IN EVERY SEASON"]
+    ["#c9960c","SLOW  徐行","Steep hairpins ahead"],["#f3f1e9","道の駅 SUMMIT","REST AREA  500 m"],["#13294b","KAIDO RADIO 98.6","MUSIC FOR THE LONG WAY ROUND"],["#b9271f","APEX TYRES","GRIP IN EVERY SEASON"],
+    ["#0d6b42","Hoshina Skyway  ↑","星名高架  City flyover"],["#0d6b42","Loop Bridge  ↑","Apex Meet  ←  Car park"],["#0d6b42","Shiokaze Bay Bridge  ↑","Cape Road  12 min"],
+    ["#1d4f9c","Hanami Boulevard  ↑","花見通り  Bay Bridge"],["#c9960c","UNDERPASS  4.6 m","高さ制限  Headlights on"],["#0d6b42","Hoshina City  ↑","Kaido Expressway  ↗"]
   ];
   texts.forEach(([bg,a,b],i)=>{
     ctx.fillStyle=bg;ctx.fillRect(0,i*rh,1024,rh);const dark=bg==="#f3f1e9";
@@ -352,6 +367,8 @@ export function signGeometry(){
     for(const e of legs)posts.box(x+rx*e,y-1,z+rz*e,.24,high+h*.8+1,.24,"#8d9498",yaw);
     if(overhead)posts.box(x,y+high+h*.35,z-0,road.half*2+3.6,.2,.2,"#8d9498",yaw);
   };
+  place("Hoshina Skyway",250,16,1,11,6.8,true);place("Hoshina Skyway",1010,17,1,11,6.8,true);place("Hoshina Skyway",820,21,-1,11,6.8,true);place("Hoshina Skyway",1480,17,1,11,6.8,true);place("Shiokaze Bay Bridge",150,18,1,11,6.8,true);place("Shiokaze Bay Bridge",1290,19,-1,11,6.8,true);
+  place("Hanami Boulevard",70,19,1,10,6.4,true);place("Higashi Underpass",190,20,1,6,3,false);place("Higashi Underpass",690,20,-1,6,3,false);place("Kaido Expressway",1020,17,-1,11,6.6,true);
   place("Sugi Avenue",620,0,1,7.5,5.2,false);place("Sugi Avenue",1980,1,1,8.5,6,true);place("Kaido Expressway",420,1,1,11,6.6,true);
   place("Kaido Expressway",1500,2,1,11,6.6,true);place("Kaido Expressway",2900,2,1,11,6.6,true);place("Kaido Expressway",700,0,-1,11,6.6,true);
   place("Takamine Pass",90,4,1,5,2.4,false);place("Shiokaze Coast Road",160,3,-1,6,2.6,false);place("Minori Farm Road",700,3,1,5,2.4,false);

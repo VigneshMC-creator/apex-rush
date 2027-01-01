@@ -52,6 +52,10 @@ export function createDisplay(){
     within:{value:0},crisp:{value:0},lean:{value:0},heroTexel:{value:new T.Vector2()},
     // The sharp picture gathered over several frames, when there is one.
     steady:{value:null as T.Texture|null},gathered:{value:0},outTexel:{value:new T.Vector2()},film:{value:0},
+    // The part of the screen the player's car covers and how far it reaches, so it never smears.
+    ownBox:{value:new T.Vector4()},ownFar:{value:0},ownSpace:{value:new T.Matrix4()},ownSize:{value:new T.Vector3()},
+    // Exposure follows the light like an eye, and the grade gives the picture its look.
+    expose:{value:1},look_:{value:1},
   };
   /** The car, remembered: looking through a thousand names for it every frame takes time. */
   let rigAt:T.Object3D|null=null;
@@ -73,8 +77,17 @@ export function createDisplay(){
       uniform sampler2D source;uniform vec2 texels;uniform float sharp,strength,rush,glow,shade;uniform mat4 travel;uniform sampler2D near,wide;
       uniform mat4 worldBack,previousView;uniform vec4 mist,glass;uniform vec3 mistColor;uniform float glassWipe,glassCoverage,aoEnabled;uniform mat4 glassFromClip,glassToView;uniform vec3 glassEye,glassLight;uniform vec4 glassShape;uniform vec2 glassWidth;uniform sampler2D ao;
       uniform int movingCount;uniform vec4 movingAt[${mostMovers}],movingWay[${mostMovers}],movingHere[${mostMovers}];uniform vec2 movingTurn[${mostMovers}];
-      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;
+      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;uniform vec4 ownBox;uniform float ownFar,expose,look_;uniform mat4 ownSpace;uniform vec3 ownSize;
       ${badGlsl}
+      // Film colour: cool shade and warm light, leaves less vivid than a screen would
+      // like them, and a gentle curve that holds on to both ends.
+      vec3 grade(vec3 c){
+        float leaf=max(0.,c.g-max(c.r,c.b));c+=vec3(.16,-.27,.05)*leaf*look_;
+        float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.-.05*look_);
+        c*=mix(vec3(1.),vec3(.90,.985,1.10),(1.-smoothstep(.0,.20,l))*.72*look_);c*=mix(vec3(1.),vec3(1.045,1.005,.935),smoothstep(.22,.85,l)*look_);
+        c=mix(c,.18*pow(max(c,vec3(0.))/.18,vec3(1.085)),look_);
+        return clamp(c,0.,1.);
+      }
       float metres(float d){return range.x*range.y/(range.y-d*(range.y-range.x));}
       // Bright lamps are held back while filtering, so they never ring.
       vec3 tap(vec2 p){vec3 c=look(source,p).rgb;return c/(1.+.5*max(c.r,max(c.g,c.b)));}
@@ -105,6 +118,12 @@ export function createDisplay(){
         return smoothstep(.06,.16,angle)*(1.-smoothstep(a-.03,a+.06,angle))*(1.-smoothstep(len-.04,len+.015,length(d)));
       }
       float covered(vec2 p){vec2 h=(p-heroAt.xy)/max(heroAt.zw,vec2(1e-4));return heroAt.z<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.?0.:look(hero,h*heroUse).a;}
+      // Inside the car's own box, measured in the car's space. The road under it is not part of it.
+      bool own_(vec2 p){
+        if(ownFar<=0.||p.x<ownBox.x||p.y<ownBox.y||p.x>ownBox.z||p.y>ownBox.w)return false;
+        float d=look(depth,p).r;if(metres(d)>ownFar)return false;if(ownSize.x<=0.)return true;
+        vec4 h=ownSpace*vec4(vec3(p,d)*2.-1.,1.);vec3 at=h.xyz/h.w;return abs(at.x)<ownSize.x&&abs(at.z)<ownSize.z&&at.y>-.69&&at.y<ownSize.y;
+      }
       vec3 rebuild(vec2 uv){
         // Catmull-Rom in five reads: the smallest filter that keeps edges crisp.
         vec2 at=uv*texels,mid=floor(at-.5)+.5,f=at-mid,step_=1./texels;
@@ -144,7 +163,7 @@ export function createDisplay(){
       }
       void main(){
         vec2 p=v-vec2(.5,.53),move=vec2(0.);float far=0.;
-        if(strength>.001){
+        if(strength>.001&&!own_(v)){
           // An open shutter: every point smears along the way it moved since the
           // last picture. Asphalt at the bumper streaks and the horizon stays still.
           float z=look(depth,v).r;
@@ -164,7 +183,7 @@ export function createDisplay(){
           move=was.w>0.?(v-(was.xy/was.w*.5+.5))*strength:vec2(0.);
           move+=p*rush*smoothstep(.12,.6,length(p));
           // The view ahead stays sharp. Only what rushes past close by, at the rim, streaks.
-          move*=mix(smoothstep(.34,.80,length(p*vec2(1.08,1.)))*(1.-smoothstep(9.,30.,metres(look(depth,v).r))),1.,film);
+          move*=mix(smoothstep(.20,.74,length(p*vec2(1.02,1.12)))*(1.-smoothstep(26.,95.,metres(look(depth,v).r))),1.,film);
           far=length(move);move*=min(1.,.085/max(far,1e-5));far*=texels.x;
         }
         // A smeared point needs no careful sharpening, which is most of the work.
@@ -175,7 +194,7 @@ export function createDisplay(){
             for(int i=0;i<8;i++){
               vec2 q=v+move*((float(i)+.5+grain)/8.-.5);
               // The car is not part of this image, so its empty outline must not smear out.
-              float w=(heroAt.z>0.&&all(greaterThan(q,heroAt.xy))&&all(lessThan(q,heroAt.xy+heroAt.zw))?step(covered(q),.02):1.)*step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.);blur+=look(source,q).rgb*w;sum+=w;
+              float w=(heroAt.z>0.&&all(greaterThan(q,heroAt.xy))&&all(lessThan(q,heroAt.xy+heroAt.zw))?step(covered(q),.02):1.)*step(0.,q.x)*step(q.x,1.)*step(0.,q.y)*step(q.y,1.)*(own_(q)?0.:1.);blur+=look(source,q).rgb*w;sum+=w;
             }
             col=blur/sum;
           }
@@ -262,8 +281,13 @@ export function createDisplay(){
         if(glow>.001)col+=(look(near,v).rgb*.55+look(wide,v).rgb*.45)*glow;
         // A lens passes a little less light towards its corners.
         col*=1.-shade*smoothstep(.35,.95,length(p*vec2(1.,.82))*1.35);
+        // Inside, the cabin is far darker than the road. Lift it the way an eye would,
+        // without touching lamps and dials, so both can be seen at once.
+        if(within>.5&&metres(depthNow)<2.3){float peak=max(col.r,max(col.g,col.b));col*=1.+.62*(1.-smoothstep(.015,.42,peak));}
+        col*=expose;
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
+        gl_FragColor.rgb=grade(gl_FragColor.rgb);
         #include <colorspace_fragment>
       }`,
   });
@@ -507,6 +531,24 @@ export function createDisplay(){
     u.heroAt.value.set(x/size.x,y/size.y,sx,sy);u.heroUse.value.set(pw/hero.width,ph/hero.height);u.heroTexel.value.set(1/hero.width,1/hero.height);
     u.crisp.value=k<.98?.9*(1-k)+.15:0;
   }
+  const sunAt=new T.Vector3();
+  /** By day only the sun itself outshines the sky enough to need a halo. */
+  function sunSeen(lens:T.PerspectiveCamera,c:Controls){
+    sunAt.set(...skyDirection(c.time)).normalize().multiplyScalar(100).add(eye).project(lens);return sunAt.z<1&&Math.abs(sunAt.x)<1.15&&Math.abs(sunAt.y)<1.2;
+  }
+  /** Where the player's car lies on the screen and how far away its far end is. */
+  function ownPart(lens:T.PerspectiveCamera,inside:boolean,mode:Controls["mode"]){
+    if(inside){u.ownBox.value.set(-1,-1,2,2);u.ownFar.value=2.3;u.ownSize.value.set(0,0,0);return}
+    if(mode==="fpv"||!rigAt){u.ownFar.value=0;return}
+    let x0=2,y0=2,x1=-1,y1=-1,far=0;
+    for(const x of [-bulk.halfWidth-.2,bulk.halfWidth+.2])for(const y of [-.74,bulk.height-.60])for(const z of [-bulk.halfLength-.15,bulk.halfLength+.3]){
+      corner.set(x,y,z).applyMatrix4(rigAt.matrixWorld);const away=-probe.copy(corner).applyMatrix4(lens.matrixWorldInverse).z;far=Math.max(far,away);
+      if(away<lens.near*2){x0=y0=-1;x1=y1=2;continue}
+      corner.project(lens);x0=Math.min(x0,corner.x*.5+.5);x1=Math.max(x1,corner.x*.5+.5);y0=Math.min(y0,corner.y*.5+.5);y1=Math.max(y1,corner.y*.5+.5);
+    }
+    u.ownBox.value.set(x0-.004,y0-.006,x1+.004,y1+.006);u.ownFar.value=far+.1;
+    u.ownSize.value.set(bulk.halfWidth+.22,bulk.height-.58,bulk.halfLength+.18);u.ownSpace.value.copy(rigAt.matrixWorld).invert().multiply(lens.matrixWorld).multiply(lens.projectionMatrixInverse);
+  }
   /** The two drawings behind every frame: the car, then the world around it. */
   function draw(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,into:T.WebGLRenderTarget,c:Controls,inside:boolean,scale:number){
     if(!rigAt?.parent||rigAt.name!=="Rig")rigAt=scene.getObjectByName("Rig")??null;
@@ -537,7 +579,7 @@ export function createDisplay(){
       settleMovers(last,now);u.previousView.value.copy(last);gatherUp.uniforms.before.value.copy(last);u.travel.value.copy(last).multiply(inverse1.copy(now).invert());gatherUp.uniforms.back.value.copy(inverse1);u.worldBack.value.copy(inverse1);last.copy(now);
       const night=c.time==="night",wet=c.weather==="rain"||c.weather==="rain-4k";
       u.mist.value.set(c.quality==="low"||!s?0:wet?(night?.0015:.0018):night?.00035:c.time==="evening"?.0008:.00035,
-        s?groundHeight(s.map,s.x,s.z):0,0,0);
+        s?groundHeight(s.map,s.x,s.z,true,s.rideHeight):0,0,0);
       u.mistColor.value.set(night?"#303d51":wet?"#a2b8c8":c.time==="evening"?"#ebbb91":"#adc7d8");
       const frameTime=Math.min(Math.max(0,apart/1000),.05);
       if(c.wipers||wiperPhase>0)wiperPhase=(wiperPhase+frameTime*.72)%1;
@@ -558,15 +600,21 @@ export function createDisplay(){
       }
       // Never blur a moving windshield or use history. Only a deliberate,
       // subtle peripheral shutter option in exterior views is retained.
-      const blur=c.motionBlur??"off",pace=T.MathUtils.smoothstep(s?.speed??0,35,160),nitro=s?.nitroActive&&!inside?1:0;
-      const edges=!cut_&&!inside&&blur==="edges";
+      const blur=c.motionBlur??"off",pace=T.MathUtils.smoothstep(s?.speed??0,25,170),nitro=s?.nitroActive&&!inside?1:0;
+      // The car itself is found on the screen and left out, in any view.
+      const edges=!cut_&&blur==="edges"&&c.mode!=="cinema";
       u.film.value=0;
-      u.rush.value=edges?.028*nitro*pace:0;
-      u.strength.value=edges?pace*(c.mode==="chase"?.26:c.mode==="drone"?.1:.16):0;
+      u.rush.value=edges&&!inside?.028*nitro*pace:0;
+      u.strength.value=edges?pace*(c.mode==="chase"||c.mode==="far"?.62:c.mode==="drone"?.2:inside?.34:.46):0;
+      if(edges)ownPart(lens,inside,c.mode);
+      // An eye opens slowly in the dark and closes fast in the light.
+      const dark=c.sheltered??0,wanted=(1+.55*dark)*(inside?1.06:1)*(night?1.24:1);
+      u.expose.value+=(wanted-u.expose.value)*(1-Math.exp(-frameTime*(wanted>u.expose.value?1.1:3.2)));
+      u.look_.value=c.look==="natural"?0:1;
       u.aoEnabled.value=c.quality!=="low"&&(c.strain??0)===0?1:0;
       if(u.aoEnabled.value){shadeCorners(gl,lens,into,c);u.ao.value=shadeTarget.texture;}
       // In full daylight nothing outshines the sky, so the soft halos are left out with their five passes.
-      u.glow.value=c.quality==="low"?0:c.time==="night"?.72:c.time==="evening"?.44:c.weather==="clear"&&!nitro&&!c.lights?0:.22;
+      u.glow.value=c.quality==="low"?0:c.time==="night"?.72:c.time==="evening"?.44:c.weather==="clear"&&!nitro&&!c.lights?(sunSeen(lens,c)?.16:0):.22;
       if(u.glow.value)halo(gl);
       // At 2K the screen has pixels enough that stepped edges barely show.
       u.lean.value=1;

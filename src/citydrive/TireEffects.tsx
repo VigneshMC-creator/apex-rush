@@ -224,13 +224,13 @@ export function TireEffects({
         const dx = tireX - last.x,
           dz = tireZ - last.z;
         const distance = Math.hypot(dx, dz);
-        const paved = roadSurface(s.map, tireX, tireZ) !== "grass";
+        const paved = roadSurface(s.map, tireX, tireZ, s.rideHeight) !== "grass";
         if (slip > 0.1 && last.valid && paved && distance >= 0.22 && distance < 3.5) {
           const slot = e.nextMark++ % segmentLimit;
           const edgeX = (dz / distance) * 0.118,
             edgeZ = (-dx / distance) * 0.118;
-          const y0 = groundHeight(s.map, last.x, last.z) + 0.008,
-            y1 = groundHeight(s.map, tireX, tireZ) + 0.008;
+          const y0 = groundHeight(s.map, last.x, last.z, true, s.rideHeight) + 0.008,
+            y1 = groundHeight(s.map, tireX, tireZ, true, s.rideHeight) + 0.008;
           const i = slot * 6;
           e.markPosition.setXYZ(i, last.x - edgeX, y0, last.z - edgeZ);
           e.markPosition.setXYZ(i + 1, last.x + edgeX, y0, last.z + edgeZ);
@@ -250,7 +250,7 @@ export function TireEffects({
           e.puffPosition.setXYZ(
             slot,
             tireX,
-            groundHeight(s.map, tireX, tireZ) + 0.008 + 0.16,
+            groundHeight(s.map, tireX, tireZ, true, s.rideHeight) + 0.008 + 0.16,
             tireZ,
           );
           const burn = paved ? (spray > 0.1 ? 0 : s.drift) : .55;
@@ -259,8 +259,8 @@ export function TireEffects({
           const feel = s.map === "kaido" && inWild(tireX, tireZ) ? wildFeel(tireX, tireZ) : null, wet = !!feel && feel.water > .035, sticky = !wet && !!feel && feel.mud > .3;
           e.earth.needsUpdate = true;
           puff.exhaust = false;
-          puff.grow = 1.08 + burn * 1.5;
-          puff.duration = spray > 0.1 ? 0.72 : 1.9 + burn * .5;
+          puff.grow = 1.15 + burn * 2.7;
+          puff.duration = spray > 0.1 ? 0.72 : 2.1 + burn * 1.1;
           puff.life = puff.duration;
           puff.opacity = spray > 0.1 ? 0.12 + spray * 0.26 : 0.23 + slip * 0.32;
           puff.opacity = paved ? puff.opacity * (1 + burn * .8) : .10 + dirt * .34;
@@ -280,7 +280,7 @@ export function TireEffects({
               const water=wet||spray>.16&&paved;
               const front = water && q % 2 ? spec.rear-spec.front : 0;
               const px=tireX+front*sin,pz=tireZ+front*cos;
-              e.puffPosition.setXYZ(k,px,groundHeight(s.map,px,pz)+.12+(wet?feel!.water:0),pz);
+              e.puffPosition.setXYZ(k,px,groundHeight(s.map,px,pz,true,s.rideHeight)+.12+(wet?feel!.water:0),pz);
               e.earth.setX(k, water ? 3 : 2);
               b.exhaust = false; b.grow = water ? 1.5 : .85; b.duration = b.life = .55 + Math.random() * .45; b.opacity = (water ? .65 : .95) * (.35 + .65 * force);
               b.vx = s.vx * .42 + cos * out + sin * back; b.vz = s.vz * .42 - sin * out + cos * back; b.vy = (1.6 + Math.random() * 3.4) * (.35 + .65 * force);
@@ -324,7 +324,7 @@ export function TireEffects({
         const puff = e.puffs[slot];
         const px = x + rear * sin + offset * cos;
         const pz = z + rear * cos - offset * sin;
-        e.puffPosition.setXYZ(slot,px,groundHeight(s.map,px,pz) + pipes.y - .02,pz);
+        e.puffPosition.setXYZ(slot,px,groundHeight(s.map,px,pz,true,s.rideHeight) + pipes.y - .02,pz);
         puff.exhaust = true;
         puff.vy = 0;
         e.earth.setX(slot, 0);

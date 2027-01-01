@@ -26,13 +26,18 @@ import {
 export const cameras = [
   "cockpit",
   "chase",
+  "far",
+  "hood",
+  "fpv",
+  "wheel",
+  "wide",
+  "drone",
+  "cinema",
   "front",
   "side",
   "orbit",
-  "fpv",
-  "wide",
-  "drone",
 ] as const;
+export const cameraNames:Record<(typeof cameras)[number],string>={cockpit:"Cockpit",chase:"Chase",far:"Chase far",hood:"Bonnet",fpv:"Bumper",wheel:"Wheel",wide:"Dash",drone:"Drone",cinema:"Cinematic",front:"Front",side:"Side",orbit:"Orbit"};
 export type View = (typeof cameras)[number];
 export function vehicleCameras(_car: Car): readonly View[] { return cameras; }
 export function outside(view: View) {
@@ -315,6 +320,7 @@ export function Exterior({
         center.x,
         center.z,
         s.yaw + wheel.steer.rotation.y,
+        s.rideHeight,
       );
       // Articulate the wheel in suspension travel while the chassis follows
       // the average road plane. Compare the tire's loaded radius in world space.

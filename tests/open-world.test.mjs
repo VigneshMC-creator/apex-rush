@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { Drive } from "../src/citydrive/physics.ts";
 import {
   lake, lakeShore, nearestRoad, openBuildings, openHouses, openPlaces, openPoles, openRegion, openRoads, openRoute, openSpawn,
-  openTraffic, openTrafficPose, terrainAt, treesIn, treeTile, trunkRadius, waterLevel, worldHalf,
+  openTraffic, openTrafficPose, terrainAt, treesIn, treeTile, trunkRadius, waterLevel, worldHalf, beside, fuelPumpAt, fuelStations, openSurface,
 } from "../src/citydrive/OpenWorldMap.ts";
 import { crashSample, engineLoop, layerRpm, scrapeSample, voices } from "../src/citydrive/EngineSound.ts";
 
@@ -124,9 +124,10 @@ test("the lake holds water, keeps clear of roads and stops a car without shaking
   assert.ok(flips < 40, `${flips} changes of direction`);
 });
 
-import {coastFuel,coastFuelPump,coastForecourt,openSurface as fuelSurface} from "../src/citydrive/OpenWorldMap.ts";
-test("coast fuel forecourt is paved and its pump bays are usable",()=>{
-  assert.equal(fuelSurface(coastFuel.x,coastFuel.z+4),"concrete");
-  assert.ok(coastForecourt(coastFuel.x,coastFuel.z+4)&&coastFuelPump(coastFuel.x,coastFuel.z+4));
-  assert.ok(!coastFuelPump(coastFuel.x,coastFuel.z));
+test("every filling station is paved and its pump bays are usable", () => {
+  for (const p of fuelStations) {
+    const bay = beside(p.road, p.mid, p.side, 11.9, -7), shop = beside(p.road, p.mid, p.side, 22, -7);
+    assert.equal(openSurface(bay.x, bay.z), "concrete", p.name);
+    assert.ok(fuelPumpAt(bay.x, bay.z) && !fuelPumpAt(shop.x, shop.z), p.name);
+  }
 });

@@ -2,8 +2,8 @@ import * as T from "three";
 import {createForest,leafTint,type ForestOptions} from "./Forest";
 import type {Controls} from "./DriveScene";
 
-/** Kinds: 0 cedar (or palm), 1 broadleaf, 2 pine, 3 shrub. */
-export type Planted={x:number;y:number;z:number;height:number;kind:0|1|2|3;turn:number;tone:number};
+/** Kinds: 0 cedar (or palm), 1 broadleaf, 2 pine, 3 shrub, 4 cherry in blossom. */
+export type Planted={x:number;y:number;z:number;height:number;kind:0|1|2|3|4;turn:number;tone:number};
 type Forest=ReturnType<typeof createForest>;
 const {floor,hypot,max}=Math;
 const nearCapacity=420,casterCapacity=900;
@@ -39,7 +39,7 @@ export function nearTrees(forest:Forest,parent:T.Object3D){
   return {
     card,
     refresh(x:number,z:number,near:number,around:(visit:(t:Planted)=>void)=>void){
-      const counts=[0,0,0,0],keepOut=near+13;let cast=0;
+      const counts=[0,0,0,0,0],keepOut=near+13;let cast=0;
       around(t=>{
         const apart=hypot(t.x-x,t.z-z);if(apart>shadowReach)return;
         if(cast<casterCapacity){spots.setXYZW(cast,t.x,t.y-.1,t.z,t.height);leaves.setXYZW(cast++,...leafOf(t))}

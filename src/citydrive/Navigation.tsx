@@ -6,7 +6,7 @@ import {KaidoNavigation} from "./KaidoNavigation";
 import * as T from "three";
 import type { Controls } from "./DriveScene";
 import { desertStation,desertStationPoint,roadTunnels,tunnelSection,worldGates,gatePair,worldRoute as regionRoute,scenicLength,scenicCenter,scenicPath,type RoadMap,snowX,duneX,passX,valleyLoop, valleyRoute, valleyStops, cityBounds, cityGrid, elevation, linkCenter, parkLinkAt, parkLinks } from "./physics";
-export type Point = { x: number; z: number; name?: string };
+export type Point = {/** Height, where roads cross over each other. */y?:number; x: number; z: number; name?: string };
 const streets = [
   "Westgate",
   "Orchard",
@@ -100,8 +100,8 @@ export function routeForMap(map:RoadMap,start:Point,end:Point,range=Infinity):Po
 }
 /** Puts the car on the road or trail nearest to a place, facing along it. */
 export function fastTravel(c:Controls,p:Point){
-  const off=inWild(p.x,p.z),at=off?nearestTrail(p.x,p.z):snapToRoad(p.x,p.z),lane=off?0:2.4;
-  c.spawn={x:at.x-Math.cos(at.yaw)*lane,z:at.z+Math.sin(at.yaw)*lane,yaw:at.yaw,speed:0};c.destination=undefined;c.reset++;
+  const off=inWild(p.x,p.z),at=off?nearestTrail(p.x,p.z):snapToRoad(p.x,p.z,p.y),lane=off?0:2.4;
+  c.spawn={x:at.x-Math.cos(at.yaw)*lane,z:at.z+Math.sin(at.yaw)*lane,y:"y" in at?at.y:undefined,yaw:at.yaw,speed:0};c.destination=undefined;c.reset++;
 }
 export function mapZoom(c:Controls,s:Point){
   if(scenicLength(c.map))return 1.43;

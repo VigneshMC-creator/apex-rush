@@ -275,15 +275,16 @@ export function PlayerVehicle({
         contact.x,
         contact.z,
         drive.yaw + axle.rotation.y,
+        drive.rideHeight,
       );
       axle.position.y =
         height + T.MathUtils.clamp((ground + radius - contact.y) / Math.max(up.y, 0.8), -0.16, 0.16);
     }
     for (const { material, rear, dim=1 } of car.lamps)
-      material.emissiveIntensity = dim * (
-        rear && drive.braking
-          ? 4
-          : Number(controls.current.lights) * (rear ? 1.6 : 3.4) + (rear ? .06 : 0));
+      // Tail lamps must be plain to see at night on every car, and clearly brighter under braking.
+      material.emissiveIntensity = rear
+        ? Math.max(dim, .5) * (drive.braking ? 8.5 : controls.current.lights ? (dim < .8 ? 6 : 3.6) : .09)
+        : dim * Number(controls.current.lights) * 3.4;
     // From the driver's seat the mirrors look into the same live picture.
     if ((exterior || hasOwnCabin(id)) && shade.current)
       reflection?.update(gl, scene, clock.elapsedTime, controls.current, car.root, shade.current, car.reflective, vehicleSpecs[id].height);

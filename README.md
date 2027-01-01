@@ -14,14 +14,20 @@ Press T for an automatic or manual gearbox. In manual, shift with . and , or wit
 
 There is one world of 8 × 8 km with 50 km of road: the city, Kaido Expressway, Mizuho Lake and the southern coast, Frost Summit with its hairpins in the north, the Red Dunes in the east, Ember Valley and Cape Road in the south-east, and the off-road Wild Coast in the west with mud, a river ford, forest trails, two lakes and a beach. Settings → World travels to any of them at once. Mud slows the car and sticks to it, water washes it off, and all-terrain or mud tyres help.
 
+## Bridges, city and sea
+
+Roads now cross over each other. The Hoshina Skyway runs above the city streets, dives under the expressway and climbs a full turn of the Loop Bridge to join it. The Shiokaze Bay Bridge spans the bay, the Higashi Underpass runs below two roads, Hanami Boulevard is lined with cherry trees, and Skyline Drive winds through the hills above the city. Cars meet in the yard inside the loop.
+
+There are seven filling stations, each beside a road and open to it. Turn in, stop next to a pump and press K or tap. They are listed as Apex Fuel under Settings → World.
+
 ## Run and check
 
-Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Start `npm run preview`. Run `node tests/browser.mjs` from a second terminal with Chrome installed. The test uses port 4173 by default. Name one or more parts to run only those: drive, menu, regions, paint, mobile. Run drive on its own, because it times the game. Set GAME_URL for another build or QA_DIR for a different screenshot folder.
+Use Node 22.13+ or Node 24. Run `npm ci`, `npm test`, then `npm run build`. Start `npm run preview`. Run `node tests/browser.mjs` from a second terminal with Chrome installed. The test uses port 4173 by default. Name one or more parts to run only those: drive, menu, regions, paint, mobile. `tests/levels.test.mjs` covers roads on several levels, filling stations and the car meet. `tests/feel.test.mjs` covers steering, slipstream, cameras and waves. Run drive on its own, because it times the game. Set GAME_URL for another build or QA_DIR for a different screenshot folder.
 
 ## Drive
 
 - The game opens on Sugi Avenue in the Kaido open world. Press the red ENGINE START button or B, allow the starter to catch, then pull away. R puts the car back on the road. The engine sound is synthesized and follows the revs and the load. Use WASD or the arrow keys, Space to drift and Shift for boost. Tap Space while steering to start a slide, hold it with the throttle, and lift off to end it. An Xbox-style controller works too: the left stick steers, the triggers are throttle and brake, A is the handbrake, X the nitro, Y the camera and Start the engine. In cockpit view, J toggles the wipers. Use Weather in Drive Settings to choose rain.
-- Drag to look and double-click to center. C cycles through chase, front three-quarter, side, orbit, first person, wide cabin and driver views on the Porsche, R resets, L switches headlights, Q/E signal and I toggles the cabin light.
+- Drag to look and double-click to center. C cycles through twelve views: chase, chase far, bonnet, bumper, wheel, dash, drone, cinematic, front, side, orbit and cockpit, R resets, L switches headlights, Q/E signal and I toggles the cabin light.
 - With the engine off and car stationary, O opens or closes the driver's door. Starting the engine closes it.
 - Use Settings to select a destination and Show in cockpit to follow the route. Tap the map to choose a nearby intersection. The orange line is a grid guide. Tap above or below the temperature for the simulated climate setting.
 - Tap Apple Music or press M to switch the display. The camera zooms toward it while stationary. Use Back or M to return. The settings menu offers local audio and internet radio.
@@ -36,4 +42,4 @@ See [model attribution](public/credits.txt). The cockpit derivative strips unuse
 
 The exterior uses a separate model and traffic uses two simplified versions of the same body. Body paint can be changed in Settings. Run `node tests/flash.mjs` after building to test resolution changes in Chrome.
 
-Each frame looks at slightly different points of the world and the picture is gathered over several frames, so the scenery stays sharp however small it is drawn. Rays followed through the depth of the picture add soft shade in corners and contact shadows. Settings → Graphics sets the motion blur. Graphics adapts resolution and mirror cadence. Inspect window.stats for the latest two-second frame sample, CPU submission time, GPU timer query when available and renderer counts. Session storage only contains validated per-tab preferences. No audio, geometry or authentication data is saved by the game there.
+Each frame looks at slightly different points of the world and the picture is gathered over several frames, so the scenery stays sharp however small it is drawn. Rays followed through the depth of the picture add soft shade in corners and contact shadows. Settings → Graphics sets the motion blur, how much a dry road mirrors, and the colour look. Graphics adapts resolution and mirror cadence. Inspect window.stats for the latest two-second frame sample, CPU submission time, GPU timer query when available and renderer counts. Session storage only contains validated per-tab preferences. No audio, geometry or authentication data is saved by the game there.

@@ -136,8 +136,12 @@ function frond(m:Mesher,crown:T.Vector3,turn:number,rise:number,length:number,ag
     }
   }
 }
-/** Unit-height trees: 0 cedar, 1 broadleaf, 2 red pine, 3 shrub, 4 palm. */
-function treeGeometry(kind:0|1|2|3|4){
+/** Blossom is marked by a blue twice as strong as its green, and coloured in the shader. */
+const blossomGlsl=`#include <color_fragment>
+  {float petal_=step(vColor.g*1.6,vColor.b),lum_=dot(diffuseColor.rgb/max(vColor,vec3(.001)),vec3(.30,.58,.12));
+  diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.80,.36,.50),vec3(.95,.70,.78),smoothstep(.04,.20,lum_))*(.50+2.9*lum_)*vColor.g,petal_);}`;
+/** Unit-height trees: 0 cedar, 1 broadleaf, 2 red pine, 3 shrub, 4 palm, 5 cherry in blossom. */
+function treeGeometry(kind:0|1|2|3|4|5){
   const m:Mesher={position:[],normal:[],uv:[],color:[]},random=seededRandom(71+kind*19);
   /** Sprays over an uneven shell. Inner and lower leaves sit in shade. */
   const mass=(center:T.Vector3,r:T.Vector3,count:number,size:number,which:Leaf,crown:T.Vector3,light:number)=>{
@@ -177,17 +181,34 @@ function treeGeometry(kind:0|1|2|3|4){
     const limbs=[[.24,.64,.05],[-.18,.70,.17],[-.15,.60,-.21],[.13,.74,-.17],[.02,.87,.03],[.14,.57,.23],[-.28,.54,.02],[-.05,.79,-.12],[.10,.80,.13],[.27,.50,-.14]];
     for(const [x,y,z] of limbs){
       trunk(m,V(.013,.3+random()*.08,.01),V(x,y,z),.011,.003,5,bark);
-      const r=.115+random()*.055;mass(V(x,y,z),V(r,r*.74,r),22,.128,1,crown,1.2);
+      const r=.118+random()*.06;mass(V(x,y,z),V(r,r*.70,r),38,.094,1,crown,1.25);
+      // Thin twigs carry single sprays beyond the crown, so its outline is ragged.
+      for(let q=0;q<5;q++){const a=random()*6.28,e=V(x+Math.cos(a)*r*1.25,y+(random()-.35)*r,z+Math.sin(a)*r*1.25);trunk(m,V(x,y,z),e,.0028,.0007,3,bark);mass(e,V(.034,.03,.034),4,.078,1,crown,1.3)}
     }
-    mass(V(0,.60,0),V(.25,.19,.25),26,.15,1,crown,.62);
+    mass(V(0,.60,0),V(.25,.19,.25),36,.115,1,crown,.66);
+    // Roots flare where the trunk meets the ground.
+    for(let k=0;k<5;k++){const a=k*1.2566+random()*.4;trunk(m,V(0,.045,0),V(Math.cos(a)*.052,-.02,Math.sin(a)*.052),.013,.006,5,bark)}
   }else if(kind===2){
     const bark:Fringe=[2.2,1.62,1.3],crown=V(.01,.66,0);
     trunk(m,V(0,-.03,0),V(.05,.5,.02),.0175,.0125,8,bark);trunk(m,V(.05,.5,.02),V(.012,.93,0),.0125,.003,6,bark);
     for(const [x,y,z,r] of [[.015,.93,0,.12],[.15,.8,.06,.13],[-.14,.77,.07,.135],[.06,.68,-.17,.13],[-.07,.6,.16,.12],[.19,.62,-.05,.11],[-.17,.63,-.1,.115],[.03,.82,.1,.11]]){
       trunk(m,V(.035,y-.08,.01),V(x,y-.01,z),.006,.0015,4,bark);
-      mass(V(x,y,z),V(r,r*.38,r),19,.105,2,crown,1.2);
+      mass(V(x,y,z),V(r,r*.38,r),29,.088,2,crown,1.25);
     }
-  }else for(const [x,y,z,r] of [[0,.5,0,.42],[.32,.36,.1,.33],[-.3,.33,.16,.34],[.04,.34,-.34,.33]])mass(V(x,y,z),V(r,r*.9,r),20,.29,1,V(0,.1,0),1.05);
+  }else if(kind===5){
+    // A short, dark, forked trunk below a wide and airy cloud of flowers.
+    const bark:Fringe=[1.15,1.0,1.0],crown=V(0,.42,0),from=m.color.length;void from;
+    trunk(m,V(0,-.03,0),V(.02,.20,.01),.038,.027,9,bark);
+    const arms:[number,number,number,number][]=[];
+    for(let k=0;k<9;k++){const a=k*2.39996+random()*.5,far=.24+.24*((k%3)/2)+random()*.07,y=.60+.24*random()-.16*((k%3)/2);arms.push([Math.cos(a)*far,y,Math.sin(a)*far,.17+random()*.05])}
+    arms.push([.03,.86,.02,.19],[-.10,.80,.11,.17],[.12,.78,-.10,.17]);
+    for(const [x,y,z,r] of arms){
+      const fork=V(x*.42,.34+random()*.07,z*.42);trunk(m,V(.02,.19,.01),fork,.017,.010,5,bark);trunk(m,fork,V(x,y-.02,z),.010,.0022,5,bark);
+      const start=m.color.length;mass(V(x,y,z),V(r,r*.62,r),46,.084,1,crown,1.14);
+      for(let q=0;q<5;q++){const a=random()*6.28,e=V(x+Math.cos(a)*r*1.3,y+(random()-.3)*r*.9,z+Math.sin(a)*r*1.3);mass(e,V(.036,.03,.036),5,.062,1,crown,1.2)}
+      for(let i=start;i<m.color.length;i+=3)m.color[i+2]*=2;
+    }
+  }else for(const [x,y,z,r] of [[0,.5,0,.42],[.32,.36,.1,.33],[-.3,.33,.16,.34],[.04,.34,-.34,.33]])mass(V(x,y,z),V(r,r*.9,r),36,.205,1,V(0,.1,0),1.1);
   const g=new T.BufferGeometry();
   for(const [name,size] of [["position",3],["normal",3],["uv",2],["color",3]] as const)g.setAttribute(name,new T.Float32BufferAttribute(m[name],size));
   g.computeBoundingSphere();return g;
@@ -195,7 +216,7 @@ function treeGeometry(kind:0|1|2|3|4){
 
 /** Leaf normals describe the crown, so back faces must not flip them. Sunlight
  * also shines through thin leaves when the camera looks towards the sun. */
-export function leafLighting(shader:Shader,through=.5,tone="vec3(.80,.86,.80)"){
+export function leafLighting(shader:Shader,through=.5,tone="vec3(1.05,1.06,.94)"){
   shader.fragmentShader=shader.fragmentShader
     .replace("#include <normal_fragment_begin>","float faceDirection=1.;vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;")
     .replace("#include <map_fragment>",`#include <map_fragment>
@@ -205,10 +226,10 @@ export function leafLighting(shader:Shader,through=.5,tone="vec3(.80,.86,.80)"){
       // Summer leaves are far less vivid than a lit studio scan of them.
       diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.30,.58,.12))),diffuseColor.rgb,.80);
       // The scan was lit flat. Deepen the shade between its leaves.
-      diffuseColor.rgb*=${tone}*(.60+.92*smoothstep(.0,.13,dot(diffuseColor.rgb,vec3(.30,.58,.12))));`)
+      diffuseColor.rgb*=${tone}*(.50+1.02*smoothstep(.0,.13,dot(diffuseColor.rgb,vec3(.30,.58,.12))));`)
     .replace("#include <opaque_fragment>",`#if NUM_DIR_LIGHTS>0
         vec3 leafSun=directionalLights[0].direction,leafEye=normalize(vViewPosition);
-        float leafGlow=.13*max(0.,-dot(normal,leafSun))+.26*pow(max(0.,-dot(leafEye,leafSun)),4.);
+        float leafGlow=.26*max(0.,-dot(normal,leafSun))+.34*pow(max(0.,-dot(leafEye,leafSun)),4.)+.05;
         outgoingLight+=diffuseColor.rgb*vec3(1.,1.02,.60)*directionalLights[0].color*leafGlow*${(through*.318).toFixed(3)};
       #endif
       #include <opaque_fragment>`);
@@ -217,18 +238,20 @@ export function leafLighting(shader:Shader,through=.5,tone="vec3(.80,.86,.80)"){
  * then a broadleaf has begun to turn. Must match `leafHue` in the shader. */
 export function leafTint(tone:number,kind:number,out:T.Color){
   const h=(tone*7.31)%1;
+  if(kind===4)return out.setRGB(tone*(1.02+.05*h),tone*(.93+.10*h),tone*(.97+.06*h));
   if(kind===1&&h>.87)return out.setRGB(tone*1.75,tone*.98,tone*.42);
   return out.setRGB(tone*(1.16-.30*h),tone*(.97+.03*h),tone*(.74+.32*h));
 }
 const hueGlsl=`
   vec3 leafHue(float tone,float kind){float h=fract(tone*7.31);
+    if(kind>3.5)return tone*vec3(1.02+.05*h,.93+.10*h,.97+.06*h);
     return tone*(kind>.5&&kind<1.5&&h>.87?vec3(1.75,.98,.42):vec3(1.16-.30*h,.97+.03*h,.74+.32*h));}`;
 /** Ordered noise that dissolves a near model into its distant picture. */
 const dissolve=`float treeNoise=fract(52.9829189*fract(dot(gl_FragCoord.xy+treeBeat*5.588238,vec2(.06711056,.00583715))));`;
 
 /** Leafy trees, with palms in place of cedars, snow on the boughs and a breeze. */
 export type ForestOptions={palm?:boolean;snow?:boolean;/** Snow only where the world is cold. */north?:boolean;time?:{value:number}};
-const pictureUv="vec2((leaf.x+.5+(uv.x-.5)*.99*leaf.w)*.25,(leaf.z+uv.y)*.5)";
+const pictureUv="vec2((leaf.x+.5+(uv.x-.5)*.99*leaf.w)*.2,(leaf.z+uv.y)*.5)";
 /** Snow settles on whatever faces the sky, in the near models and the pictures. */
 const frosted=`#include <emissivemap_fragment>
   {float frost=smoothstep(.02,.80,inverseTransformDirection(normal,viewMatrix).y)*(.30+.70*smoothstep(.015,.075,dot(diffuseColor.rgb,vec3(.333))));
@@ -240,15 +263,20 @@ const coldGlsl=(at:string)=>`(smoothstep(2130.,2420.,-${at}.y)*(1.-smoothstep(20
 
 export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number},sun:{value:T.Vector3},{palm=false,snow=false,north=false,time={value:0}}:ForestOptions={}){
   /** Picture width relative to tree height, by kind. */
-  const widths=[palm?.78:.5,.98,.74,1.5];
-  const widthGlsl=`(leaf.x<.5?${widths[0].toFixed(2)}:leaf.x<1.5?${widths[1].toFixed(2)}:leaf.x<2.5?${widths[2].toFixed(2)}:${widths[3].toFixed(2)})`;
+  const widths=[palm?.78:.5,.98,.74,1.5,1.42];
+  const widthGlsl=`(leaf.x<.5?${widths[0].toFixed(2)}:leaf.x<1.5?${widths[1].toFixed(2)}:leaf.x<2.5?${widths[2].toFixed(2)}:leaf.x<3.5?${widths[3].toFixed(2)}:${widths[4].toFixed(2)})`;
   const key=()=>"forest"+(palm?"-palm":"")+(snow?"-snow":north?"-north":""),still=matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Every wood in the world shares these leaves, so they are drawn only once.
   let atlas=atlases.get(scan);if(!atlas)atlases.set(scan,atlas=foliageTexture(leafyBranches(scan),(x,y)=>x>.5?[44,58,28]:y>.5?[46,56,36]:[44,52,28]));
-  const kinds=([palm?4:0,1,2,3] as const).map(treeGeometry);
+  const kinds=([palm?4:0,1,2,3,5] as const).map(treeGeometry);
   const material=new T.MeshLambertMaterial({map:atlas,vertexColors:true,side:T.DoubleSide,alphaTest:.42,alphaToCoverage:true});
   material.onBeforeCompile=s=>{
     leafLighting(s);s.uniforms.treeHide=hide;s.uniforms.treeBeat=dither;s.uniforms.treeTime=time;
+    s.fragmentShader=s.fragmentShader.replace("#include <color_fragment>",blossomGlsl)
+      // The bark scan also shapes the trunk: its dark cracks lie deeper than its plates.
+      .replace("vec3 nonPerturbedNormal=normal;",`vec3 nonPerturbedNormal=normal;
+        if(vMapUv.x>.502&&vMapUv.y<.498){float crack_=dot(texture2D(map,vMapUv).rgb,vec3(1.));vec3 px_=dFdx(-vViewPosition),py_=dFdy(-vViewPosition),rx_=cross(py_,normal),ry_=cross(normal,px_);float det_=dot(px_,rx_);
+          normal=normalize(abs(det_)*normal-sign(det_)*(dFdx(crack_)*rx_+dFdy(crack_)*ry_)*.055);}`);
     if(snow||north)s.fragmentShader=s.fragmentShader.replace("#include <emissivemap_fragment>",north?icy:frosted).replace("#include <common>","#include <common>\nvarying float treeCold;");
     s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nvarying float treeCold;varying float treeFar;uniform float treeTime;")
       .replace("#include <begin_vertex>","#include <begin_vertex>\n#ifdef USE_INSTANCING\ntreeFar=distance(cameraPosition.xz,instanceMatrix[3].xz);\ntreeCold="+coldGlsl("instanceMatrix[3].xz")+";\ntransformed.x+=position.y*position.y*"+(still?"0.":"(.0045*sin(treeTime*1.5+instanceMatrix[3].x*.13+instanceMatrix[3].z*.09)+.0016*sin(treeTime*4.1+position.z*30.))")+";\n#else\ntreeFar=0.;treeCold=0.;\n#endif");
@@ -258,8 +286,9 @@ export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number}
   material.customProgramCacheKey=key;
   // Photograph every tree from two sides: colour, then surface direction.
   const w=512,h=1024,options={type:T.UnsignedByteType,generateMipmaps:true,minFilter:T.LinearMipmapLinearFilter,magFilter:T.LinearFilter,anisotropy:4} as const;
-  const colour=new T.WebGLRenderTarget(w*4,h*2,{...options,colorSpace:T.SRGBColorSpace}),facing=new T.WebGLRenderTarget(w*4,h*2,options);
+  const colour=new T.WebGLRenderTarget(w*5,h*2,{...options,colorSpace:T.SRGBColorSpace}),facing=new T.WebGLRenderTarget(w*5,h*2,options);
   const flat=new T.MeshBasicMaterial({map:atlas,vertexColors:true,side:T.DoubleSide,alphaTest:.4,toneMapped:false,fog:false});
+  flat.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace("#include <color_fragment>",blossomGlsl)};
   const relief=new T.ShaderMaterial({uniforms:{map:{value:atlas}},side:T.DoubleSide,
     vertexShader:"varying vec2 vUv;varying vec3 vN;void main(){vUv=uv;vN=mat3(modelMatrix)*normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader:"varying vec2 vUv;varying vec3 vN;uniform sampler2D map;void main(){if(texture2D(map,vUv).a<.4)discard;gl_FragColor=vec4(normalize(vN)*.5+.5,1.);}"});
@@ -269,11 +298,11 @@ export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number}
   try{
     for(const [target,paint,background] of [[colour,flat,"#2a3a18"],[facing,relief,"#8080ff"]] as const){
       model.material=paint;gl.setClearColor(new T.Color(background),0);gl.setRenderTarget(target);gl.autoClear=false;gl.clear();target.scissorTest=true;
-      for(let k=0;k<4;k++)for(let v=0;v<2;v++){
+      for(let k=0;k<5;k++)for(let v=0;v<2;v++){
         model.geometry=kinds[k];model.rotation.y=v*Math.PI/2;view.left=-widths[k]/2;view.right=widths[k]/2;view.updateProjectionMatrix();
         target.viewport.set(k*w,v*h,w,h);target.scissor.set(k*w,v*h,w,h);gl.setRenderTarget(target);gl.render(stage,view);
       }
-      target.scissorTest=false;target.viewport.set(0,0,w*4,h*2);
+      target.scissorTest=false;target.viewport.set(0,0,w*5,h*2);
     }
   }finally{gl.autoClear=auto;gl.setClearColor(clear,alpha);gl.setRenderTarget(previous);gl.shadowMap.enabled=shadows}
   flat.dispose();relief.dispose();
@@ -299,6 +328,7 @@ export function createForest(gl:T.WebGLRenderer,scan:Picture,hide:{value:number}
   const depth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,map:colour.texture,alphaTest:.4,side:T.DoubleSide});
   depth.customProgramCacheKey=key;
   depth.onBeforeCompile=s=>{
+    s.fragmentShader=s.fragmentShader.replace("#include <map_fragment>","diffuseColor.a*=textureLod(map,vMapUv,3.6).a*1.12;");
     s.uniforms.treeSun=sun;
     s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute vec4 tree,leaf;uniform vec3 treeSun;")
       .replace("#include <uv_vertex>",`#include <uv_vertex>\nvMapUv=${pictureUv};`)

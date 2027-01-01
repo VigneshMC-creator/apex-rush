@@ -35,7 +35,9 @@ const at=(id:string)=>fleet.findIndex(k=>k.id===id);
 const mix=["sedan","hatch","crossover","sportbike","boxtruck","keivan","coupe","offroader","taxi","citybus","estate","pickup","minivan","tourer","hatch","tipper","executive","supercar","crossover","coach","scooter","sedan","keivan","hauler","pickup","hatch","offroader","executive","sportbike","taxi","estate","crossover"].map(at);
 const small=["hatch","sedan","keivan","crossover","taxi","coupe","estate","executive","scooter","offroader","pickup","minivan","supercar"].map(at);
 /** City streets and bays only fit vehicles that can park and turn there. */
-export const fleetIndex=(map:string,i:number)=>map==="city"?small[(i*5+2)%small.length]:mix[(i*7+3)%mix.length];
+/** What stands at the car meet, from index `openTraffic` on. */
+const guests=["coupe","supercar","executive","hatch","coupe","offroader","sedan","supercar","pickup","estate"].map(at);
+export const fleetIndex=(map:string,i:number)=>map==="kaido"&&i>=288?guests[(i*7+1)%guests.length]:map==="city"?small[(i*5+2)%small.length]:mix[(i*7+3)%mix.length];
 export const fleetOf=(map:string,i:number)=>fleet[fleetIndex(map,i)];
 /** A believable weight for the size, in kilograms. Used when two vehicles meet. */
 export const fleetMass=(k:FleetKind)=>k.halfLength*k.halfWidth*k.height*4*(isBike(k)?120:112);

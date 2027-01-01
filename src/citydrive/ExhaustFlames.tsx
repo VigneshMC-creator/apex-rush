@@ -60,7 +60,7 @@ export function ExhaustFlames({sim,controls}:{sim:{current:Drive};controls:{curr
     fx.glow.opacity=Math.min(1,power*.55);fx.glow.color.setRGB(.25+fx.pop*1.4,.42+fx.pop*.35,1.5-fx.pop*.8);
     // The road is part of the world, so its light is placed there.
     const yaw=s.previousYaw+(s.yaw-s.previousYaw)*s.alpha,back=pipes.z+.7,gx=s.previousX+(s.x-s.previousX)*s.alpha+Math.sin(yaw)*back,gz=s.previousZ+(s.z-s.previousZ)*s.alpha+Math.cos(yaw)*back;
-    fx.ground.position.set(gx,groundHeight(s.map,gx,gz)+.05,gz);fx.ground.rotation.set(s.pitch,yaw,0,"YXZ");fx.ground.scale.set(3.6,1,3.8);fx.floor.color.copy(fx.glow.color);fx.floor.opacity=power*(c.time==="day"&&c.weather==="clear"?.05:.17)*flicker;
+    fx.ground.position.set(gx,groundHeight(s.map,gx,gz,true,s.rideHeight)+.05,gz);fx.ground.rotation.set(s.pitch,yaw,0,"YXZ");fx.ground.scale.set(3.6,1,3.8);fx.floor.color.copy(fx.glow.color);fx.floor.opacity=power*(c.time==="day"&&c.weather==="clear"?.05:.17)*flicker;
   });
   return <><primitive object={fx.group}/>{createPortal(<primitive object={fx.ground}/>,world)}</>;
 }

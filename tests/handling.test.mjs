@@ -174,9 +174,12 @@ test("wheel pairing only accepts well-formed codes and messages", () => {
   const code = qrMatrix("https://example.org/game/#wheel=ABC234");
   assert.ok(code.length === 33 && code.every((row) => row.length === 33) && code[3][3] && !code[1][1] && code[25][8]);
 });
-test("a real wheel answers at once while a key builds up like a heavy car", () => {
-  const held = road("porsche", 80).go(0.1, { turn: 1 }), direct = road("porsche", 80).go(0.1, { turn: 1, direct: true });
-  assert.ok(direct.steer > held.steer * 1.4 && held.steer > 0);
+test("a real wheel answers at once and a key follows close behind", () => {
+  const held = road("porsche", 80).go(0.05, { turn: 1 }), direct = road("porsche", 80).go(0.05, { turn: 1, direct: true });
+  assert.ok(direct.steer > held.steer * 1.25 && held.steer > 0);
+  // Keys are light: within a fifth of a second they have all but caught up.
+  const later = road("porsche", 80).go(0.2, { turn: 1 }), full = road("porsche", 80).go(0.2, { turn: 1, direct: true });
+  assert.ok(later.steer > full.steer * 0.9);
 });
 
 import { existsSync } from "node:fs";

@@ -3,13 +3,15 @@
 import {fbm,smoothstep} from "./Noise.ts";
 import {gateHeight,inWild,wildHalf,wildInland,wildPlaces,wildRegion,wildX} from "./WildMap.ts";
 export {fbm,smoothstep};
-export type Spot={x:number;z:number;name?:string};
+export type Spot={x:number;z:number;name?:string;/** Height, where roads cross over each other. */y?:number};
 export type RoadKind="expressway"|"main"|"lane"|"avenue"|"street";
 export type OpenRoad={
   name:string;kind:RoadKind;half:number;
   /** Samples every ~4 m. */
   x:Float32Array;z:Float32Array;y:Float32Array;s:Float32Array;
   rail:Uint8Array;tunnel:Uint8Array;
+  /** 1 where the road is carried above the ground: bridges, flyovers and viaducts. */
+  deck:Uint8Array;
   /** Sample indices at which another road joins. */
   joints:number[];
 };
@@ -58,6 +60,8 @@ export function lakeShore(x:number,z:number){
 }
 /** Height of open water at a point: the lake here, the sea elsewhere. */
 export const waterLevel=(x:number,z:number)=>lakeShore(x,z)<1.25?lake.level:0;
+/** The middle of the spiral that lifts the skyway to the expressway. */
+export const loopBridge={x:1720,z:560,radius:80};
 function naturalHeight(x:number,z:number,withMound=true){
   // Open sea, and what lies hidden under the off-road square, need no working out.
   if(z>1815)return -13;
@@ -101,6 +105,8 @@ function finishLand(x:number,z:number,h:number,snow:number,desert:number,valley:
     h=mix(edge,h,smoothstep(apart,0,x>border?300:240));
     if(x<border&&inside<0)h=edge-min(16,min(border-x,-inside)*2.2);
   }
+  // Level ground inside the loop bridge, where the cars meet.
+  h=mix(17.6,h,smoothstep(hypot(x-loopBridge.x,z-loopBridge.z),102,152));
   // The southern shore runs down through a beach into the bay.
   const shore=1668+22*sin(x/310)+10*sin(x/97);
   h=mix(h,6.2,smoothstep(z,shore-330,shore-150));
@@ -119,7 +125,17 @@ const halfWidth:Record<RoadKind,number>={expressway:11.4,main:7.3,lane:5.8,avenu
 export const laneOffset=(road:{half:number;kind:RoadKind}|undefined,outer=false)=>
   !road?2.5:road.kind==="expressway"||road.kind==="avenue"?road.half*(outer?.7:.26):road.half*.47;
 const maxGrade:Record<RoadKind,number>={expressway:.05,main:.07,lane:.105,avenue:.03,street:.03};
-type Plan={name:string;kind:RoadKind;points:[number,number][];straight?:boolean};
+type Plan={name:string;kind:RoadKind;points:[number,number][];straight?:boolean;
+  /** The height wanted at each point, for roads that leave the ground. */
+  lift?:(number|null)[];
+  /** The steepest it may climb, where that differs from others of its kind. */
+  grade?:number};
+/** A climbing turn: points on a widening circle, so no two ever coincide. */
+const spiral=(from:number,to:number,step=45)=>{
+  const out:[number,number][]=[];
+  for(let a=from;a<=to;a+=step){const r=loopBridge.radius+a*.006,t=a*PI/180;out.push([Math.round((loopBridge.x+r*sin(t))*10)/10,Math.round((loopBridge.z+r*cos(t))*10)/10])}
+  return out;
+};
 const plans:Plan[]=[
   {name:"Sugi Avenue",kind:"main",points:[[-1650,900],[-1280,908],[-900,880],[-450,860],[0,850],[260,818],[500,800]]},
   {name:"Kaido Expressway",kind:"expressway",points:[[1100,800],[1390,762],[1585,520],[1622,100],[1520,-450],[1235,-835],[700,-1130],[150,-1290],[-400,-1330]]},
@@ -144,6 +160,20 @@ const plans:Plan[]=[
   {name:"Cape Road",kind:"main",points:[[800,1290],[1120,1430],[1520,1480],[1840,1390],[1960,1160]]},
   // West: down to the wild coast.
   {name:"Wild Coast Road",kind:"lane",points:[[-1620,50],[-1790,-60],[-1930,20],[-2064,60]]},
+  // Above the city: a flyover along Matsuri-dori that dives under the expressway,
+  // then climbs a full turn of a loop bridge to join it.
+  {name:"Hoshina Skyway",kind:"expressway",points:[[260,818],[300,742],[380,672],[490,650],[575,650],[725,650],[875,650],[1025,650],[1180,648],[1330,643],[1440,640],[1540,640],[1610,640],...spiral(0,540),[1650,490],[1585,520]],
+    lift:[null,19,23.4,27.6,28,28,28,28,26.5,22,19.4,18.6,18.6,...Array.from({length:13},(_,i)=>19.4+min(i,9)*2.62),43,null]},
+  // Over the bay, high enough for ships to pass below.
+  {name:"Shiokaze Bay Bridge",kind:"expressway",points:[[300,1562],[400,1664],[540,1768],[700,1800],[870,1800],[1040,1800],[1200,1768],[1380,1650],[1520,1480]],lift:[null,10.5,18.5,24.5,26.5,24.5,18.5,10.5,null]},
+  // Under the expressway and then below the valley road.
+  {name:"Higashi Underpass",kind:"main",points:[[1100,500],[1215,568],[1255,690],[1256,790],[1254,890],[1250,985],[1240,1080],[1200,1220],[1120,1430]],lift:[null,18,17.4,16.4,14.4,9.6,14.4,null,null]},
+  // Cherry trees all the way from the city to the sea.
+  {name:"Hanami Boulevard",kind:"avenue",points:[[500,1100],[450,1216],[402,1336],[338,1446],[300,1562]],grade:.07},
+  // Hairpins with the city below.
+  {name:"Hoshina Skyline",kind:"lane",points:[[800,500],[826,392],[742,286],[604,212],[498,282],[392,236],[292,318],[306,436],[186,520],[46,610]],grade:.1},
+  // Into the middle of the loop bridge, where the cars meet.
+  {name:"Apex Meet",kind:"lane",points:[[1610,640],[1642,592],[1690,562],[1768,556]],lift:[null,18.4,18.2,18.2]},
 ];
 for(let i=0;i<5;i++){
   const line=cityArea.west+i*cityArea.block,kind:RoadKind=i===2?"avenue":"street";
@@ -159,7 +189,7 @@ for(const plan of plans)for(const p of plan.points)jointUse.set(jointKey(p),(joi
 jointUse.set("-2064,60",2);
 
 function tracePlan(plan:Plan){
-  const {points}=plan,xs:number[]=[],zs:number[]=[],joints:number[]=[];
+  const {points}=plan,xs:number[]=[],zs:number[]=[],joints:number[]=[],marks:number[]=[];
   // Centripetal spacing avoids loops where control points bunch up.
   for(let i=0;i<points.length-1;i++){
     const p1=points[i],p2=points[i+1];
@@ -173,6 +203,7 @@ function tracePlan(plan:Plan){
     const t1=[tangent(0,1),tangent(1,1)],t2=[tangent(0,2),tangent(1,2)];
     const count=max(2,Math.round(hypot(p2[0]-p1[0],p2[1]-p1[1])/3.9));
     if((jointUse.get(jointKey(p1))??0)>1)joints.push(xs.length);
+    marks.push(xs.length);
     for(let n=0;n<count;n++){
       const t=n/count,a=t*t,b=a*t;
       for(const [k,out] of [[0,xs],[1,zs]] as const)
@@ -181,8 +212,8 @@ function tracePlan(plan:Plan){
   }
   const end=points[points.length-1];
   if((jointUse.get(jointKey(end))??0)>1)joints.push(xs.length);
-  xs.push(end[0]);zs.push(end[1]);
-  return {xs,zs,joints};
+  marks.push(xs.length);xs.push(end[0]);zs.push(end[1]);
+  return {xs,zs,joints,marks};
 }
 
 function smoothProfile(values:number[],radius:number,passes:number){
@@ -218,14 +249,23 @@ function easeProfile(y:number[],weight:number[],bend:number){
   for(let i=n-1;i>=0;i--)z[i]=z[i]/d[i]-(i<n-1?e[i]*z[i+1]:0)-(i<n-2?f[i]*z[i+2]:0);
   return Array.from(z);
 }
+const gradeOf=(plan:Plan)=>plan.grade??(plan.lift?.062:maxGrade[plan.kind]);
+/** Straight slopes between the wanted heights. Points without one follow the land. */
+function liftedProfile(plan:Plan,marks:number[],s:Float32Array,land:number[]){
+  const wanted=marks.map((at,i)=>plan.lift![i]??land[at]),y=land.slice();
+  for(let k=0;k<marks.length-1;k++)for(let i=marks[k];i<=marks[k+1];i++)
+    y[i]=mix(wanted[k],wanted[k+1],(s[i]-s[marks[k]])/max(.01,s[marks[k+1]]-s[marks[k]]));
+  return y;
+}
 function buildRoads():OpenRoad[]{
   const traced=plans.map(tracePlan);
   const profiles=plans.map((plan,r)=>{
     const {xs,zs}=traced[r],s=new Float32Array(xs.length);
     for(let i=1;i<xs.length;i++)s[i]=s[i-1]+hypot(xs[i]-xs[i-1],zs[i]-zs[i-1]);
     let y=xs.map((x,i)=>max(5.4,naturalHeight(x,zs[i],false)));
-    const radius=plan.kind==="expressway"?34:plan.kind==="lane"?11:18;
-    y=limitGrade(smoothProfile(y,radius,3),s,maxGrade[plan.kind]);
+    if(plan.lift)y=liftedProfile(plan,traced[r].marks,s,y);
+    const radius=plan.lift?6:plan.kind==="expressway"?34:plan.kind==="lane"?11:18;
+    y=limitGrade(smoothProfile(y,radius,3),s,gradeOf(plan));
     return {s,y:smoothProfile(y,5,2)};
   });
   // Every road through a junction shares one level there. City crossings stay
@@ -243,14 +283,14 @@ function buildRoads():OpenRoad[]{
     for(let n=1;n<joints.length;n++){
       const a=levels.get(at(r,joints[n-1]))!,b=levels.get(at(r,joints[n]))!;
       if(a===b)continue;
-      const room=.92*maxGrade[plan.kind]*max(0,s[joints[n]]-s[joints[n-1]]-2*flat),gap=b.y-a.y,over=abs(gap)-room;
+      const room=.92*gradeOf(plan)*max(0,s[joints[n]]-s[joints[n-1]]-2*flat),gap=b.y-a.y,over=abs(gap)-room;
       if(over<=0||a.pinned&&b.pinned)continue;
       const move=Math.sign(gap)*over,share=a.pinned?0:b.pinned?1:.5;
       a.y+=move*share;b.y-=move*(1-share);
     }
   });
   return plans.map((plan,r)=>{
-    const {xs,zs,joints}=traced[r],{s}=profiles[r],grade=maxGrade[plan.kind];
+    const {xs,zs,joints}=traced[r],{s}=profiles[r],grade=gradeOf(plan);
     const fit=(values:number[])=>values.map((v,i)=>{
       let low=-Infinity,high=Infinity,fixed:number|undefined;
       for(const joint of joints){
@@ -263,10 +303,11 @@ function buildRoads():OpenRoad[]{
     // Engineers join two gradients with a long vertical curve. Junctions keep
     // their level, and everything between bends as gently as the land allows.
     const held=xs.map((_,i)=>joints.some(j=>abs(s[i]-s[j])<=8)?4e4:1);
-    const y=easeProfile(fit(smoothProfile(fit(profiles[r].y),3,2)),held,plan.kind==="expressway"?60000:plan.kind==="main"?26000:plan.kind==="lane"?7000:3000);
-    const n=xs.length,rail=new Uint8Array(n),tunnel=new Uint8Array(n),half=halfWidth[plan.kind];
+    const y=easeProfile(fit(smoothProfile(fit(profiles[r].y),3,2)),held,plan.lift?2600:plan.kind==="expressway"?60000:plan.kind==="main"?26000:plan.kind==="lane"?7000:3000);
+    const n=xs.length,rail=new Uint8Array(n),tunnel=new Uint8Array(n),deck=new Uint8Array(n),half=halfWidth[plan.kind];
     for(let i=0;i<n;i++){
       const natural=naturalHeight(xs[i],zs[i]);
+      if(plan.lift&&y[i]-max(natural,-2)>(plan.name==="Hoshina Skyway"&&xs[i]>1640?-9:4.2))deck[i]=1;
       if(plan.kind==="expressway"&&hypot(xs[i]-960,zs[i]+1000)<190&&natural-y[i]>13)tunnel[i]=1;
       const clear=joints.every(j=>abs(s[i]-s[j])>26);
       const a=max(0,i-4),b=min(n-1,i+4);
@@ -278,33 +319,70 @@ function buildRoads():OpenRoad[]{
     // Remove isolated posts and short gaps, then keep the tunnel continuous.
     for(let i=0;i<n;){let j=i;while(j<n&&rail[j]===rail[i])j++;if(rail[i]&&j-i<9)rail.fill(0,i,j);i=j}
     const first=tunnel.indexOf(1),last=tunnel.lastIndexOf(1);if(first>=0)tunnel.fill(1,first,last+1);
-    return {name:plan.name,kind:plan.kind,half,x:Float32Array.from(xs),z:Float32Array.from(zs),y:Float32Array.from(y),s,rail,tunnel,joints};
+    return {name:plan.name,kind:plan.kind,half,x:Float32Array.from(xs),z:Float32Array.from(zs),y:Float32Array.from(y),s,rail,tunnel,deck,joints};
   });
 }
 export const openRoads=buildRoads();
+/** Places where one road passes over another, and by how much. */
+export type Crossing={over:OpenRoad;under:OpenRoad;i:number;j:number;x:number;z:number;rise:number};
+export const openCrossings:Crossing[]=[];
+{
+  // Roads that cross without a junction need a bridge. The upper one is carried over the other.
+  const near=new Map<string,[number,number][]>(),size=40,keyAt=(x:number,z:number)=>floor(x/size)+","+floor(z/size);
+  openRoads.forEach((road,r)=>{for(let i=0;i<road.x.length;i++){const k=keyAt(road.x[i],road.z[i]),list=near.get(k);if(list)list.push([r,i]);else near.set(k,[[r,i]])}});
+  openRoads.forEach((road,r)=>{if(!plans[r].lift)return;
+    for(let i=0;i<road.x.length-1;i++){
+      const a=floor(road.x[i]/size),b=floor(road.z[i]/size);
+      for(let u=a-1;u<=a+1;u++)for(let v=b-1;v<=b+1;v++)for(const [q,j] of near.get(u+","+v)??[]){
+        const other=openRoads[q];if(j>=other.x.length-1||q===r&&j<=i+20||q!==r&&plans[q].lift&&q<r)continue;
+        // Two short pieces cross where each lies on both sides of the other.
+        const ax=road.x[i],az=road.z[i],bx=road.x[i+1]-ax,bz=road.z[i+1]-az,cx=other.x[j]-ax,cz=other.z[j]-az,dx=other.x[j+1]-other.x[j],dz=other.z[j+1]-other.z[j],d=bx*dz-bz*dx;
+        if(abs(d)<1e-6)continue;const t=(cx*dz-cz*dx)/d,w=(cx*bz-cz*bx)/d;
+        if(t<0||t>=1||w<0||w>=1)continue;
+        const rise=road.y[i]-other.y[j];if(abs(rise)<3.5)continue;
+        openCrossings.push(rise>0?{over:road,under:other,i,j,x:ax+bx*t,z:az+bz*t,rise}:{over:other,under:road,i:j,j:i,x:ax+bx*t,z:az+bz*t,rise:-rise});
+      }
+    }
+  });
+  for(const c of openCrossings){
+    const slant=abs((c.over.x[c.i+1]-c.over.x[c.i])*(c.under.z[c.j+1]-c.under.z[c.j])-(c.over.z[c.i+1]-c.over.z[c.i])*(c.under.x[c.j+1]-c.under.x[c.j]))/(hypot(c.over.x[c.i+1]-c.over.x[c.i],c.over.z[c.i+1]-c.over.z[c.i])*hypot(c.under.x[c.j+1]-c.under.x[c.j],c.under.z[c.j+1]-c.under.z[c.j]));
+    const reach=(c.under.half+8+c.rise*.9)/max(.35,slant);
+    for(let i=0;i<c.over.x.length;i++)if(abs(c.over.s[i]-c.over.s[c.i])<reach)c.over.deck[i]=1;
+  }
+  for(const road of openRoads){
+    // No single posts of ground between two spans, and no spans too short to be a bridge.
+    for(const [value,least] of [[0,7],[1,5]])for(let i=0;i<road.deck.length;){let j=i;while(j<road.deck.length&&road.deck[j]===road.deck[i])j++;if(road.deck[i]===value&&j-i<least&&i>0&&j<road.deck.length)road.deck.fill(1-value,i,j);i=j}
+    for(let i=0;i<road.deck.length;i++)if(road.deck[i])road.rail[i]=1;
+  }
+}
 
 // Flat segment index used by every road query.
 const segRoad:number[]=[],segStart:number[]=[];
-const roadCell=48,reach=34,roadCells=new Map<number,number[]>();
+const roadCell=48,reach=34,wideReach=48,roadCells=new Map<number,number[]>();
 const cellKey=(a:number,b:number)=>(a+512)*1024+b+512;
 openRoads.forEach((road,r)=>{
   for(let i=0;i<road.x.length-1;i++){
     const id=segRoad.length;segRoad.push(r);segStart.push(i);
-    const lowX=floor((min(road.x[i],road.x[i+1])-reach)/roadCell),highX=floor((max(road.x[i],road.x[i+1])+reach)/roadCell);
-    const lowZ=floor((min(road.z[i],road.z[i+1])-reach)/roadCell),highZ=floor((max(road.z[i],road.z[i+1])+reach)/roadCell);
+    const lowX=floor((min(road.x[i],road.x[i+1])-wideReach)/roadCell),highX=floor((max(road.x[i],road.x[i+1])+wideReach)/roadCell);
+    const lowZ=floor((min(road.z[i],road.z[i+1])-wideReach)/roadCell),highZ=floor((max(road.z[i],road.z[i+1])+wideReach)/roadCell);
     for(let a=lowX;a<=highX;a++)for(let b=lowZ;b<=highZ;b++){
       const key=cellKey(a,b),list=roadCells.get(key);if(list)list.push(id);else roadCells.set(key,[id]);
     }
   }
 });
 export type RoadHit={road:OpenRoad;index:number;t:number;distance:number;side:number;edge:number;y:number;x:number;z:number;dirX:number;dirZ:number};
-/** Closest road, measured from its edge. Undefined beyond ~34 m. */
-export function nearestRoad(x:number,z:number):RoadHit|undefined{
+/** Stands for "on the ground": any height below every road. */
+export const onGround=-1e6;
+/** Closest road, measured from its edge. Undefined beyond ~34 m. Where roads cross over
+ * each other, `at` is the height of whoever asks: a bridge overhead is not their road,
+ * nor is a street far below. Without it every road counts. */
+export function nearestRoad(x:number,z:number,at?:number):RoadHit|undefined{
   const list=roadCells.get(cellKey(floor(x/roadCell),floor(z/roadCell)));
   if(!list)return;
   let best=Infinity,seg=-1,bestT=0,bestD=0;
   for(const id of list){
     const road=openRoads[segRoad[id]],i=segStart[id];
+    if(at!==undefined){const y=road.y[i];if(at-y>4||road.deck[i]&&y-at>2.6)continue}
     const ax=road.x[i],az=road.z[i],dx=road.x[i+1]-ax,dz=road.z[i+1]-az;
     const t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz),0,1);
     const px=x-ax-dx*t,pz=z-az-dz*t,d=sqrt(px*px+pz*pz),edge=d-road.half;
@@ -319,6 +397,15 @@ export function nearestRoad(x:number,z:number):RoadHit|undefined{
   return {road,index:i,t:bestT,distance:bestD,side,edge:best,y:roadHeight(road,i,bestT),x:px,z:pz,dirX:dx/length,dirZ:dz/length};
 }
 
+/** True where a bridge or flyover passes overhead. */
+export function roofAt(x:number,z:number,y:number){
+  for(const id of roadCells.get(cellKey(floor(x/roadCell),floor(z/roadCell)))??[]){
+    const road=openRoads[segRoad[id]],i=segStart[id];if(road.y[i]-y<3||!road.deck[i])continue;
+    const dx=road.x[i+1]-road.x[i],dz=road.z[i+1]-road.z[i],t=clamp(((x-road.x[i])*dx+(z-road.z[i])*dz)/(dx*dx+dz*dz),0,1);
+    if(hypot(x-road.x[i]-dx*t,z-road.z[i]-dz*t)<road.half+1)return true;
+  }
+  return false;
+}
 // A guardrail never crosses the mouth of another road.
 openRoads.forEach((road,r)=>{
   for(let i=0;i<road.x.length;i++){
@@ -326,7 +413,7 @@ openRoads.forEach((road,r)=>{
     const x=road.x[i],z=road.z[i];
     for(const id of roadCells.get(cellKey(floor(x/roadCell),floor(z/roadCell)))??[]){
       if(segRoad[id]===r)continue;
-      const other=openRoads[segRoad[id]],k=segStart[id];
+      const other=openRoads[segRoad[id]],k=segStart[id];if(abs(other.y[k]-road.y[i])>3)continue;
       if(hypot(other.x[k]-x,other.z[k]-z)<road.half+other.half+5){road.rail[i]=0;break}
     }
   }
@@ -343,12 +430,107 @@ export function openTunnelBlend(x:number,z:number){
   return smoothstep(d,0,14);
 }
 
-/** Terrain heights on a 4 m grid, cut and filled around the road network. */
-export const coastFuel={x:-300,z:1559,y:6.05,halfX:32,halfZ:20};
-export const coastFuelNearby=(x:number,z:number)=>Math.abs(x-coastFuel.x)<55&&Math.abs(z-coastFuel.z)<48;
-export const coastFuelPump=(x:number,z:number)=>Math.abs(x-coastFuel.x)<17&&Math.abs(z-coastFuel.z)<9&&Math.abs(z-coastFuel.z)>1.5;
-export const coastForecourt=(x:number,z:number)=>Math.abs(x-coastFuel.x)<=coastFuel.halfX&&Math.abs(z-coastFuel.z)<=coastFuel.halfZ;
-const fuelSolids=[{x:-322,z:1571,halfX:8,halfZ:5},...[-310,-300,-290].map(x=>({x,z:1559,halfX:.65,halfZ:.55})),...[-315,-285].flatMap(x=>[1551,1567].map(z=>({x,z,halfX:.35,halfZ:.35})))];
+/** Paved ground beside a road. It is laid along the road's own edge, so a car can
+ * always turn in, and it keeps the road's level all the way across. */
+export type Pad={kind:"fuel"|"meet";name:string;road:OpenRoad;side:1|-1;from:number;to:number;depth:number;tone:string;
+  /** Its middle at the road's edge, the height there and the heading of the road. */
+  x:number;z:number;y:number;yaw:number;mid:number};
+export const padRise=.03;
+export const roadNamed=(name:string)=>openRoads.find(r=>r.name===name)!;
+/** A point beside the road: metres along from sample `i` and metres out from the edge. */
+export function beside(road:OpenRoad,i:number,side:number,out:number,along=0){
+  let k=i;if(along){const want=road.s[i]+along;while(k<road.s.length-2&&road.s[k+1]<want)k++;while(k>0&&road.s[k]>want)k--}
+  const a=max(0,k-1),b=min(road.x.length-1,k+1),dx=road.x[b]-road.x[a],dz=road.z[b]-road.z[a],l=hypot(dx,dz),t=along?(road.s[i]+along-road.s[k])/max(.1,road.s[k+1]-road.s[k]):0;
+  const off=(road.half+out)*side;
+  return {x:mix(road.x[k],road.x[min(k+1,road.x.length-1)],t)-dz/l*off,z:mix(road.z[k],road.z[min(k+1,road.z.length-1)],t)+dx/l*off,y:mix(road.y[k],road.y[min(k+1,road.y.length-1)],t),yaw:Math.atan2(dx,dz)};
+}
+export const pads:Pad[]=[];
+function addPad(kind:Pad["kind"],name:string,roadName:string,near:[number,number],side:1|-1,length:number,depth:number,tone:string,search=260){
+  const road=roadNamed(roadName);let mid=-1,best=Infinity,start=0,d0=Infinity;
+  for(let i=0;i<road.x.length;i++){const d=hypot(road.x[i]-near[0],road.z[i]-near[1]);if(d<d0){d0=d;start=i}}
+  // The flattest, straightest piece of road close to where the station is wanted.
+  for(let i=0;i<road.x.length;i++){
+    const away=abs(road.s[i]-road.s[start]);if(away>search||road.s[i]<length/2+24||road.s[road.s.length-1]-road.s[i]<length/2+4)continue;
+    let a=i,b=i;while(a>0&&road.s[i]-road.s[a]<length/2+8)a--;while(b<road.x.length-1&&road.s[b]-road.s[i]<length/2+8)b++;
+    if(road.deck.subarray(a,b+1).includes(1)||road.tunnel.subarray(a,b+1).includes(1))continue;
+    const turn=(p:number,q:number)=>{const u=Math.atan2(road.x[p+1]-road.x[p],road.z[p+1]-road.z[p])-Math.atan2(road.x[q]-road.x[q-1],road.z[q]-road.z[q-1]);return abs(Math.atan2(sin(u),cos(u)))};
+    let land=0;for(const e of [6,depth]){const p=beside(road,i,side,e);land=max(land,abs(naturalHeight(p.x,p.z)-road.y[i]))
+      // Room for the whole yard: no other road may run through it.
+      for(const at of [-length/2,0,length/2]){const q=beside(road,i,side,e,at),other=nearestRoad(q.x,q.z);if(other&&other.road!==road&&other.edge<5)land+=99}}
+    const cost=away*.004+abs(road.y[b]-road.y[a])*2.2+turn(a,b)*60+land*.28;
+    if(cost<best){best=cost;mid=i}
+  }
+  if(mid<0)return;
+  const p=beside(road,mid,side,0);
+  pads.push({kind,name,road,side,from:road.s[mid]-length/2,to:road.s[mid]+length/2,depth,tone,x:p.x,z:p.z,y:p.y,yaw:p.yaw,mid});
+  for(let i=0;i<road.s.length;i++)if(road.s[i]>road.s[mid]-length/2-5&&road.s[i]<road.s[mid]+length/2+5)road.rail[i]=0;
+}
+addPad("fuel","Sugi","Sugi Avenue",[-560,870],-1,58,29,"#1d8a4c");
+addPad("fuel","Shiokaze Coast","Shiokaze Coast Road",[-300,1520],-1,62,29,"#e8742c",420);
+addPad("fuel","Hoshina City","Higashi Underpass",[1215,1180],-1,56,28,"#d8302a");
+addPad("fuel","Red Dunes","Red Dune Highway",[3120,-800],1,60,29,"#c9461c",420);
+addPad("fuel","Ember Valley","Ember Valley Loop",[2700,680],1,56,28,"#1f63b5",500);
+addPad("fuel","Frost Summit","Frost Summit Climb",[520,-3270],1,54,27,"#e08a1e",900);
+addPad("fuel","Kita Mountain","Kita Mountain Route",[-1450,-560],1,54,27,"#7a3fb0",600);
+addPad("meet","Loop Bridge","Apex Meet",[1735,558],-1,58,29,"#ff3b30");
+addPad("meet","Loop Bridge","Apex Meet",[1735,558],1,58,29,"#2f7bff");
+export const fuelStations=pads.filter(p=>p.kind==="fuel");
+/** The pad a road position lies on, if any. */
+export function padOn(hit:RoadHit|undefined){
+  if(!hit||hit.edge<0)return;
+  const s=hit.road.s[hit.index]+hit.t*(hit.road.s[hit.index+1]-hit.road.s[hit.index]);
+  return pads.find(p=>p.road===hit.road&&p.side===hit.side&&hit.edge<=p.depth&&s>=p.from&&s<=p.to);
+}
+export const padAt=(x:number,z:number)=>padOn(nearestRoad(x,z,onGround));
+/** True on a yard or within `room` metres of one. */
+export const nearPad=(x:number,z:number,room=4)=>pads.some(p=>{
+  const r=(p.to-p.from)/2+room;if(abs(x-p.x)>r+p.depth+room||abs(z-p.z)>r+p.depth+room)return false;
+  const dx=x-p.x,dz=z-p.z,along=dx*sin(p.yaw)+dz*cos(p.yaw),out=(-dx*cos(p.yaw)+dz*sin(p.yaw))*p.side;return abs(along)<r&&out>-room&&out<p.depth+room;
+});
+/** Two islands of two pumps each, in line with the road, with a lane on either side. */
+export type Pump=Spot&{y:number;yaw:number;pad:Pad};
+export const fuelPumps:Pump[]=fuelStations.flatMap(pad=>[8.6,16.6].flatMap(out=>[-7,7].map(along=>{const p=beside(pad.road,pad.mid,pad.side,out,along);return {...p,y:p.y+padRise,pad}})));
+export function fuelStationNear(x:number,z:number,reach=70){return fuelStations.find(p=>hypot(p.x-x,p.z-z)<reach)}
+/** True beside a pump, close enough for the hose. */
+export const fuelPumpAt=(x:number,z:number)=>fuelPumps.some(p=>hypot(p.x-x,p.z-z)<5.2);
+/** Small squares that together stand for a box turned to follow its road. */
+function turnedSolid(x:number,z:number,w:number,d:number,yaw:number){
+  const unit=min(w,d),long=max(w,d),n=max(1,Math.round(long/unit)),dx=w>=d?cos(yaw):sin(yaw),dz=w>=d?-sin(yaw):cos(yaw),h=unit/2*min(1.25,abs(sin(yaw))+abs(cos(yaw)))*.94;
+  return Array.from({length:n},(_,k)=>{const t=(k+.5)/n*long-long/2;return {x:x+dx*t,z:z+dz*t,halfX:h,halfZ:h}});
+}
+const padSolids:OpenSolid[]=[
+  ...fuelPumps.map(p=>({x:p.x,z:p.z,halfX:.62,halfZ:.62})),
+  ...fuelStations.flatMap(p=>{const shop=beside(p.road,p.mid,p.side,25.3);return turnedSolid(shop.x,shop.z,5.4,19,p.yaw)}),
+  ...fuelStations.flatMap(p=>[-11.5,11.5].flatMap(along=>[5,20.2].map(out=>{const q=beside(p.road,p.mid,p.side,out,along);return {x:q.x,z:q.z,halfX:.3,halfZ:.3}}))),
+];
+/** Columns that carry the raised roads. Two stand beside a street that runs beneath, one alone elsewhere. */
+export type Pier=OpenSolid&{y:number;top:number;yaw:number;width:number;twin:boolean};
+export const deckPiers:Pier[]=[];
+const deckDepth=1.5;
+for(const road of openRoads){
+  let last=-1e9;
+  for(let i=1;i<road.x.length-1;i++){
+    if(!road.deck[i])continue;
+    const sea=road.name==="Shiokaze Bay Bridge"&&road.x[i]>560&&road.x[i]<1180;
+    if(sea||road.s[i]-last<30)continue;
+    const c=beside(road,i,1,-road.half),street=(x:number,z:number)=>nearestRoad(x,z,onGround)??undefined;
+    const ground=(x:number,z:number)=>max(-14,terrainHeightRaw(x,z));
+    if(road.y[i]-ground(c.x,c.z)<4.6)continue;
+    const centre=street(c.x,c.z),spread=road.half-1.6;
+    const options:[number,number][][]=!centre||centre.edge>1.6?[[[0,2.4]]]:[];
+    options.push([[-spread,1.5],[spread,1.5]],[[-spread-2.2,1.5],[spread+2.2,1.5]]);
+    for(const legs of options){
+      const spots=legs.map(([o,w])=>({...beside(road,i,1,-road.half+o),w}));
+      if(spots.some(p=>{const hit=street(p.x,p.z);return hit&&(hit.edge<1.15||!!padOn(hit)&&hit.edge<24)}))continue;
+      // A lower turn of the same bridge must not run into a column either.
+      if(spots.some(p=>openRoads.some(o=>{if(hypot(o.x[0]-p.x,o.z[0]-p.z)>6000)return false;if(o!==road&&!o.deck.includes(1))return false;for(let j=0;j<o.x.length;j++)if(o.deck[j]&&o.y[j]<road.y[i]-3&&hypot(o.x[j]-p.x,o.z[j]-p.z)<o.half+2)return true;return false})))continue;
+      for(const p of spots)deckPiers.push({x:p.x,z:p.z,halfX:p.w/2,halfZ:p.w/2,y:ground(p.x,p.z)-1,top:road.y[i]-deckDepth,yaw:p.yaw,width:p.w,twin:legs.length>1});
+      last=road.s[i];break;
+    }
+  }
+}
+/** The height of the land before roads are cut into it, good enough to stand a column on. */
+function terrainHeightRaw(x:number,z:number){return naturalHeight(x,z)}
 function buildTerrain(){
   const size=worldGrid,h=new Float32Array(size*size),near=new Uint8Array(size*size);
   // Natural relief is smooth, so evaluate every 8 m and interpolate between.
@@ -360,7 +542,7 @@ function buildTerrain(){
   for(const road of openRoads){
     const spread=road.kind==="street"||road.kind==="avenue"?28:128;
     for(let n=0;n<road.x.length;n+=1){
-      if(road.tunnel[n])continue;
+      if(road.tunnel[n]||road.deck[n])continue;
       const x=road.x[n],z=road.z[n],y=road.y[n]-drop;
       // Full sampling next to the asphalt and a coarser stamp for wide banks.
       const radius=n%4===0?spread:road.half+14;
@@ -405,10 +587,24 @@ function buildTerrain(){
         else{near[k]=1;h[k]=max(h[k],road.y[n]+9.8)}
       }
   }
-  for(let j=Math.floor((1535+worldHalf)/worldCell);j<=Math.ceil((1586+worldHalf)/worldCell);j++)for(let i=Math.floor((-340+worldHalf)/worldCell);i<=Math.ceil((-260+worldHalf)/worldCell);i++){
-    const x=i*worldCell-worldHalf,z=j*worldCell-worldHalf,k=j*size+i;
-    const d=Math.max(Math.abs(x-coastFuel.x)-coastFuel.halfX,Math.abs(z-coastFuel.z)-coastFuel.halfZ);
-    h[k]=mix(coastFuel.y,h[k],smoothstep(d,0,8));
+  // Where a road lifts off, the bank of its last stretch on the ground must not reach up through the bridge.
+  for(const road of openRoads)for(let n=0;n<road.x.length;n++){
+    if(!road.deck[n])continue;const r=road.half+5,top=road.y[n]-.46;
+    for(let j=Math.ceil((road.z[n]-r+worldHalf)/worldCell);j<=(road.z[n]+r+worldHalf)/worldCell;j++)for(let i=Math.ceil((road.x[n]-r+worldHalf)/worldCell);i<=(road.x[n]+r+worldHalf)/worldCell;i++){
+      const k=j*size+i;if(h[k]>top&&hypot(i*worldCell-worldHalf-road.x[n],j*worldCell-worldHalf-road.z[n])<r)h[k]=top;
+    }
+  }
+  // Yards lie just under their paving, and the land around eases up or down to them.
+  for(const pad of pads){
+    const r=hypot((pad.to-pad.from)/2,pad.depth)+22,m=beside(pad.road,pad.mid,pad.side,pad.depth/2);
+    for(let j=floor((m.z-r+worldHalf)/worldCell);j<=Math.ceil((m.z+r+worldHalf)/worldCell);j++)for(let i=floor((m.x-r+worldHalf)/worldCell);i<=Math.ceil((m.x+r+worldHalf)/worldCell);i++){
+      const x=i*worldCell-worldHalf,z=j*worldCell-worldHalf,dx=x-m.x,dz=z-m.z,along=abs(dx*sin(pad.yaw)+dz*cos(pad.yaw))-(pad.to-pad.from)/2,across=abs(dx*cos(pad.yaw)-dz*sin(pad.yaw))-pad.depth/2,k=j*size+i;
+      const out=max(along,across);if(out>16)continue;
+      const other=nearestRoad(x,z,onGround);if(other&&other.road!==pad.road&&other.edge<6)continue;
+      if(other&&other.road===pad.road&&other.edge<verge&&out>0)continue;
+      const level=other?.road===pad.road?other.y:pad.y;
+      h[k]=mix(level-.22,h[k],smoothstep(out,4.5,16));
+    }
   }
   return {heights:h,near};
 }
@@ -444,18 +640,19 @@ function roadHeight(road:OpenRoad,i:number,t:number){
   const y=road.y,a=y[i],b=y[i+1],m=(b-(y[i-1]??2*a-b))/2,n=((y[i+2]??2*b-a)-a)/2,u=t*t,w=u*t;
   return (2*w-3*u+1)*a+(w-2*u+t)*m+(3*u-2*w)*b+(w-u)*n;
 }
-export function openGround(x:number,z:number){
-  if(coastForecourt(x,z))return coastFuel.y+.035;
+export function openGround(x:number,z:number,at=onGround){
+  const hit=nearestRoad(x,z,at);
+  if(hit&&hit.road.deck[hit.index]&&hit.edge<shoulder)return hit.y;
   if(blockAt(x,z))return pavement;
-  const hit=nearestRoad(x,z);
-  if(!hit||hit.edge>=shoulder)return terrainAt(x,z);
+  if(!hit||hit.edge>=shoulder)return hit&&padOn(hit)?hit.y+padRise:terrainAt(x,z);
   if(hit.edge<=0||hit.road.tunnel[hit.index])return hit.y;
+  if(padOn(hit))return hit.y+padRise*smoothstep(hit.edge,0,.6);
   return mix(hit.y,terrainAt(x,z),smoothstep(hit.edge,0,shoulder));
 }
-export function openSurface(x:number,z:number):"asphalt"|"grass"|"concrete"{
-  const hit=nearestRoad(x,z);
+export function openSurface(x:number,z:number,at=onGround):"asphalt"|"grass"|"concrete"{
+  const hit=nearestRoad(x,z,at);
   if(hit&&hit.edge<=.35)return "asphalt";
-  if(coastForecourt(x,z))return "concrete";
+  if(hit&&padOn(hit))return "concrete";
   const block=blockAt(x,z);
   return block&&!block.park?"concrete":"grass";
 }
@@ -480,6 +677,25 @@ for(let row=0;row<4;row++)for(let col=0;col<4;col++){
     });
   }
 }
+/** Skyscrapers around the old grid. Their glass is drawn by a shader of its own. */
+export type Tower=OpenSolid&{y:number;height:number;shape:0|1|2|3;tone:number;seed:number};
+export const openTowers:Tower[]=[];
+{
+  const spots:[number,number][]=[];
+  for(let n=0;n<11;n++)spots.push([528+n*54,452-(n%3)*9]);
+  for(let n=0;n<10;n++)spots.push([556+n*53,1143+(n%3)*8]);
+  for(let n=0;n<9;n++)spots.push([1152,545+n*60]);
+  for(let n=0;n<8;n++)spots.push([449-(n%2)*8,560+n*62]);
+  for(const [x,z] of [[1330,560],[1390,540],[1345,900],[1400,930],[1150,1200],[1080,1215],[980,1222],[880,1208],[620,1225],[700,1212],[560,392],[690,384],[930,392],[1050,384]])spots.push([x,z]);
+  spots.forEach(([x,z],n)=>{
+    const seed=hash(n*13+5,n*7),halfX=10.5+hash(n,21)*6,halfZ=10.5+hash(n,22)*6,height=66+hash(n,23)**1.5*150;
+    for(const [i,j] of [[0,0],[-1,-1],[1,-1],[-1,1],[1,1],[0,1],[0,-1],[1,0],[-1,0]]){const hit=nearestRoad(x+i*halfX,z+j*halfZ);if(hit&&hit.edge<4.5)return}
+    if(nearPad(x,z,20))return;
+    const corners=[[-1,-1],[1,-1],[-1,1],[1,1]].map(([i,j])=>terrainAt(x+i*halfX,z+j*halfZ)),low=min(...corners);if(max(...corners)-low>7||low<9)return;
+    if(openBuildings.some(b=>abs(b.x-x)<b.halfX+halfX+3&&abs(b.z-z)<b.halfZ+halfZ+3)||openTowers.some(b=>abs(b.x-x)<b.halfX+halfX+5&&abs(b.z-z)<b.halfZ+halfZ+5))return;
+    openTowers.push({x,z,halfX,halfZ,y:low-1,height,shape:floor(hash(n,24)*4) as Tower["shape"],tone:hash(n,25),seed});
+  });
+}
 export type House=OpenSolid&{y:number;turn:0|1;style:number;w:number;d:number};
 export const openHouses:House[]=[];
 function placeHouse(name:string,along:number,side:1|-1,gap:number,style:number){
@@ -489,7 +705,7 @@ function placeHouse(name:string,along:number,side:1|-1,gap:number,style:number){
   const turn:0|1=abs(dx)>abs(dz)?0:1,w=11+hash(along,style)*5,d=8+hash(style,along)*2.4;
   const halfX=(turn?d:w)/2,halfZ=(turn?w:d)/2;
   for(const [a,b] of [[0,0],[halfX,halfZ],[-halfX,halfZ],[halfX,-halfZ],[-halfX,-halfZ]]){
-    const hit=nearestRoad(x+a,z+b);if(hit&&hit.edge<3)return;
+    const hit=nearestRoad(x+a,z+b);if(hit&&hit.edge<3||nearPad(x+a,z+b,6))return;
   }
   openHouses.push({x,z,halfX,halfZ,y:min(terrainAt(x-halfX,z-halfZ),terrainAt(x+halfX,z-halfZ),terrainAt(x-halfX,z+halfZ),terrainAt(x+halfX,z+halfZ)),turn,style,w,d});
 }
@@ -504,19 +720,18 @@ for(let n=0;n<5;n++)placeHouse("Orchard Road",160+n*170,n%2?1:-1,13,n%3);
 for(let n=0;n<6;n++)placeHouse("Kita Mountain Route",2500+n*85,n%2?1:-1,14,n%3);
 
 /** Large things with a fixed place, one or more for every region. */
-export type Landmark={kind:"turbine"|"lighthouse"|"observatory"|"fuel"|"barn"|"lodge"|"lift"|"arch";x:number;z:number;turn?:number;tone?:string;to?:[number,number]};
+export type Landmark={kind:"turbine"|"lighthouse"|"observatory"|"barn"|"lodge"|"lift"|"arch";x:number;z:number;turn?:number;tone?:string;to?:[number,number]};
 export const landmarks:Landmark[]=[
   ...[[1840,-380],[1905,-640],[1850,-920],[1960,-1200],[1870,-1480],[3560,-420],[3640,-760],[3700,-1120],[3560,-1420],[1700,1720-460],[1560,1240],[3620,520],[3700,820]].map(([x,z],i)=>({kind:"turbine" as const,x,z,turn:.5+(i%3)*.12})),
   {kind:"lighthouse",x:1700,z:1575},{kind:"observatory",x:-80,z:-3290,turn:.3},
-  {kind:"fuel",x:2292,z:-52,turn:-.42,tone:"#d8302a"},{kind:"fuel",x:2700,z:738,turn:-.25,tone:"#1f63b5"},{kind:"fuel",x:-560,z:908,turn:-.04,tone:"#1d8a4c"},{kind:"fuel",x:1100,z:-3052,turn:.8,tone:"#e08a1e"},
   {kind:"barn",x:2960,z:950,turn:.4},{kind:"barn",x:3180,z:1160,turn:1.3},{kind:"barn",x:2440,z:900,turn:-.3},{kind:"barn",x:2020,z:760,turn:.8},{kind:"barn",x:2620,z:1250,turn:2},
   {kind:"lodge",x:-520,z:-2660,turn:.5},{kind:"lodge",x:190,z:-3420+70,turn:-.2},{kind:"lodge",x:560,z:-3360,turn:.1},{kind:"lodge",x:760,z:-2010,turn:1.1},
   {kind:"lift",x:260,z:-3080,turn:.2,to:[300,-2930]},{kind:"lift",x:300,z:-2930,turn:.2,to:[345,-2780]},{kind:"lift",x:345,z:-2780,turn:.2},
   {kind:"arch",x:2740,z:-900,turn:.7},{kind:"arch",x:3080,z:-1840,turn:-.5},{kind:"arch",x:2260,z:-1330,turn:1.9},
 ];
-const landmarkSize={turbine:[2,2],lighthouse:[4,4],observatory:[8,6.5],fuel:[8,3.6],barn:[7.5,7.5],lodge:[6.5,5],lift:[.6,.6],arch:[0,0]} as const;
+const landmarkSize={turbine:[2,2],lighthouse:[4,4],observatory:[8,6.5],barn:[7.5,7.5],lodge:[6.5,5],lift:[.6,.6],arch:[0,0]} as const;
 /** The solid parts of the landmarks. Those too close to a road are left out of both. */
-for(let i=landmarks.length-1;i>=0;i--){const l=landmarks[i],[a]=landmarkSize[l.kind],hit=nearestRoad(l.x,l.z);if(hit&&hit.edge<a+3)landmarks.splice(i,1)}
+for(let i=landmarks.length-1;i>=0;i--){const l=landmarks[i],[a]=landmarkSize[l.kind],hit=nearestRoad(l.x,l.z);if(hit&&hit.edge<a+3||nearPad(l.x,l.z,a+6))landmarks.splice(i,1)}
 export const landmarkSolids:OpenSolid[]=landmarks.filter(l=>landmarkSize[l.kind][0]>0).map(l=>{const [a,b]=landmarkSize[l.kind],s=abs(sin(l.turn??0)),k=abs(Math.cos(l.turn??0));return {x:l.x,z:l.z,halfX:a*k+b*s,halfZ:a*s+b*k}});
 
 export type Pole=OpenSolid&{y:number;yaw:number;run:number;kind:"utility"|"lamp"};
@@ -529,7 +744,7 @@ export const openPoles:Pole[]=[];
       while(i<road.s.length-2&&road.s[i+1]<s)i++;
       const dx=road.x[i+1]-road.x[i],dz=road.z[i+1]-road.z[i],l=hypot(dx,dz),off=(road.half+gap)*side;
       const x=road.x[i]-dz/l*off,z=road.z[i]+dx/l*off,hit=nearestRoad(x,z);
-      if(!hit||hit.edge<gap-.4||openHouses.some(h=>abs(h.x-x)<h.halfX+1&&abs(h.z-z)<h.halfZ+1)){run++;continue}
+      if(!hit||hit.edge<gap-.4||nearPad(x,z,1)||openHouses.some(h=>abs(h.x-x)<h.halfX+1&&abs(h.z-z)<h.halfZ+1)){run++;continue}
       openPoles.push({x,z,halfX:.17,halfZ:.17,y:openGround(x,z),yaw:Math.atan2(dx*side,dz*side),run,kind});
     }
   };
@@ -540,9 +755,10 @@ export const openPoles:Pole[]=[];
   line("Kita Mountain Route",2100,2860,40,1,"utility",2.6);
   line("Ember Valley Loop",300,4300,42,1,"utility",2.6);line("Cape Road",30,1320,42,-1,"utility",2.6);line("Red Dune Highway",60,3800,46,1,"utility",6);line("Frost Summit Climb",40,1500,42,-1,"utility",2.8);line("Snowline Road",40,1600,42,1,"utility",2.8);
   for(const name of ["Chuo Boulevard","Hoshina Avenue"])for(const side of [-1,1] as const)line(name,24,600,31,side,"lamp",1.1);
-  for(const name of ["Nishi Street","Sakura Street","Hikari Street","Matsuri-dori","Ginza-dori"])line(name,30,600,42,1,"utility",1);
+  for(const side of [-1,1] as const)line("Hanami Boulevard",30,480,34,side,"lamp",1.2);
+  for(const name of ["Nishi Street","Hikari Street","Ginza-dori"])line(name,30,600,42,1,"utility",1);
 }
-export type Tree={x:number;z:number;y:number;height:number;kind:0|1|2|3;turn:number;tone:number};
+export type Tree={x:number;z:number;y:number;height:number;kind:0|1|2|3|4;turn:number;tone:number};
 export const treeTile=64;
 const treeCache=new Map<number,Tree[]>();
 const avenueTrees=new Map<number,Tree[]>();
@@ -559,12 +775,43 @@ const avenueTrees=new Map<number,Tree[]>();
     const list=avenueTrees.get(key);if(list)list.push(tree);else avenueTrees.set(key,[tree]);
   }
 }
+// Cherry trees along the boulevard, the skyline road, the fields and the lake.
+const blossomRoads=["Hanami Boulevard","Hoshina Skyline","Apex Meet"].map(roadNamed);
+for(const [name,from,until,every,gap] of [["Hanami Boulevard",18,500,9.5,3.6],["Hoshina Skyline",26,900,15,4.4],["Apex Meet",8,70,12,4],["Minori Farm Road",120,760,19,5],["Sugi Avenue",1300,2080,21,5.4],["Shiokaze Coast Road",900,1900,34,5.6]] as const){
+  const road=roadNamed(name);
+  for(let at=from;at<min(until,road.s[road.s.length-1]-14);at+=every)for(const side of [-1,1]){
+    const i=road.s.findIndex(v=>v>=at),p=beside(road,i,side,gap+hash(i,side+7)*1.4),hit=nearestRoad(p.x,p.z);
+    if(road.deck[i]||!hit||hit.edge<3.2||nearPad(p.x,p.z,3)||openPoles.some(o=>abs(o.x-p.x)<2.6&&abs(o.z-p.z)<2.6)||openHouses.some(h=>abs(h.x-p.x)<h.halfX+4&&abs(h.z-p.z)<h.halfZ+4)||openTowers.some(h=>abs(h.x-p.x)<h.halfX+4&&abs(h.z-p.z)<h.halfZ+4))continue;
+    const key=cellKey(floor(p.x/treeTile),floor(p.z/treeTile)),tree:Tree={x:p.x,z:p.z,y:terrainAt(p.x,p.z),height:7.4+hash(i,side+3)*2.8,kind:4,turn:hash(i,side+1)*6.28,tone:hash(i,side+9)};
+    const list=avenueTrees.get(key);if(list)list.push(tree);else avenueTrees.set(key,[tree]);
+  }
+}
+/** The park in mid town: a pond with cherry trees round it. */
+export const cityPark={x:725,z:875,pond:{x:731,z:868,halfX:31,halfZ:21}};
+for(let n=0;n<34;n++){
+  const a=n*2.39996,r=.34+.62*Math.sqrt((n+.5)/34),x=cityPark.x+sin(a)*60*r,z=cityPark.z+cos(a)*58*r,u=(x-cityPark.pond.x)/(cityPark.pond.halfX+5),v=(z-cityPark.pond.z)/(cityPark.pond.halfZ+5);
+  if(u*u+v*v<1||abs(x-cityPark.x)<4.5||abs(z-cityPark.z-2)<4.5)continue;
+  const key=cellKey(floor(x/treeTile),floor(z/treeTile)),tree:Tree={x,z,y:pavement-.05,height:n%4===3?9+hash(n,4)*3:6.6+hash(n,4)*2.6,kind:n%4===3?1:4,turn:hash(n,5)*6.28,tone:hash(n,6)};
+  const list=avenueTrees.get(key);if(list)list.push(tree);else avenueTrees.set(key,[tree]);
+}
+/** The boulders round the pond keep cars out of the water. */
+const gardenSolids:OpenSolid[]=Array.from({length:44},(_,i)=>{const a=i/44*2*PI,r=1+.10*sin(a*3+.7)+.06*sin(a*5+2),p=cityPark.pond;return {x:p.x+cos(a)*p.halfX*r,z:p.z+sin(a)*p.halfZ*r,halfX:1.15,halfZ:1.15}});
+gardenSolids.push({x:cityPark.x-40,z:cityPark.z+36,halfX:5.5,halfZ:4});
+/** How thick the air is with petals, 0 to 1. */
+export function blossomAt(x:number,z:number){
+  const park=1-smoothstep(hypot(x-cityPark.x,z-cityPark.z),55,110),street=(1-smoothstep(abs(x-650),12,34))*cityMask(x,z);
+  if(max(park,street)>.9)return 1;
+  const hit=nearestRoad(x,z,onGround);return max(park,street,hit&&blossomRoads.includes(hit.road)?1-smoothstep(hit.edge,8,30):0);
+}
 // Street trees stand in the pavement along every block.
 for(const b of cityBlocks)if(!b.park)for(const [x0,z0,x1,z1] of [[b.west,b.north,b.east,b.north],[b.west,b.south,b.east,b.south],[b.west,b.north,b.west,b.south],[b.east,b.north,b.east,b.south]]){
   const run=hypot(x1-x0,z1-z0),inX=z0===z1?0:x0===b.west?1.5:-1.5,inZ=z0===z1?(z0===b.north?1.5:-1.5):0;
   for(let s=13;s<run-12;s+=19){
     const x=x0+(x1-x0)*s/run+inX,z=z0+(z1-z0)*s/run+inZ;if(openPoles.some(p=>abs(p.x-x)<3&&abs(p.z-z)<3))continue;
-    const key=cellKey(floor(x/treeTile),floor(z/treeTile)),tree:Tree={x,z,y:pavement-.05,height:6.4+hash(x,z)*1.8,kind:1,turn:hash(z,x)*6.28,tone:hash(x+3,z)};
+    // Nothing tall grows below the flyover.
+    const above=nearestRoad(x,z);if(above&&above.edge<2.5&&above.road.deck[above.index])continue;
+    const pink=abs(x-650)<12||abs(z-950)<14&&x<800;
+    const key=cellKey(floor(x/treeTile),floor(z/treeTile)),tree:Tree={x,z,y:pavement-.05,height:6.4+hash(x,z)*1.8,kind:pink?4:1,turn:hash(z,x)*6.28,tone:hash(x+3,z)};
     const list=avenueTrees.get(key);if(list)list.push(tree);else avenueTrees.set(key,[tree]);
   }
 }
@@ -577,7 +824,7 @@ const coastLine=(x:number)=>{
   return coastRoad.z[low];
 };
 const houseCells=new Map<number,OpenSolid[]>();
-for(const solid of [...openHouses,...openBuildings,...openPoles,...landmarkSolids,...fuelSolids]){
+for(const solid of [...openHouses,...openBuildings,...openPoles,...landmarkSolids,...padSolids,...deckPiers,...openTowers,...gardenSolids]){
   for(let a=floor((solid.x-solid.halfX-6)/treeTile);a<=floor((solid.x+solid.halfX+6)/treeTile);a++)
     for(let b=floor((solid.z-solid.halfZ-6)/treeTile);b<=floor((solid.z+solid.halfZ+6)/treeTile);b++){
       const key=cellKey(a,b),list=houseCells.get(key);if(list)list.push(solid);else houseCells.set(key,[solid]);
@@ -590,7 +837,7 @@ export function treesIn(a:number,b:number):Tree[]{
   const list:Tree[]=(avenueTrees.get(key)??[]).slice(),step=6.4,solids=houseCells.get(key)??[];
   for(let n=0;n<100;n++){
     const u=n%10,v=floor(n/10),id=hash(a*131+u,b*137+v),x=a*treeTile+(u+.1+.8*id)*step,z=b*treeTile+(v+.1+.8*hash(a*71+u,b*53+v+900))*step;
-    if(abs(x)>worldHalf-8||abs(z)>worldHalf-8||inWild(x,z)||coastFuelNearby(x,z)||Math.abs(x+350)<45&&z>1580&&z<1710)continue;
+    if(abs(x)>worldHalf-8||abs(z)>worldHalf-8||inWild(x,z)||nearPad(x,z,5)||Math.abs(x+350)<45&&z>1580&&z<1710)continue;
     const snow=snowMask(x,z),desert=desertMask(x,z);if(desert>.35&&hash(a*5+u,b*9+v)>.05)continue;
     const city=cityMask(x,z),field=fieldMask(x,z),woods=smoothstep(fbm(x/170+40,z/170,3),.36,.54);
     const hit=nearestRoad(x,z),edge=hit?.edge??99;
@@ -611,14 +858,16 @@ export function treesIn(a:number,b:number):Tree[]{
     if(shoreline<1.7&&z<lake.z&&abs(x-lake.x)<215||shoreline<1.16&&hash(a+u*7,b+v*3)>.22)continue;
     if(solids.some(s=>abs(x-s.x)<s.halfX+3.5&&abs(z-s.z)<s.halfZ+3.5))continue;
     const pick=hash(a*7+u*11,b*13+v*19),grove=fbm(x/240-20,z/240+6,2);
-    const kind:Tree["kind"]=desert>.35?3:snow>.5?(pick<.10?3:grove>.44?0:2):edge<7&&!covered&&pick<.62||pick<.16?3:grove>.54?0:pick<.8?1:2;
+    // Groups of wild cherry between the city and the lake.
+    const cherry=snow<.1&&desert<.1&&z>150&&x<1500&&fbm(x/130+60,z/130-9,2)>.60&&pick<.55&&edge>6;
+    const kind:Tree["kind"]=desert>.35?3:cherry?4:snow>.5?(pick<.10?3:grove>.44?0:2):edge<7&&!covered&&pick<.62||pick<.16?3:grove>.54?0:pick<.8?1:2;
     const size=hash(a*23+u,b*31+v+77);
-    list.push({x,z,y,kind,height:kind===3?1.5+size*1.9:kind===0?17+size*10:kind===1?9+size*6:11+size*7,turn:id*6.28,tone:size});
+    list.push({x,z,y,kind,height:kind===3?1.5+size*1.9:kind===4?7+size*3.6:kind===0?17+size*10:kind===1?9+size*6:11+size*7,turn:id*6.28,tone:size});
   }
   if(treeCache.size>5000)treeCache.clear();
   treeCache.set(key,list);return list;
 }
-export const trunkRadius=(tree:Tree)=>tree.kind===3?0:tree.kind===0?.013*tree.height+.12:.018*tree.height;
+export const trunkRadius=(tree:Tree)=>tree.kind===3?0:tree.kind===4?.032*tree.height:tree.kind===0?.013*tree.height+.12:.018*tree.height;
 
 // ---- Routing -------------------------------------------------------------
 type Link={to:number;road:number;from:number;until:number;length:number};
@@ -641,23 +890,23 @@ openRoads.forEach((road,r)=>{
 });
 function section(road:OpenRoad,from:number,until:number,step=1){
   const out:Spot[]=[],direction=until>=from?1:-1;
-  for(let i=from;direction>0?i<until:i>until;i+=direction*step)out.push({x:road.x[i],z:road.z[i]});
-  out.push({x:road.x[until],z:road.z[until]});return out;
+  for(let i=from;direction>0?i<until:i>until;i+=direction*step)out.push({x:road.x[i],z:road.z[i],y:road.y[i]});
+  out.push({x:road.x[until],z:road.z[until],y:road.y[until]});return out;
 }
-function anyRoad(x:number,z:number){
-  const hit=nearestRoad(x,z);if(hit)return {r:openRoads.indexOf(hit.road),i:hit.index};
+function anyRoad(x:number,z:number,at?:number){
+  const hit=nearestRoad(x,z,at)??nearestRoad(x,z);if(hit)return {r:openRoads.indexOf(hit.road),i:hit.index};
   let best=Infinity,r=0,i=0;
   openRoads.forEach((road,a)=>{for(let n=0;n<road.x.length;n+=4){const d=(road.x[n]-x)**2+(road.z[n]-z)**2;if(d<best){best=d;r=a;i=n}}});
   return {r,i};
 }
-export function snapToRoad(x:number,z:number){
-  const {r,i}=anyRoad(x,z),road=openRoads[r],j=min(i,road.x.length-2);
-  return {road,index:j,x:road.x[j],z:road.z[j],yaw:Math.atan2(road.x[j]-road.x[j+1],road.z[j]-road.z[j+1])};
+export function snapToRoad(x:number,z:number,at?:number){
+  const {r,i}=anyRoad(x,z,at),road=openRoads[r],j=min(i,road.x.length-2);
+  return {road,index:j,x:road.x[j],z:road.z[j],y:road.y[j],yaw:Math.atan2(road.x[j]-road.x[j+1],road.z[j]-road.z[j+1])};
 }
 let routeKey="",routeCache:Spot[]=[];
 /** Shortest road route. The result starts at `start` and ends at `end`. */
 export function openRoute(start:Spot,end:Spot,range=Infinity):Spot[]{
-  const a=anyRoad(start.x,start.z),b=anyRoad(end.x,end.z),key=[a.r,a.i>>1,b.r,b.i].join("/");
+  const a=anyRoad(start.x,start.z,start.y),b=anyRoad(end.x,end.z,end.y),key=[a.r,a.i>>1,b.r,b.i].join("/");
   if(key!==routeKey){
     routeKey=key;
     const from=openRoads[a.r],to=openRoads[b.r],cost=new Array<number>(junctions.length).fill(Infinity),via=new Array<{node:number;link?:Link}|undefined>(junctions.length);
@@ -689,31 +938,30 @@ export function openRoute(start:Spot,end:Spot,range=Infinity):Spot[]{
 }
 
 // ---- Traffic -------------------------------------------------------------
-type Circuit={x:Float32Array;z:Float32Array;step:number;length:number};
+type Circuit={x:Float32Array;z:Float32Array;y:Float32Array;step:number;length:number};
 function circuit(stops:Spot[],lane:number):Circuit{
   const raw:Spot[]=[];
   stops.forEach((stop,i)=>{
-    const a=anyRoad(stop.x,stop.z),next=stops[(i+1)%stops.length];
-    void a;raw.push(...openRoute(stop,next).slice(1,-1));
+    raw.push(...openRoute(stop,stops[(i+1)%stops.length]).slice(1,-1));
   });
   // Uniform spacing, then a keep-left offset with rounded junction corners.
   const dense:Spot[]=[];const step=3;let carry=0;
   for(let i=0;i<raw.length;i++){
     const p=raw[i],q=raw[(i+1)%raw.length],d=hypot(q.x-p.x,q.z-p.z);if(d<.01)continue;
-    while(carry<d){dense.push({x:mix(p.x,q.x,carry/d),z:mix(p.z,q.z,carry/d)});carry+=step}
+    while(carry<d){dense.push({x:mix(p.x,q.x,carry/d),z:mix(p.z,q.z,carry/d),y:mix(p.y!,q.y!,carry/d)});carry+=step}
     carry-=d;
   }
-  const n=dense.length,x=new Float32Array(n),z=new Float32Array(n);
+  const n=dense.length,x=new Float32Array(n),z=new Float32Array(n),y=Float32Array.from(dense,p=>p.y!);
   dense.forEach((p,i)=>{
     const a=dense[(i+n-2)%n],b=dense[(i+2)%n],l=hypot(b.x-a.x,b.z-a.z)||1;
-    const offset=laneOffset(nearestRoad(p.x,p.z)?.road,!!lane);
+    const offset=laneOffset(nearestRoad(p.x,p.z,p.y)?.road,!!lane);
     x[i]=p.x+(b.z-a.z)/l*offset;z[i]=p.z-(b.x-a.x)/l*offset;
   });
   for(let pass=0;pass<9;pass++){
     const px=x.slice(),pz=z.slice();
     for(let i=0;i<n;i++){const a=(i+n-1)%n,b=(i+1)%n;x[i]=.5*px[i]+.25*(px[a]+px[b]);z[i]=.5*pz[i]+.25*(pz[a]+pz[b])}
   }
-  return {x,z,step,length:n*step};
+  return {x,z,y,step,length:n*step};
 }
 const loop=(points:[number,number][])=>{const spots=points.map(([x,z])=>({x,z}));return [spots,[...spots].reverse()]};
 const grandTour=loop([[-1280,908],[260,818],[800,800],[1390,762],[1520,-450],[150,-1290],[-1250,-905],[-1690,500]]);
@@ -722,20 +970,37 @@ const coastTour=loop([[-1712,1190],[-300,1520],[800,1290],[800,860],[500,800],[-
 const northTour=loop([[-250,-1880],[-600,-2980],[900,-3120],[1560,-2660],[2320,-2260],[2960,-560],[1622,100],[1520,-450],[1420,-1200],[980,-2230],[330,-1620],[150,-1290]]);
 const valleyTour=loop([[2010,40],[3080,760],[3260,1360],[2300,1290],[1540,1060],[1100,950],[1100,800],[1390,762],[1585,520]]);
 const capeTour=loop([[1120,1430],[1840,1390],[1960,1160],[1540,1060],[1100,950],[950,800],[800,1290]]);
+const skyTour=loop([[260,818],[725,650],[1180,648],[1610,640],[1585,520],[1390,762],[950,800],[650,800]]);
+const bayTour=loop([[402,1336],[540,1768],[1040,1800],[1380,1650],[1840,1390],[1960,1160],[1540,1060],[1250,985],[1100,950],[950,1100],[650,1100]]);
+const eastTour=loop([[1255,690],[1250,985],[1200,1220],[1120,1430],[676,1470],[402,1336],[500,800],[800,650],[950,500]]);
 const cityTour=loop([[650,725],[800,650],[950,800],[800,950]]);
 const circuits=[
   circuit(grandTour[0],0),circuit(grandTour[1],1),circuit(coastTour[0],0),circuit(coastTour[1],1),
   circuit(passTour[0],0),circuit(passTour[1],1),circuit(cityTour[0],1),circuit(cityTour[1],1),
   circuit(northTour[0],0),circuit(northTour[1],1),circuit(valleyTour[0],0),circuit(valleyTour[1],1),circuit(capeTour[0],0),circuit(capeTour[1],1),
+  circuit(skyTour[0],0),circuit(skyTour[1],1),circuit(bayTour[0],0),circuit(bayTour[1],1),circuit(eastTour[0],0),circuit(eastTour[1],0),
 ];
-const shares=[0,1,2,3,8,9,4,5,0,1,6,7,10,11,2,3,8,9,12,13,0,1,6,7];
+const shares=[0,1,2,3,8,9,4,5,14,15,6,7,10,11,16,17,18,19,12,13,0,1,14,16];
 export const openTraffic=288;
-export function openTrafficPose(i:number,time:number,out:{x:number;z:number;yaw:number;vx:number;vz:number}){
+/** Cars that stand: rows at the meet and a few at the shops of the filling stations. */
+export const openParked:(Spot&{y:number;yaw:number})[]=[];
+for(const pad of pads){
+  const put=(along:number,out:number,turn:number)=>{const p=beside(pad.road,pad.mid,pad.side,out,along);openParked.push({x:p.x,z:p.z,y:p.y,yaw:p.yaw+turn})};
+  if(pad.kind==="fuel"){put(-8.5,20.9+.2,Math.PI/2*-pad.side);continue}
+  for(const [out,turn] of [[9.5,1],[24.6,-1]] as const)for(let k=-6;k<=6;k++){
+    // Gaps are left for whoever arrives, and for driving through.
+    if(hash(k*7+out*3,pad.side*11+4)<.34||abs(k)===1&&out<12)continue;
+    put(k*4,out,Math.PI/2*pad.side*turn+(hash(k,pad.side+out)-.5)*.07);
+  }
+}
+export const openVehicles=openTraffic+openParked.length;
+export function openTrafficPose(i:number,time:number,out:{x:number;z:number;y?:number;yaw:number;vx:number;vz:number}){
+  if(i>=openTraffic){const p=openParked[i-openTraffic];out.x=p.x;out.z=p.z;out.y=p.y;out.yaw=p.yaw;out.vx=out.vz=0;return}
   const m=shares.length,which=shares[i%m],path=circuits[which],rank=floor(i/m)*shares.filter(s=>s===which).length+shares.slice(0,i%m).filter(s=>s===which).length;
-  const total=openTraffic/m*shares.filter(s=>s===which).length,speed=(which<2?17:which<4?14:which<6?12.5:which<8?9:which<10?15.5:13.5);
+  const total=openTraffic/m*shares.filter(s=>s===which).length,speed=(which<2?17:which<4?14:which<6?12.5:which<8?9:which<10?15.5:which<14?13.5:which<18?18:12);
   const u=(((rank+.37)/total*path.length+time*speed)%path.length+path.length)%path.length/path.step;
   const n=path.x.length,a=floor(u)%n,b=(a+1)%n,c=(a+2)%n,t=u-floor(u);
-  out.x=mix(path.x[a],path.x[b],t);out.z=mix(path.z[a],path.z[b],t);
+  out.x=mix(path.x[a],path.x[b],t);out.z=mix(path.z[a],path.z[b],t);out.y=mix(path.y[a],path.y[b],t);
   const dx=mix(path.x[b]-path.x[a],path.x[c]-path.x[b],t),dz=mix(path.z[b]-path.z[a],path.z[c]-path.z[b],t),l=hypot(dx,dz)||1;
   out.vx=dx/l*speed;out.vz=dz/l*speed;out.yaw=Math.atan2(dx,dz);
 }
@@ -745,12 +1010,11 @@ export const openPlaces:(Spot&{name:string;note:string})[]=[
   {name:"Sugi Avenue",x:-1420,z:905,note:"Cedar-lined road"},
   {name:"Mizuho Lake",x:-1150,z:901,note:"Lakeside view and floating gate"},
   {name:"Minori Fields",x:-300,z:1262,note:"Rice farms"},
-  {name:"Hoshina City",x:800,z:650,note:"Downtown grid"},
+  {name:"Hoshina City",x:800,z:725,y:18,note:"Downtown grid"},
   {name:"Kaido Expressway",x:1585,z:520,note:"High-speed run"},
   {name:"Tanzawa Tunnel",x:1235,z:-835,note:"Mountain bore"},
   {name:"Takamine Pass",x:34,z:-292,note:"Hairpin climb"},
   {name:"Kita Mountains",x:-1250,z:-905,note:"Northern forest"},
-  {name:"Apex Coast Fuel & Parking",x:-300,z:1528,note:"Fuel, parking and rest stop"},
   {name:"Shiokaze Boatyard",x:-350,z:1527,note:"Marina, dock and boats beside the bay"},
   {name:"Shiokaze Coast",x:-300,z:1520,note:"Seaside cruise"},
   {name:"Frost Summit",x:-120,z:-3200,note:"Hairpins up into the snow"},
@@ -760,6 +1024,14 @@ export const openPlaces:(Spot&{name:string;note:string})[]=[
   {name:"Ember Valley",x:3080,z:760,note:"Green loop in the hills"},
   {name:"Cape Road",x:1520,z:1480,note:"New coast road"},
   {name:"Wild Coast",x:-2040,z:58,note:"Where the off-road trails begin"},
+  {name:"Skyway Flyover",x:875,z:650,y:28,note:"Above the city streets"},
+  {name:"Loop Bridge",x:1720,z:640,y:19.4,note:"A full climbing turn to the expressway"},
+  {name:"Apex Meet",x:1690,z:562,y:18.2,note:"Car park inside the loop bridge"},
+  {name:"Shiokaze Bay Bridge",x:700,z:1800,y:24.5,note:"Suspension bridge over the bay"},
+  {name:"Higashi Underpass",x:1255,z:690,y:17.4,note:"Below the expressway and the valley road"},
+  {name:"Hanami Boulevard",x:450,z:1216,y:17,note:"Cherry blossom down to the sea"},
+  {name:"Skyline Drive",x:604,z:212,note:"Sweeping bends above the city"},
+  ...fuelStations.map(p=>{const at=beside(p.road,p.mid,p.side,-p.road.half);return {name:"Apex Fuel · "+p.name,x:at.x,z:at.z,y:at.y,note:"Filling station, open all day"}}),
   ...wildPlaces.filter(p=>p.name!=="Base Camp"||true).map(p=>({...p})),
 ];
 export function openRegion(x:number,z:number){
@@ -769,6 +1041,9 @@ export function openRegion(x:number,z:number){
   if(desertMask(x,z)>.5)return x>2900?"Red Dunes":"Mesa Country";
   if(valleyMask(x,z)>.5)return "Ember Valley";
   if(z<-1500)return "Pine Hollow";
+  if(hypot(x-loopBridge.x,z-loopBridge.z)<115)return "Loop Bridge";
+  if(z>1625&&x>330&&x<1420)return "Shiokaze Bay Bridge";
+  if(z>1110&&z<1540&&x>290&&x<530)return "Hanami Boulevard";
   if(x>1130&&z>1100)return "Cape Road";
   if(hypot(x-1235,z+835)<230)return "Tanzawa Tunnel";
   if(cityMask(x,z)>.6)return "Hoshina City";

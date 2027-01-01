@@ -24,3 +24,12 @@ export function bendPreview(steer:number,yawRate:number,kmh:number,base:number,d
   const rate=yawRate+(predicted-yawRate)*lead;
   return Math.max(-.16,Math.min(.16,rate*.21))*Math.min(1,speed/10);
 }
+
+/** The follow shot, after the way racing games frame a car: low and close at rest. With
+ * speed it falls back a little while the lens opens, so the car keeps its place and the
+ * road seems to rush. `pull` is the smoothed push of the engine or the brakes. */
+export function followShot(pace:number,pull:number,tall:number,far=false){
+  const suv=tall>1.7?.5:0;
+  return far?{radius:5.1+suv+1.1*pace+.6*pull,height:tall+.98+.14*pace-.05*pull,dip:.150-.022*pace,lead:3.2+2.4*pace,fov:54+11*pace**1.25}
+    :{radius:2.72+suv+.86*pace+.62*pull,height:tall+.47+.12*pace-.07*pull,dip:.112-.018*pace,lead:2.4+2.2*pace,fov:56+14*pace**1.25};
+}

@@ -3,7 +3,7 @@ import {useFrame} from "@react-three/fiber";
 import * as T from "three";
 import {impactAudio} from "./audio";
 import type {Controls} from "./DriveScene";
-import {cityMask,nearestRoad,openGround,openHouses,openPoles,openRoads,terrainAt} from "./OpenWorldMap";
+import {cityMask,nearPad,nearestRoad,openGround,openHouses,openPoles,openRoads,terrainAt} from "./OpenWorldMap";
 import {vehicleSpecs,type Drive} from "./physics";
 
 const {abs,cos,floor,hypot,max,min,sin}=Math;
@@ -20,7 +20,7 @@ function posts(){
       const dx=road.x[i+1]-road.x[i-1],dz=road.z[i+1]-road.z[i-1],l=hypot(dx,dz);
       for(const side of [-1,1]){
         const x=road.x[i]-dz/l*side*(road.half+1.05),z=road.z[i]+dx/l*side*(road.half+1.05),hit=nearestRoad(x,z);
-        if(!hit||hit.edge<.9||cityMask(x,z)>.2||openHouses.some(h=>hypot(h.x-x,h.z-z)<10)||openPoles.some(p=>hypot(p.x-x,p.z-z)<1.5))continue;
+        if(!hit||hit.edge<.9||cityMask(x,z)>.2||nearPad(x,z,2)||openHouses.some(h=>hypot(h.x-x,h.z-z)<10)||openPoles.some(p=>hypot(p.x-x,p.z-z)<1.5))continue;
         list.push({x,y:openGround(x,z)-.05,z,yaw:Math.atan2(dx,dz)});
       }
     }
@@ -59,7 +59,7 @@ function build(){
         s.vx*=.992;s.vz*=.992;impactAudio(min(.24,.07+fast*.004),false,across/spec.halfWidth);shake(min(.3,.10+fast*.004));
       }
       for(const [k,p] of loose){
-        p.age+=dt;const g=openGround(p.x,p.z)+.04;
+        p.age+=dt;const g=openGround(p.x,p.z,s.rideHeight)+.04;
         if(p.age<9&&(p.y>g+.01||hypot(p.vx,p.vz)>.12)){
           p.vy-=9.81*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.rx+=p.wx*dt;p.rz+=p.wz*dt;dirty=true;
           if(p.y<g){p.y=g;p.vy=abs(p.vy)>1.1?-p.vy*.36:0;const rub=Math.exp(-(p.vy?2:5)*dt);p.vx*=rub;p.vz*=rub;p.wx*=p.vy?.8:rub;p.wz*=p.vy?.8:rub;if(!p.vy){const flat=Math.round(p.rx/Math.PI-.5)*Math.PI+Math.PI/2;p.rx+=(flat-p.rx)*(1-Math.exp(-9*dt));p.rz*=Math.exp(-6*dt)}}
@@ -83,9 +83,9 @@ function build(){
         // Each leaf belongs to a square that wraps round with the car.
         const u=hash(i,11)*span,v=hash(i,23)*span,a=floor((s.x-u)/span+.5),b=floor((s.z-v)/span+.5);
         if(home[i*2]!==a||home[i*2+1]!==b){
-          home[i*2]=a;home[i*2+1]=b;const x=a*span+u+(hash(a*7+i,b)-.5)*9,z=b*span+v+(hash(a,b*7+i)-.5)*9,hit=nearestRoad(x,z);
+          home[i*2]=a;home[i*2+1]=b;const x=a*span+u+(hash(a*7+i,b)-.5)*9,z=b*span+v+(hash(a,b*7+i)-.5)*9,hit=nearestRoad(x,z,s.rideHeight);
           const lies=!!hit&&hit.edge<2.4&&!hit.road.tunnel[hit.index]&&cityMask(x,z)<.1&&z<1380&&(hit.edge>-1.8||hash(i+a,b)<.35);
-          lx[i]=x;lz[i]=z;ly[i]=lies?openGround(x,z)+.012:-60;awake[i]=0;turn[i*2]=hash(i,a+b)*6.28;turn[i*2+1]=0;lv[i*3]=lv[i*3+1]=lv[i*3+2]=0;touched=true;
+          lx[i]=x;lz[i]=z;ly[i]=lies?openGround(x,z,s.rideHeight)+.012:-60;awake[i]=0;turn[i*2]=hash(i,a+b)*6.28;turn[i*2+1]=0;lv[i*3]=lv[i*3+1]=lv[i*3+2]=0;touched=true;
         }else if(!awake[i]){
           if(fast<6||ly[i]<-50)continue;
           const dx=lx[i]-s.x,dz=lz[i]-s.z,across=dx*cs-dz*sn,along=dx*sn+dz*cs;
@@ -96,7 +96,7 @@ function build(){
         if(awake[i]){
           const drag=Math.exp(-1.9*dt);lv[i*3]*=drag;lv[i*3+2]*=drag;lv[i*3+1]=max(-1.15,lv[i*3+1]-3.4*dt);
           lx[i]+=(lv[i*3]+sin(turn[i*2]*2.1)*.35)*dt;lz[i]+=(lv[i*3+2]+cos(turn[i*2]*1.7)*.35)*dt;ly[i]+=lv[i*3+1]*dt;turn[i*2]+=(3+i%5)*dt;turn[i*2+1]+=(5+i%7)*dt;touched=true;
-          const g=(nearestRoad(lx[i],lz[i])?openGround(lx[i],lz[i]):terrainAt(lx[i],lz[i]))+.012;if(ly[i]<=g&&lv[i*3+1]<0){ly[i]=g;awake[i]=0;turn[i*2+1]=0}
+          const g=(nearestRoad(lx[i],lz[i],s.rideHeight)?openGround(lx[i],lz[i],s.rideHeight):terrainAt(lx[i],lz[i]))+.012;if(ly[i]<=g&&lv[i*3+1]<0){ly[i]=g;awake[i]=0;turn[i*2+1]=0}
         }
         o.position.set(lx[i],ly[i],lz[i]);o.rotation.set(turn[i*2+1],turn[i*2],turn[i*2+1]*.7,"YXZ");o.scale.setScalar(.8+hash(i,5)*.7);o.updateMatrix();leaves.setMatrixAt(i,o.matrix);
       }

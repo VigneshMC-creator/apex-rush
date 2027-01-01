@@ -6,7 +6,7 @@ const paths={
   foliage:"scans/foliage",grass:"scans/grass","forest-floor":"scans/forest-floor",rock:"scans/rock",lawn:"surfaces/grass-color",
   "facade-0":"scans/facade-0","facade-0-relief":"scans/facade-0-relief","facade-1":"scans/facade-1","facade-1-relief":"scans/facade-1-relief",
   "facade-2":"scans/facade-2","facade-2-relief":"scans/facade-2-relief","facade-3":"scans/facade-3","facade-3-relief":"scans/facade-3-relief",
-  roof:"scans/roof","roof-normal":"scans/roof-normal",
+  roof:"scans/roof","roof-normal":"scans/roof-normal",concrete:"surfaces/concrete-color","concrete-normal":"surfaces/concrete-normal",
 } as const;
 export type Scan=keyof typeof paths;
 export type Scans<N extends Scan=Scan>=Record<N,T.Texture>;

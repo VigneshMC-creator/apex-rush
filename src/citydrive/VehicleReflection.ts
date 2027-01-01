@@ -22,7 +22,7 @@ export function mirrorCoat(material:T.MeshStandardMaterial){
       vec3 mirrored(samplerCube map,vec3 r,vec3 from){
         // Trees and barriers stand near the car, the sky does not.
         float near_=mix(16.,155.,smoothstep(.04,.65,abs(r.y)));vec3 d=r*near_+from;
-        vec3 c=textureCube(map,normalize(d),.45).rgb;
+        vec3 c=textureCube(map,normalize(d),.12).rgb;
         // One bad pixel in the scene must never blacken the paint.
         return bad_(c)?vec3(.2):clamp(c,vec3(0.),vec3(24.));
       }
@@ -38,7 +38,7 @@ export function mirrorCoat(material:T.MeshStandardMaterial){
         // way reads and blends a dozen texels for each and costs far more.
         vec3 out_=inverseTransformDirection(geometryNormal,viewMatrix);
         // Lacquer mirrors more of the sky, but the colour below is not lit by more of it: that washes it out.
-        iblIrradiance+=PI*soft(out_,6.6)*min(envMapIntensity,1.08);
+        iblIrradiance+=PI*soft(out_,6.6)*min(envMapIntensity,1.62);
         float rough_=clamp(material.roughness,.02,1.);
         vec3 lobe_=inverseTransformDirection(normalize(mix(reflect(-geometryViewDir,geometryNormal),geometryNormal,rough_*rough_)),viewMatrix);
         #ifdef USE_CLEARCOAT

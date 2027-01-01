@@ -28,11 +28,17 @@ export function storedChaseSize(){try{const v=Number(localStorage.getItem(chaseK
 export function storeChaseSize(v:number){try{localStorage.setItem(chaseKey,String(v))}catch{/* Session only */}}
 /** Streaks at speed: none, only past the edges of the view, or over the whole picture like a film camera. */
 export type MotionBlur="off"|"edges"|"film";
-export function storedBlur():MotionBlur{try{const v=localStorage.getItem("apex.blur.stable");if(v==="off"||v==="edges")return v}catch{/* Use the default. */}return "off"}
-export function storeBlur(v:MotionBlur){try{localStorage.setItem("apex.blur.stable",v)}catch{/* Session only */}}
+export function storedBlur():MotionBlur{try{const v=localStorage.getItem("apex.blur.v2");if(v==="off"||v==="edges")return v}catch{/* Use the default. */}return "edges"}
+export function storeBlur(v:MotionBlur){try{localStorage.setItem("apex.blur.v2",v)}catch{/* Session only */}}
 /** How far the chase camera leans into a bend, in degrees. */
-export function storedTilt(){try{const v=localStorage.getItem("apex.chase.tilt.stable");if(v!==null&&Number(v)>=0&&Number(v)<=10)return Number(v)}catch{/* Use the default. */}return 0}
-export function storeTilt(v:number){try{localStorage.setItem("apex.chase.tilt.stable",String(v))}catch{/* Session only */}}
+export function storedTilt(){try{const v=localStorage.getItem("apex.chase.tilt.v2");if(v!==null&&Number(v)>=0&&Number(v)<=10)return Number(v)}catch{/* Use the default. */}return 2}
+export function storeTilt(v:number){try{localStorage.setItem("apex.chase.tilt.v2",String(v))}catch{/* Session only */}}
+/** How much a dry road mirrors, in percent. */
+export function storedShine(){try{const v=localStorage.getItem("apex.road.shine");if(v!==null&&Number(v)>=0&&Number(v)<=100)return Number(v)}catch{/* Use the default. */}return 60}
+export function storeShine(v:number){try{localStorage.setItem("apex.road.shine",String(v))}catch{/* Session only */}}
+export type Look="cinematic"|"natural";
+export function storedLook():Look{try{if(localStorage.getItem("apex.look")==="natural")return "natural"}catch{/* Use the default. */}return "cinematic"}
+export function storeLook(v:Look){try{localStorage.setItem("apex.look",v)}catch{/* Session only */}}
 export function storedGearbox(){try{return localStorage.getItem("apex.gearbox")==="manual"}catch{return false}}
 export function storeGearbox(manual:boolean){try{localStorage.setItem("apex.gearbox",manual?"manual":"auto")}catch{/* Session only */}}
 export function storedTwoK(){try{return localStorage.getItem(twoKKey)==="on"}catch{return false}}

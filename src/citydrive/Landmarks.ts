@@ -1,6 +1,6 @@
 import * as T from "three";
 import {Cells} from "./OpenWorldBuild";
-import {desertMask,landmarks,nearestRoad,openRoads,snowMask,terrainAt,type OpenRoad} from "./OpenWorldMap";
+import {desertMask,landmarks,nearPad,nearestRoad,openRoads,snowMask,terrainAt,type OpenRoad} from "./OpenWorldMap";
 import {seededRandom} from "./LookoutCorridor";
 
 type P=[number,number,number];
@@ -23,12 +23,6 @@ export function landmarkGeometry(){
       m.box(x,y-2,z,16,6.5,12,"#d9dbd8",yaw);m.box(x,y+4.4,z,17,.5,13,"#9aa0a2",yaw);column(m,x,y+4.8,z,5.4,5.4,3,22,"#eceeec");
       for(let j=0;j<5;j++)for(let k=0;k<22;k++){const u=j/5*1.5708,v=(j+1)/5*1.5708,a=k/22*6.2832,b=(k+1)/22*6.2832,p=(t:number,e:number):P=>[x+Math.cos(t)*5.4*Math.cos(e),y+7.8+5.4*Math.sin(e),z+Math.sin(t)*5.4*Math.cos(e)];m.quad(p(b,u),p(a,u),p(a,v),p(b,v),k===5?"#2e3438":"#f4f5f3")}
       for(const e of [-5,-1.7,1.7,5]){const [wx,wz]=at(e,-6.05);m.box(wx,y+.8,wz,2,1.6,.1,"#33505f",yaw)}
-    }else if(l.kind==="fuel"){
-      m.box(x,y-.8,z,24,.92,15,"#8f8f8a",yaw);for(const a of [-7,7])for(const e of [-3.2,3.2]){const [px,pz]=at(a,e);m.box(px,y+.1,pz,.42,5.1,.42,"#e8eaea",yaw)}
-      m.box(x,y+5.1,z,18.5,.95,10.5,"#f2f3f1",yaw);m.box(x,y+5.25,z,18.8,.36,10.8,l.tone??"#d8302a",yaw);
-      for(const a of [-4.5,4.5]){const [px,pz]=at(a,0);m.box(px,y+.1,pz,1.1,.2,4.4,"#d6d3c8",yaw);for(const e of [-1.2,1.2]){const [qx,qz]=at(a,e);m.box(qx,y+.3,qz,.62,1.75,.95,l.tone??"#d8302a",yaw);m.box(qx,y+1.3,qz,.66,.45,.7,"#1d2428",yaw)}}
-      const [sx,sz]=at(0,13);m.box(sx,y-.5,sz,15,4.3,6.5,"#e4e0d6",yaw);m.box(sx,y+3.7,sz,15.6,.4,7.1,"#6b6f70",yaw);const [gx,gz]=at(0,9.7);m.box(gx,y+.6,gz,12,2.3,.12,"#3d5a68",yaw);
-      const [tx,tz]=at(-14,-6);m.box(tx,y-.5,tz,.5,9.6,.5,"#dfe2e2",yaw);m.box(tx,y+6.4,tz,3.6,2.7,.4,l.tone??"#d8302a",yaw);
     }else if(l.kind==="barn"){
       m.box(x,y-.8,z,11,5.4,17,"#9c3b2c",yaw);const p=(a:number,h:number,e:number):P=>{const [px,pz]=at(a,e);return [px,y+h,pz]};
       m.quad(p(-6.1,4.4,9.2),p(0,8.4,9.2),p(0,8.4,-9.2),p(-6.1,4.4,-9.2),"#5c6468");m.quad(p(0,8.4,9.2),p(6.1,4.4,9.2),p(6.1,4.4,-9.2),p(0,8.4,-9.2),"#6b7478");for(const e of [-8.5,8.5]){m.quad(p(-5.5,4.5,e),p(5.5,4.5,e),p(0,8.2,e),p(0,8.2,e),"#9c3b2c");m.quad(p(5.5,4.5,e),p(-5.5,4.5,e),p(0,8.2,e),p(0,8.2,e),"#9c3b2c")}
@@ -91,7 +85,7 @@ export function roadSignGeometry(){
   /** `way` 1 faces drivers going up the road's samples. `side` is seen from them. */
   const put=(road:OpenRoad,i:number,way:1|-1,side:1|-1,sign:number,size:number,high:number,out=1.9,mirror=false)=>{
     const a=Math.max(0,i-1),b=Math.min(road.x.length-1,i+1),dx=road.x[b]-road.x[a],dz=road.z[b]-road.z[a],l=Math.hypot(dx,dz)||1,fx=dx/l*way,fz=dz/l*way,rx=-fz,rz=fx;
-    const off=(road.half+out)*side,px=road.x[i]+rx*off,pz=road.z[i]+rz*off,hit=nearestRoad(px,pz);if(!hit||hit.edge<out-.35||road.tunnel[i])return false;
+    const off=(road.half+out)*side,px=road.x[i]+rx*off,pz=road.z[i]+rz*off,hit=nearestRoad(px,pz);if(!hit||hit.edge<out-.35||road.tunnel[i]||road.deck[i]||nearPad(px,pz,0))return false;
     const y=terrainAt(px,pz),nx=-fx,nz=-fz,tx=-nz,tz=nx,h=size/2;
     for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){position.push(px-tx*u*h+nx*.09,y+high+v*h,pz-tz*u*h+nz*.09);normal.push(nx,0,nz);uv.push((sign+(mirror?1-(u+1)/2:(u+1)/2))/8,(v+1)/2)}
     const m=posts.at(px,pz);m.box(px,y-.4,pz,.09,high+.4+h*.6,.09,"#9aa2a6");if(sign===7)m.box(px,y+high-h,pz,size+.06,size,.07,"#7d8488",Math.atan2(nx,nz));return true;

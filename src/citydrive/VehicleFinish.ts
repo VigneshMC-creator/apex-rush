@@ -18,8 +18,8 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     roughness: 0.24,
     metalness: source.vertexColors ? 0.34 : 0.56,
     clearcoat: 1,
-    clearcoatRoughness: 0.022,
-    envMapIntensity: 1.92,
+    clearcoatRoughness: 0.014,
+    envMapIntensity: 2.12,
   });
 }
 
@@ -56,6 +56,23 @@ export function paintDetail(material: T.MeshStandardMaterial, unitsPerMeter = 1)
           float detail = 1. - smoothstep(.35, 1.2, length(fwidth(flakePoint)));
           float flake = fract(sin(dot(floor(flakePoint), vec3(12.9898,78.233,39.425))) * 43758.5453);
           diffuseColor.rgb *= 1. + (flake - .5) * .022 * detail;
+        }`)
+      // Under the lacquer lie metal flakes, each tilted its own way: coarse ones that
+      // glint in the sun and fine ones that only soften the sheen. Solid colours have none.
+      .replace("#include <clearcoat_normal_fragment_maps>", `#include <clearcoat_normal_fragment_maps>
+        {
+          vec3 coarse = paintPoint * paintFlakeScale * .30;
+          float seen = (1. - smoothstep(.30, 1.1, length(fwidth(coarse)))) * smoothstep(.10, .45, metalnessFactor);
+          vec3 cell = floor(coarse);
+          vec3 tilt = fract(sin(vec3(dot(cell, vec3(127.1,311.7,74.7)), dot(cell, vec3(269.5,183.3,246.1)), dot(cell, vec3(113.5,271.9,124.6)))) * 43758.5453) - .5;
+          normal = normalize(normal + tilt * .30 * seen);
+        }`)
+      .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
+        {
+          // The colour coat deepens as the view grazes it, as light travels further through it.
+          float graze = pow(1. - clamp(dot(normalize(nonPerturbedNormal), normalize(vViewPosition)), 0., 1.), 2.4);
+          material.diffuseColor *= 1. - .16 * graze;
+          material.specularColor = mix(material.specularColor, material.specularColor * (.62 + .6 * material.specularColor), graze * .55);
         }`);
   };
 }

@@ -135,7 +135,7 @@ export function CrashFX({sim,controls}:{sim:{current:Drive};controls:{current:Co
     if(s.collisionSerial!==fx.serial){
       if(s.collisionSerial>fx.serial){
         const force=s.collisionSound,spec=vehicleSpecs[c.car],at=fx.point.set(spec.halfWidth*Math.max(-1,Math.min(1,s.hitX*2)),-.32,spec.halfLength*Math.max(-1,Math.min(1,s.hitZ*2)));
-        rig.localToWorld(at);fx.dust.setFloor(groundHeight(s.map,at.x,at.z));
+        rig.localToWorld(at);fx.dust.setFloor(groundHeight(s.map,at.x,at.z,true,s.rideHeight));
         const count=Math.round((s.collisionScrape?16:8)+force*52),r=()=>Math.random()-.5;
         for(let i=0;i<count;i++){
           const glass=!s.collisionScrape&&i%3===0,chip=!glass&&!s.collisionScrape&&i%3===1&&force>.25;

@@ -275,12 +275,20 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
               vec2 uv=vec2(dot(d,right),dot(d,cross(right,center)))/.052;
               float r=length(uv);
               vec3 disc=texture2D(moonMap,vec2(.5,.515)+uv*vec2(.387,.421)).rgb;
-              vec3 halo_=vec3(.055,.065,.085)*exp(-3.*abs(r-1.));
-              vec3 dark=mix(vec3(.058,.074,.108),vec3(.018,.026,.05),sqrt(y));
+              vec3 halo_=vec3(.10,.12,.16)*exp(-2.2*abs(r-1.))+vec3(.030,.040,.062)*exp(-.32*max(0.,r-1.));
+              // A city glows along the horizon. Above it the sky is a deep, clear blue.
+              vec3 dark=mix(vec3(.060,.072,.105),vec3(.010,.018,.044),pow(y,.42))+vec3(.050,.034,.022)*exp(-y*13.);
               if(!overcast){
                 vec3 grid=d*170.,id=floor(grid);
                 float pick=fract(sin(dot(id,vec3(12.99,78.23,37.72)))*43758.55);
-                dark+=vec3(.75,.82,1.)*step(.9965,pick)*fract(pick*7919.)*(1.-smoothstep(.10,.34,length(fract(grid)-.5)))*smoothstep(.02,.22,y);
+                dark+=vec3(.75,.82,1.)*step(.9965,pick)*fract(pick*7919.)*1.5*(1.-smoothstep(.08,.30,length(fract(grid)-.5)))*smoothstep(.02,.22,y);
+                // The Milky Way, a faint band across the sky.
+                float band=exp(-pow(dot(d,normalize(vec3(.62,.50,.60)))*3.4,2.)),dust=texture2D(noiseMap,d.xz/(d.y+.55)*.11).r*.6+texture2D(noiseMap,d.zx/(d.y+.55)*.31).r*.4;
+                dark+=vec3(.040,.044,.066)*band*smoothstep(.30,.80,dust)*smoothstep(.05,.30,y);
+                // Moonlit cloud, thin and silver towards the moon.
+                vec2 drift=d.xz/(y+.20)*.034+vec2(.21,.63);float wisp=texture2D(noiseMap,drift).r*.58+texture2D(noiseMap,drift*2.4+.3).r*.27+texture2D(noiseMap,drift*6.1).r*.15;
+                float veil=smoothstep(.50,.74,wisp)*smoothstep(.03,.18,y),toMoon=exp(-length(uv)*.055);
+                dark=mix(dark,vec3(.040,.050,.074)+vec3(.26,.30,.40)*toMoon,veil*.72);
               }
               float face=(1.-smoothstep(.994,1.012,r))*step(0.,dot(d,center));
               float bank=texture2D(noiseMap,d.xz/(y+.3)*.09).r*.7+texture2D(noiseMap,d.xz/(y+.3)*.31).r*.3;
@@ -305,11 +313,19 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
             else {
               // Thin wind-drawn cirrus and one old contrail on a clean blue sky.
               float veil = texture2D(noiseMap, uv * vec2(.55, 2.1) + .31).r * .62 + texture2D(noiseMap, uv * vec2(1.9, 8.6)).r * .26 + texture2D(noiseMap, uv * vec2(5.2, 21.)).r * .12;
-              cover = smoothstep(.50, .80, veil) * smoothstep(.03, .3, y) * .62;
+              cover = smoothstep(.52, .88, veil) * smoothstep(.03, .3, y) * .34;
               vec2 trail = d.xz / (y + .12);
               float across = trail.x * .43 - trail.y * .9 - .74;
               cover = max(cover, .42 * exp(-across * across * 2600.) * smoothstep(.10, .24, y) * smoothstep(.2, .55, texture2D(noiseMap, trail * .12).r));
               col = mix(col, vec3(.90, .94, .98), cover);
+              // Fair-weather cumulus: bright where it faces the sun, grey-blue below.
+              vec2 deck = d.xz / (y + .16) * .030 + vec2(.43, .07), toSun = normalize(sun.xz) * .012;
+              float heap = texture2D(noiseMap, deck).r * .56 + texture2D(noiseMap, deck * 2.3 + .31).r * .26 + texture2D(noiseMap, deck * 5.7 + .6).r * .12 + texture2D(noiseMap, deck * 13.).r * .06;
+              float lee = texture2D(noiseMap, deck + toSun).r * .56 + texture2D(noiseMap, (deck + toSun) * 2.3 + .31).r * .26 + .09;
+              float body = smoothstep(.555, .70, heap) * smoothstep(.035, .16, y) * (1. - smoothstep(.62, .95, y));
+              float lit = clamp(.55 + (heap - lee) * 3.2 - (heap - .56) * .9, 0., 1.);
+              col = mix(col, mix(vec3(.50, .58, .69), vec3(1.34, 1.30, 1.22), lit), body * .94);
+              cover = max(cover, body);
             }
             col += (evening ? vec3(.95, .51, .21) : vec3(.63, .55, .36))
               * exp(-dist * (evening ? 11. : 8.));
@@ -333,8 +349,8 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
               float shafts = smoothstep(.31,.76,gaps) * exp(-dist * 4.8)
                 * smoothstep(.016,.085,dist) * smoothstep(.01,.22,y);
               float glow = 1.4 * exp(-dist * 12.) + .23 * exp(-dist * 3.6);
-              col += vec3(1.,.84,.57) * (glow + shafts * 1.48) * (1. - cover * .72);
-              col += vec3(15.,13.,9.5) * (1. - smoothstep(.009,.014,dist)) * (1.-cover*.84);
+              col += vec3(1.,.84,.57) * (glow + shafts * .55) * (1. - cover * .72);
+              col += vec3(38.,33.,25.) * (1. - smoothstep(.009,.014,dist)) * (1.-cover*.94);
             }
             if (glow > .001) {
               // Beach sky: rose at the horizon through coral to violet, with lit clouds.

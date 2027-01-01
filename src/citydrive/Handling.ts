@@ -85,9 +85,9 @@ export function steeringRack(current:number,target:number,speed:number,dt:number
   // keeping the same maximum angle and predictable release at every setting.
   // Keep the first part of a motorway correction precise. A sustained
   // press ramps up continuously, and countersteer bypasses the ramp.
-  const correction=smooth(Math.abs(speed),21,27)*(1-smooth(heldSeconds,.07,.18));
-  const response=direct?38:returning?32:(12-3*fast)*gain*(1-.55*correction);
-  const rate=(returning?3.9:2.65)*(1-.46*fast)*(direct?1.8:returning?1:gain);
+  const correction=smooth(Math.abs(speed),21,27)*(1-smooth(heldSeconds,.078,.118));
+  const response=direct?56:returning?34:(17-3*fast)*gain*(1-.68*correction);
+  const rate=(returning?4.4:3.7)*(1-.36*fast)*(direct?2.6:returning?1:gain);
   const change=(target-current)*(1-Math.exp(-response*dt));
   const next=current+Math.max(-rate*dt,Math.min(rate*dt,change));
   return Math.abs(target-next)<.00008?target:next;
@@ -95,4 +95,15 @@ export function steeringRack(current:number,target:number,speed:number,dt:number
 /** Severity is based on closing delta-v, not speed along the obstacle. */
 export function impactSeverity(normalSpeed:number,threshold=22){
   return Math.min(1,Math.max(0,normalSpeed)/threshold);
+}
+
+/** Tyres gain less grip than load: the more an axle carries, the less each kilogram
+ * brings. It is why heavy weight transfer costs cornering speed in real cars. */
+export const loadSensitivity=(load:number,rest:number)=>Math.max(.80,Math.min(1.06,1-.14*(load/Math.max(.1,rest)-1)));
+/** How much of the air's resistance disappears behind another vehicle. `gap` is the clear
+ * distance in metres, `aside` how far off its line, `bulk` the frontal area it hides behind. */
+export function slipstream(gap:number,aside:number,bulk:number){
+  if(gap<0||gap>42)return 0;
+  const near=1-smooth(gap,4,42),line=1-smooth(Math.abs(aside),.5,1.9);
+  return Math.min(.42,.085*bulk)*near*line;
 }

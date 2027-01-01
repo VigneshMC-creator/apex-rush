@@ -53,7 +53,7 @@ function Driver({controls,friend}:{controls:{current:Controls};friend:boolean}){
     const z=friend?remote!.z:race!.rivalZ;
     const x=friend?remote!.x:raceLane(z,-2.4);
     const yaw=friend?remote!.yaw:Math.atan2(duneX(z+1)-duneX(z-1),2);
-    chassisContact(c.map,x,z,yaw,friend?remote!.car:"porsche",contact);
+    chassisContact(c.map,x,z,yaw,friend?remote!.car:"porsche",contact,Math.abs(contact.height)>.01?contact.height:undefined);
     target.set(x,contact.height,z);
 
     if(previous.current!==c.map||car.position.distanceTo(target)>35){

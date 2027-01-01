@@ -37,13 +37,13 @@ export function KaidoNavigation({c,here,set,route,travel}:{c:Controls;here:Spot;
       {roads.map((r,i)=><path key={"c"+i} d={r.d} fill="none" stroke="#10191c" strokeWidth={r.width+16} strokeLinecap="round" strokeLinejoin="round"/>)}
       {roads.map((r,i)=><path key={i} d={r.d} fill="none" stroke={r.kind==="expressway"?"#ffd58a":"#f1f4f2"} strokeWidth={r.width} strokeLinecap="round" strokeLinejoin="round"/>)}
       {route.length>1&&<polyline points={route.map(p=>p.x.toFixed(0)+","+p.z.toFixed(0)).join(" ")} fill="none" stroke="#ff2f63" strokeWidth="62" strokeLinejoin="round" strokeLinecap="round"/>}
-      {openPlaces.map(p=><g key={p.name} className="kaido-place" onClick={e=>{e.stopPropagation();set({x:p.x,z:p.z,name:p.name})}}>
+      {openPlaces.map(p=><g key={p.name} className="kaido-place" onClick={e=>{e.stopPropagation();set({x:p.x,z:p.z,y:p.y,name:p.name})}}>
         <circle cx={p.x} cy={p.z} r={selected?.name===p.name?92:62} fill={selected?.name===p.name?"#ff2f63":"#12202a"} stroke="#fff" strokeWidth="20"/>
         <text x={p.x} y={p.z-104} textAnchor="middle">{p.name}</text></g>)}
       {friend?.map===c.map&&<g><circle cx={friend.x} cy={friend.z} r="80" fill="#258fff" stroke="#fff" strokeWidth="20"/><text x={friend.x} y={friend.z-74} textAnchor="middle">{friend.nickname??"Friend"}</text></g>}
       <g transform={`translate(${here.x} ${here.z}) rotate(${-yaw*180/Math.PI}) scale(1.7)`}><path d="M0 -92L62 72L0 36L-62 72Z" fill="#19d3ff" stroke="#fff" strokeWidth="15" strokeLinejoin="round"/></g>
     </svg>
-    <div className="kaido-places">{openPlaces.map(p=><button key={p.name} aria-pressed={selected?.name===p.name} onClick={()=>set({x:p.x,z:p.z,name:p.name})}><strong>{p.name}</strong><small>{p.note}</small></button>)}</div>
+    <div className="kaido-places">{openPlaces.map(p=><button key={p.name} aria-pressed={selected?.name===p.name} onClick={()=>set({x:p.x,z:p.z,y:p.y,name:p.name})}><strong>{p.name}</strong><small>{p.note}</small></button>)}</div>
     <footer>
       <button className="primary" disabled={!selected||locked} title={locked?"The host controls travel":undefined} onClick={()=>selected&&travel(selected)}>Fast travel</button>
       <button disabled={!selected} onClick={()=>set()}>Clear route</button>

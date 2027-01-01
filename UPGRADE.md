@@ -40,3 +40,11 @@ The build splits the compressed Porsche cabin GLB only if it exceeds 25 MiB; Por
 - Remove automatic cabin head-turn, impact camera shake, speed FOV and chase distance pumping. Camera tilt and motion blur default off with migrated settings.
 - Raked vehicle-specific windshield plane intersection clips glass against actual cabin depth. Green-grey transmission, darker sun strip, ceramic fringe, dashboard reflection, glass-local sliding water beads with current-frame optical refraction, curved glints, wet streaks and wiper swept clearing.
 - Quantize adaptive drawing resolution and hold it until sustained load, preventing repeated texture size changes.
+
+## City, coast and driving feel update
+- Every road query takes the height of whoever asks (`nearestRoad(x, z, at)`), so a bridge and the street below it are two places. Plans with `lift` set their own heights. Crossings without a junction become bridges by themselves.
+- `pads` are paved yards laid along a road's own edge: filling stations and the car meet. Add one with `addPad`. It looks for the flattest, straightest stretch near the point given.
+- The car's turned outline is tested against posts and walls. The old upright box stopped cars up to a metre away from things they passed at an angle.
+- Steering builds faster when a key is held. Short taps keep the same small correction as before.
+- Traffic lacquer is worked out inside the standard material. Do not use MeshPhysicalMaterial with per-part changes on instanced meshes: it crashed the graphics process on Intel Iris Xe.
+- Sun shadows widen with distance from what casts them. Waves are four Gerstner waves, shared by `Ocean.ts` between the shader and the tests. Ambient light is still an approximation, not traced global illumination, and there is one shadow map, not a cascade.
