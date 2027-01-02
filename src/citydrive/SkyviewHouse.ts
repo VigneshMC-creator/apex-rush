@@ -1,3 +1,4 @@
+import {sharedNoiseGlsl} from "./SharedNoise";
 import * as T from "three";
 import {court,fountain,garageDoors,doorHigh,garage,gate,homeDoors,homeHill,homeSlots,living,lounge,paths,pavilion,pool,terrace,yard,type Area} from "./HomeHill";
 
@@ -58,7 +59,8 @@ function houseMaterial(night:{value:number},lawn:T.Texture,keep:<V extends {disp
     s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>
       varying float vStuff;varying vec3 vAt,vWay;uniform float houseNight;uniform sampler2D houseLawn;uniform vec4 houseLamps[${lamps.length}];
       float hh(vec2 p){p=fract(p*vec2(127.1,311.7));p+=dot(p,p+37.3);return fract(p.x*p.y*17.);}
-      float hn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hh(i),hh(i+vec2(1,0)),f.x),mix(hh(i+vec2(0,1)),hh(i+vec2(1,1)),f.x),f.y);}
+      ${sharedNoiseGlsl}
+      float hn(vec2 p){return sharedNoiseAt(p);}
       // A joint stays as dark as it should when it gets thinner than a pixel.
       float joint(float d,float w,float px){return (1.-smoothstep(w*.5,w*.5+px,d))*min(1.,w/max(px,.0005));}
       float hi_,rough_,metal_;`)

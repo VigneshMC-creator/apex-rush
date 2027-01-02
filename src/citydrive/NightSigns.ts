@@ -2,6 +2,7 @@ import * as T from "three";
 import {openBuildings,pavement} from "./OpenWorldMap";
 import {nearestLamps} from "./Structures";
 import {noiseGlsl} from "./Townscape";
+import {noiseUniform} from "./SharedNoise";
 
 type Shader={uniforms:Record<string,{value:unknown}>;vertexShader:string;fragmentShader:string};
 const {abs,floor,hypot,max,min,PI,round,sin}=Math;
@@ -84,7 +85,7 @@ export function createSigns(night:{value:number},time:{value:number}){
 export function createBeams(night:{value:number},time:{value:number},count=18){
   const shape=new T.CylinderGeometry(.18,3.9,7.4,14,5,true).translate(0,-3.7,0),geometry=new T.InstancedBufferGeometry();geometry.index=shape.index;for(const k of ["position","normal"])geometry.setAttribute(k,shape.attributes[k]);
   const at=new T.InstancedBufferAttribute(new Float32Array(count*4),4);at.setUsage(T.DynamicDrawUsage);geometry.setAttribute("beamAt",at);geometry.instanceCount=0;
-  const haze={value:0},material=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide,uniforms:{night,time,haze},
+  const haze={value:0},material=new T.ShaderMaterial({transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.FrontSide,uniforms:{night,time,haze,...noiseUniform},
     vertexShader:`attribute vec4 beamAt;varying vec3 world_,turned;varying float down,own;void main(){world_=beamAt.xyz+position;turned=normal;down=clamp(-position.y/7.4,0.,1.);own=beamAt.w;gl_Position=projectionMatrix*viewMatrix*vec4(world_,1.);}`,
     fragmentShader:`uniform float night,time,haze;varying vec3 world_,turned;varying float down,own;${noiseGlsl}
       void main(){

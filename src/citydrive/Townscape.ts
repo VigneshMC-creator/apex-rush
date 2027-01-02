@@ -1,3 +1,4 @@
+import {sharedNoiseGlsl} from "./SharedNoise";
 import {houseSteps,houseType,houseTypes} from "./Facades";
 import * as T from "three";
 import {Cells} from "./OpenWorldBuild";
@@ -5,9 +6,9 @@ import {cityArea,openBuildings,openHouses,pavement,type Building} from "./OpenWo
 import {seededRandom} from "./LookoutCorridor";
 
 type Shader=Parameters<T.Material["onBeforeCompile"]>[0];
-export const noiseGlsl=`
+export const noiseGlsl=`${sharedNoiseGlsl}
   float landHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-  float landNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(landHash(i),landHash(i+vec2(1.,0.)),f.x),mix(landHash(i+vec2(0.,1.)),landHash(i+vec2(1.)),f.x),f.y);}`;
+  float landNoise(vec2 p){return sharedNoiseAt(p);}`;
 
 /** Scanned fronts: windows per picture, their real size and where a pier starts. */
 const fronts=[

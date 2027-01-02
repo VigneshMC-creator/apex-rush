@@ -1,6 +1,7 @@
 import {createRegions} from "./Regions";
 import {createBeams,createSigns} from "./NightSigns";
 import {createSignalPosts} from "./SignalPosts";
+import {noiseUniform} from "./SharedNoise";
 import {createSkyLife} from "./SkyLife";
 import {createUseful} from "./UsefulObjects";
 import {createHouse} from "./SkyviewHouse";
@@ -295,7 +296,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   world.add(new T.Mesh(keep(bore.lamps),keep(new T.MeshBasicMaterial({color:"#ffe6b8",toneMapped:false}))));
 
   // Mountains and the bay.
-  const hills=keep(new T.ShaderMaterial({uniforms:{sun:shared.sun,haze:shared.haze,light:shared.light,shade:shared.shade},
+  const hills=keep(new T.ShaderMaterial({uniforms:{sun:shared.sun,haze:shared.haze,light:shared.light,shade:shared.shade,...noiseUniform},
     vertexShader:`attribute float snow;varying vec3 vN,vP;varying float vSnow;
       void main(){vN=normal;vP=position;vSnow=snow;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}`,
     fragmentShader:`varying vec3 vN,vP;varying float vSnow;uniform vec3 sun,haze,light,shade;${noiseGlsl}
@@ -422,7 +423,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     /** Returns true when shadow casters moved. */
     update(camera:T.Camera,s:Drive,c:Controls){
       const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);bay.position.set(camera.position.x,0,camera.position.z);
-      lightTime.value=s.trafficTime;const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);regions.update(camera,shared.time.value);useful.update(camera,s,c.car,c.onFuelMessage);house.update(camera,s.x,s.z);skyLife.update(camera,c.time==="night",c.weather==="rain"||c.weather==="rain-4k",c.time==="evening");beams.update(camera,shared.time.value,c.weather==="clear"?0:1,c.strain??0);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
+      lightTime.value=s.trafficTime;posts_.update(x,z);const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);regions.update(camera,shared.time.value);useful.update(camera,s,c.car,c.onFuelMessage);house.update(camera,s.x,s.z);skyLife.update(camera,c.time==="night",c.weather==="rain"||c.weather==="rain-4k",c.time==="evening");beams.update(camera,shared.time.value,c.weather==="clear"?0:1,c.strain??0);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
       // A road is a hair's breadth long before this distance.
       // Small parts from close by only, and a little less far when the chip is short of time.

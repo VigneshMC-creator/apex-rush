@@ -1,3 +1,4 @@
+import { sharedNoiseGlsl } from "./SharedNoise";
 import * as T from "three";
 import { vehicleSpecs, groundHeight, tunnelBlend, type Drive } from "./physics";
 import { skyDirection } from "./SkyDirection";
@@ -140,15 +141,11 @@ export function roadFinish(
         uniform sampler2D roadMirror;
         uniform mat4 roadProjection;
         uniform vec4 roadPlane, rearLights, footprint, sunCast;
+        ${sharedNoiseGlsl}
         float roadRandom(vec2 p) {
           return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
         }
-        float roadNoise(vec2 p) {
-          vec2 cell = floor(p), f = fract(p);
-          f = f * f * (3. - 2. * f);
-          return mix(mix(roadRandom(cell), roadRandom(cell + vec2(1., 0.)), f.x),
-            mix(roadRandom(cell + vec2(0., 1.)), roadRandom(cell + vec2(1.)), f.x), f.y);
-        }
+        float roadNoise(vec2 p) { return sharedNoiseAt(p); }
         // Rings that spread where drops land in standing water. Returns the slope of the surface.
         vec2 roadRings(vec2 at) {
           vec2 slope = vec2(0.);

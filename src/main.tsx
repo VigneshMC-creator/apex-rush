@@ -1,5 +1,6 @@
 import {Component, type ReactNode} from "react";
 import {createRoot} from "react-dom/client";
+import {keepAssets} from "./citydrive/DeviceStore";
 import "./style.css";
 import "./drive-ui.css";
 
@@ -16,6 +17,7 @@ class GameBoundary extends Component<{children: ReactNode}> {
     </div>;
   }
 }
+keepAssets();
 const root=createRoot(document.getElementById("root")!);
 // A phone opened as a steering wheel needs none of the 3D game.
 addEventListener("hashchange",()=>{if(location.hash.startsWith("#wheel"))location.reload()});

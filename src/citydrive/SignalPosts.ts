@@ -1,6 +1,7 @@
 import * as T from "three";
 import {mergeGeometries} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {approaches,lightGlsl} from "./TrafficLights";
+import {handOver} from "./OpenWorldBuild";
 import {berlin,crossings,pavement} from "./OpenWorldMap";
 
 type Shader={uniforms:Record<string,{value:unknown}>;vertexShader:string;fragmentShader:string};
@@ -8,12 +9,12 @@ type Shader={uniforms:Record<string,{value:unknown}>;vertexShader:string;fragmen
 const of={steel:0,black:1,line:2,green:3,yellow:4,red:5} as const;
 /** All posts, heads and stop lines in one drawing. */
 export function createSignalPosts(time:{value:number},night:{value:number}){
-  const parts:T.BufferGeometry[]=[];
+  let parts:T.BufferGeometry[]=[];
   const add=(g:T.BufferGeometry,kind:number,across:number,offset:number)=>{
     const plain=g.index?g.toNonIndexed():g;if(plain!==g)g.dispose();plain.deleteAttribute("uv");const n=plain.attributes.position.count,a=new Float32Array(n*3);
     for(let i=0;i<n;i++)a.set([kind,across,offset],i*3);plain.setAttribute("signal",new T.BufferAttribute(a,3));parts.push(plain);
   };
-  for(const a of approaches){
+  const post=(a:typeof approaches[number])=>{
     const yaw=Math.atan2(-a.fx,-a.fz),turn=new T.Matrix4().makeRotationY(yaw),foot=pavement,rx=-a.fz,rz=a.fx;
     // In the frame of a head, +z looks at the driver and +x is the driver's right.
     const place=(g:T.BufferGeometry,x:number,y:number,z:number)=>{g.applyMatrix4(turn);g.translate(x,y,z);return g},put=(g:T.BufferGeometry,kind:number)=>add(g,kind,a.across,a.offset);
@@ -33,8 +34,7 @@ export function createSignalPosts(time:{value:number},night:{value:number}){
       }
     }
     const line=new T.PlaneGeometry(a.reach*2,.38);line.rotateX(-Math.PI/2);put(place(line,a.x,a.y+.035,a.z),of.line);
-  }
-  const geometry=mergeGeometries(parts)!;parts.forEach(p=>p.dispose());geometry.computeBoundingSphere();
+  };
   const material=new T.MeshStandardMaterial({color:"#ffffff",roughness:.6,metalness:0,side:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});material.name="Traffic lights";
   material.onBeforeCompile=(s:Shader)=>{
     s.uniforms.signalTime=time;s.uniforms.signalNight=night;
@@ -46,6 +46,10 @@ export function createSignalPosts(time:{value:number},night:{value:number}){
       }`)
       .replace("#include <emissivemap_fragment>","#include <emissivemap_fragment>\ntotalEmissiveRadiance+=signalTone*signalOn*mix(1.15,1.7,signalNight);");
   };
-  const mesh=new T.Mesh(geometry,material);mesh.name="Traffic lights";mesh.castShadow=false;mesh.receiveShadow=true;mesh.matrixAutoUpdate=false;
-  return {mesh,dispose(){geometry.dispose();material.dispose()}};
+  // One drawing for each crossing. Nothing of them is drawn from further off than a lamp can be made out.
+  const mesh=new T.Group();mesh.name="Traffic lights";const all=[...new Set(approaches.map(a=>a.crossing))].map(id=>{
+    parts=[];for(const a of approaches)if(a.crossing===id)post(a);const geometry=mergeGeometries(parts)!;parts.forEach(p=>p.dispose());geometry.computeBoundingSphere();
+    const one=new T.Mesh(handOver(geometry),material);one.receiveShadow=true;one.matrixAutoUpdate=false;mesh.add(one);return {one,x:crossings[id].x,z:crossings[id].z};
+  });
+  return {mesh,update(x:number,z:number){for(const q of all)q.one.visible=Math.hypot(q.x-x,q.z-z)<430},dispose(){for(const q of all)q.one.geometry.dispose();material.dispose()}};
 }

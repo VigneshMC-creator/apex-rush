@@ -1,3 +1,5 @@
+import {clearLeftovers} from "./Leftovers";
+import {knownTune,rememberTune} from "./Tuning";
 import {graphicsLoad,renderDpr,screenDpr,scaleForBudget,sharpRange,startScale} from "./GraphicsResolution";
 import * as T from "three";
 import {grassKeep} from "./Grass";
@@ -52,6 +54,8 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       const limit=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
       state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean);
       state.scale=Math.max(c.quality==="high"?.82:c.quality==="medium"?.75:.60,startScale(c.quality,width*height*state.pending**2));state.scaleHold=0;
+      // Start where this computer got to last time. What it can do better than that comes back by itself.
+      const known=c.priority==="picture"?undefined:knownTune(signature);if(known){state.scale=Math.min(state.scale,known.scale);c.strain=known.strain;c.tight=known.tight}
       state.frames=state.elapsed=state.cpu=state.samples.length=0;state.gpu=0;
     }
     // Filming only, on a developer's computer: a fixed size, whatever the quality would allow.
@@ -95,7 +99,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       // Checking the whole scene again costs a frame, so do it now and then.
       if(state.calm%6===0)state.warm=null;
       if(state.calm===2||state.calm===23)drawHiddenOnce(gl,scene,camera,()=>display.rehearse(gl,scene,camera,state.scale,c));
-      if(state.calm>=24){setShadersWarming(false);state.settled=performance.now();state.gpu=0}
+      if(state.calm>=24){setShadersWarming(false);state.settled=performance.now();state.gpu=0;clearLeftovers()}
     }
     if(state.calm>=24)setPreparedMap(c.map);
     else if(performance.now()-state.began>=40000){setShadersWarming(false);setPreparedMap(c.map)}
@@ -112,13 +116,14 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     if(state.elapsed<1.2)return;
     const fps=state.frames/state.elapsed,cpu=state.cpu/state.frames;
     controls.current.renderFps=fps;
+    if(c.priority!=="picture"&&state.signature)rememberTune(state.signature,{scale:state.scale,strain:c.strain??0,tight:!!c.tight});
     state.samples.sort((a,b)=>a-b);
     Object.assign(window,{stats:{
       fps,ms:1000/fps,p95:state.samples[Math.floor(.95*state.frames)],cpu,gpu:state.gpu||null,
       dpr:gl.getPixelRatio(),scale:state.scale,drawn:[image.width,image.height],...gl.info.render,...gl.info.memory,
     }});
     // Give up the finest edge smoothing before any sharpness, and take it back late.
-    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),kept=c.priority==="picture",range:[number,number]=[Math.max(base[0],c.quality==="high"?(kept?.85:.70):c.quality==="medium"?(kept?.74:(c.strain??0)>2?.50:.58):.46),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
+    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),kept=c.priority==="picture",range:[number,number]=[Math.max(base[0],c.quality==="high"?(kept?.85:.70):c.quality==="medium"?(kept?.74:(c.strain??0)>2?.42:.58):.46),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
     // Someone who asked for the picture keeps all of it, whatever the frame rate.
     const held=c.priority==="picture";
     if(held){c.tight=false;c.strain=state.hard=state.lean=state.strained=0}
@@ -136,7 +141,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // Something else may only have borrowed the graphics chip. Take the sharpness back later.
     state.easy=state.lean>0&&load<.72&&state.scale>least+(most-least)*.6?state.easy+1:0;
     if(state.easy>5){state.easy=0;state.lean--;const {width,height}=size;state.pending=renderDpr(c.quality,width,height,window.devicePixelRatio||1,8192,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean)}
-    state.strained=!held&&load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased?fps<56:(c.strain??0)>1&&(fps<48&&state.lean<1||fps<22&&state.lean<2))?state.strained+1:0;
+    state.strained=!held&&load>1.05&&state.scale<least+.04&&(c.twoK&&!state.eased?fps<56:(c.strain??0)>1&&(fps<54&&state.lean<2||fps<22&&state.lean<3))?state.strained+1:0;
     if(state.strained>2){
       if(c.twoK&&!state.eased)state.eased=true;else state.lean++;
       const {width,height}=size,native=window.devicePixelRatio||1,full=renderDpr(c.quality,width,height,native,8192,c.weather==="rain-4k",c.twoK,state.eased);
