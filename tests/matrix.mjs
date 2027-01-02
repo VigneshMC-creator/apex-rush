@@ -53,9 +53,12 @@ for (const car of list) {
       if (state.lights !== (time === "night")) fault(where, "headlights " + state.lights); if (weather === "rain" && state.wetness < 0.5) fault(where, "road is dry in the rain");
       if (inside && car !== "mustang" && state.mirror > 3) fault(where, "mirrors have stopped"); if (inside && (Math.abs(state.eye[0]) > 0.8 || state.eye[1] < 0 || state.eye[1] > 1.3)) fault(where, "eyes at " + state.eye.map((n) => n.toFixed(2)));
       // Stop the clock and take three pictures, one drawn frame apart.
-      await page.evaluate(() => window.__hold()); const shots = []; await page.evaluate(() => { for (let k = 0; k < 4; k++) window.__step(0); });
+      await page.evaluate(() => window.__hold()); const shots = []; // Mirrors and the wet road are drawn in turn. Let each catch up with the moment the clock was stopped.
+      await page.evaluate(() => { for (let k = 0; k < 14; k++) window.__step(0); });
       for (let k = 0; k < 3; k++) { shots.push((await page.screenshot({ type: "jpeg", quality: 80 })).toString("base64")); await page.evaluate(() => window.__step(0)); }
-      await page.evaluate(() => window.__free()); const look = await compare(page, shots); rows.push({ car, view: v, time, weather, ...look });
+      await page.evaluate(() => window.__free()); const look = await compare(page, shots);
+      // A flash of lightning brightens one picture in a hundred. A second one a moment later tells.
+      if (weather === "rain" && (v === "chase" || v === "far")) { await page.waitForTimeout(700); look.light = Math.min(look.light, (await compare(page, [(await page.screenshot({ type: "jpeg", quality: 80 })).toString("base64")])).light); } rows.push({ car, view: v, time, weather, ...look });
       if (look.moved > 0.004) fault(where, `flickers: ${(look.moved * 100).toFixed(1)}% of the picture changes while time stands still, within ${look.where}`);
       if (look.light < (time === "night" ? 7 : inside ? 24 : 40) || look.dark > (time === "night" ? 0.8 : 0.45)) fault(where, `too dark: ${look.light.toFixed(0)}, ${(look.dark * 100).toFixed(0)}% black`);
       if (look.white > 0.3) fault(where, `burnt out: ${(look.white * 100).toFixed(0)}% white`);

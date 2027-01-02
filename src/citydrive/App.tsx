@@ -423,7 +423,7 @@ export function App() {
       prepareCabin(c.car).then(()=>{
         if(request.current!==token)return;
         mountCabin(path);
-        return partReady("Cabin");
+        return partReady("Cabin",true);
       }).then(()=>{
         if(request.current!==token)return;
         setCameraStatus("");
@@ -437,7 +437,7 @@ export function App() {
     // Crossing between cabin and outside needs other shaders the first time.
     if(path && cabinMounted.current===path && outside(v)!==outside(c.mode) && !viewPrepared(!outside(v)) && !(c.car==="porsche"&&!exteriorLoaded.current)) {
       setCameraStatus("Preparing view…");
-      void partReady("Cabin").then(()=>{
+      void partReady("Cabin",true).then(()=>{
         if(request.current!==token)return;
         setCameraStatus("");c.mode=v;c.media=c.door=false;setMode(v);
       });

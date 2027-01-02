@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
-import { allReady, createLampWarmup } from "../src/citydrive/ShaderWarmup.ts";
+import { allReady, onCard, createLampWarmup } from "../src/citydrive/ShaderWarmup.ts";
 
 const world = () => { const scene = new T.Scene(), lamp = new T.SpotLight(); lamp.name = "Headlamp"; lamp.visible = false; scene.add(lamp); for (let i = 0; i < 12; i++) { const m = new T.Mesh(new T.BoxGeometry(), new T.MeshStandardMaterial()); scene.add(m); } return { scene, lamp, camera: new T.PerspectiveCamera() }; };
 const card = () => { const seen = [], programs = []; return { seen, info: { programs }, getRenderTarget: () => null, setRenderTarget() {}, compile(o, c, scene) { seen.push(scene.getObjectByName("Headlamp").visible); programs.push({ isReady: () => true }); } }; };
@@ -16,4 +16,7 @@ test("taking the scene apart in the middle does no harm, and the work begins aga
 test("a shader that was thrown away meanwhile is neither waited for nor asked about", () => {
   let asked = 0; const slow = { isReady: () => false }, done = { isReady: () => true }, gone = { isReady() { asked++; return false; } }, programs = [done, slow], waiting = new Set([gone, done, slow]);
   assert.equal(allReady({ info: { programs } }, waiting), false); assert.equal(asked, 0); assert.deepEqual([...waiting], [slow]); programs.pop(); assert.equal(allReady({ info: { programs } }, waiting), true); assert.equal(waiting.size, 0);
+});
+test("pictures that the graphics card has are not handed over again", () => {
+  const has = new Map(), gl = { properties: { get: (t) => has.get(t) ?? {} } }, old = { version: 2 }, changed = { version: 3 }, fresh = { version: 1 }; has.set(old, { __version: 2 }); has.set(changed, { __version: 2 }); assert.deepEqual([old, changed, fresh, { version: 0 }].map((t) => onCard(gl, t)), [true, false, false, false]);
 });

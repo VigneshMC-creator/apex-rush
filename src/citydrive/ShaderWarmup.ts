@@ -51,14 +51,14 @@ function easeShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lamp?:T.Ob
   });
   const seen=new Set<Program>(),batch=lamp?1:3;let drained=false,rest=0;
   return {
-    /** Starts the next few. True once every shader has been started and is finished. */
-    step(){
+    /** Starts the next few, or many at once when somebody waits for them. True once every shader has been started and is finished. */
+    step(hurry=false){
       const before=gl.getRenderTarget(),mask=camera.layers.mask,shown=!!cabin?.visible,known=gl.info.programs?.length??0;
       if(todo.length){
         // One at a time for the lamp: the driver gets to finish each before it is given another.
         if(lamp){if(seen.size){if(!allReady(gl,seen))return false;rest=3}if(rest-->0)return false}
         gl.setRenderTarget(small);if(cabin)cabin.visible=want;camera.layers.enable(heroLayer);const glows=!!lamp?.visible;if(lamp)lamp.visible=lit;
-        try{const from=performance.now();while(todo.length&&performance.now()-from<3&&(gl.info.programs?.length??0)-known<batch){const o=todo.pop()!;const family=o.children;o.children=[];try{gl.compile(o,camera,scene)}finally{o.children=family}}}
+        try{const from=performance.now();while(todo.length&&performance.now()-from<(hurry?9:3)&&(gl.info.programs?.length??0)-known<(hurry?10:batch)){const o=todo.pop()!;const family=o.children;o.children=[];try{gl.compile(o,camera,scene)}finally{o.children=family}}}
         finally{camera.layers.mask=mask;if(cabin)cabin.visible=shown;if(lamp)lamp.visible=glows;gl.setRenderTarget(before)}
         if(lamp)for(const p of ((gl.info.programs??[]) as unknown as Program[]).slice(known))seen.add(p);
         return false;
@@ -96,15 +96,20 @@ export const setPreparedMap=(map:string)=>{readyFor=map};
 export const shadersWarming=()=>warming;
 export const setShadersWarming=(value:boolean)=>{warming=value};
 
-type Wait={name:string;promise:Promise<void>;done:()=>void;since:number;warm?:ReturnType<typeof easeShaders>;compiled?:boolean;textures?:T.Texture[]};
+type Wait={name:string;promise:Promise<void>;done:()=>void;since:number;
+  /** Somebody has pressed the key and looks at "Preparing view". Then speed comes before a perfectly even picture. */
+  hurry?:boolean;warm?:ReturnType<typeof easeShaders>;compiled?:boolean;textures?:T.Texture[]};
 const waits:Wait[]=[];let beat=0;
 /** Resolves once the named part of the scene can be shown without a stall. */
-export function partReady(name:string){
+export function partReady(name:string,hurry=false){
   // Whoever asks while the part is being prepared waits for the same work.
-  const same=waits.find(w=>w.name===name);if(same)return same.promise;
+  const same=waits.find(w=>w.name===name);if(same){same.hurry||=hurry;return same.promise}
   let done=()=>{};const promise=new Promise<void>(resolve=>{done=resolve});
-  waits.push({name,promise,done,since:performance.now()});return promise;
+  waits.push({name,promise,done,since:performance.now(),hurry});return promise;
 }
+/** Whether the graphics card has this picture already. Going through all of a cabin's pictures again at every change
+ * of light kept people waiting for fourteen seconds. */
+export const onCard=(gl:{properties:{get(o:unknown):unknown}},t:T.Texture)=>t.version>0&&(gl.properties.get(t) as {__version?:number}).__version===t.version;
 /** Called once a frame. Prepares newly loaded parts while the drive goes on:
  * shaders compile side by side and pictures go to the graphics card one at a time. */
 export function prepareParts(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
@@ -121,14 +126,14 @@ export function prepareParts(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
       for(const m of Array.isArray(material)?material:material?[material]:[])
         for(const v of Object.values(m)){
           const t=v as T.Texture|null;
-          if(t?.isTexture&&t.image&&!(t as T.CubeTexture).isCubeTexture&&!(t as unknown as {isRenderTargetTexture?:boolean}).isRenderTargetTexture)found.add(t);
+          if(t?.isTexture&&t.image&&!(t as T.CubeTexture).isCubeTexture&&!(t as unknown as {isRenderTargetTexture?:boolean}).isRenderTargetTexture&&!onCard(gl,t))found.add(t);
         }
     });
     w.textures=[...found];return;
   }
   // A large picture takes the card longer than a frame, so the drive gets a few frames between two.
-  if(w.textures?.length&&!late){if(beat++%4===0)gl.initTexture(w.textures.pop()!);return}
-  if(!w.compiled&&!late&&w.warm!.step())w.compiled=true;
+  if(w.textures?.length&&!late){if(beat++%4===0||w.hurry)gl.initTexture(w.textures.pop()!);return}
+  if(!w.compiled&&!late&&w.warm!.step(w.hurry))w.compiled=true;
   if(late||w.compiled){if(late)w.warm?.cancel();waits.shift();w.done()}
 }
 
