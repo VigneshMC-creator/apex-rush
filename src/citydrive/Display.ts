@@ -1,5 +1,6 @@
 import {paneFor,wrap,bow} from "./Windshield";
 import {wipers,wiperGlsl,aspect} from "./Wipers";
+import {LensWater} from "./LensWater";
 import {badGlsl,dither} from "./SafeShading";
 import {skyDirection} from "./SkyDirection";
 import {mostMovers,movers,settleMovers} from "./Movers";
@@ -58,12 +59,12 @@ export function createDisplay(){
     // The part of the screen the player's car covers and how far it reaches, so it never smears.
     ownBox:{value:new T.Vector4()},ownFar:{value:0},ownSpace:{value:new T.Matrix4()},ownSize:{value:new T.Vector3()},
     // Exposure follows the light like an eye, and the grade gives the picture its look.
-    expose:{value:1},look_:{value:1},dusk:{value:0},moment_:{value:0},daylit:{value:0},bounce:{value:new T.Color(0,0,0)},
+    expose:{value:1},look_:{value:1},dusk:{value:0},lens_:{value:new T.Vector4()},lensTime:{value:0},lensWide:{value:16/9},moment_:{value:0},daylit:{value:0},bounce:{value:new T.Color(0,0,0)},
   };
   /** The car, remembered: looking through a thousand names for it every frame takes time. */
   let rigAt:T.Object3D|null=null;
   let target:T.WebGLRenderTarget|undefined,hero:T.WebGLRenderTarget|undefined,beat=0;
-  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();let drawnAt=0,fresh=true,kick=0,glassWet=0,glassClock=0;const inverse1=new T.Matrix4();
+  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();const water=new LensWater();let drawnAt=0,fresh=true,kick=0,glassWet=0,glassClock=0;const inverse1=new T.Matrix4();
   const probe=new T.Vector3(),corner=new T.Vector3(),clear=new T.Color(),box=new T.Vector4(),lens0=new T.Matrix4(),inverse0=new T.Matrix4(),cut=new T.Matrix4();
   // The car is drawn from a small scene of its own, which borrows the car, the
   // lights and the smoke. A second look at the whole world would cost time, and
@@ -80,7 +81,7 @@ export function createDisplay(){
       uniform sampler2D source;uniform vec2 texels;uniform float sharp,strength,rush,glow,shade;uniform mat4 travel;uniform sampler2D near,wide;
       uniform mat4 worldBack,previousView;uniform vec4 mist,glass;uniform vec3 mistColor;uniform float strokes,aoEnabled;uniform vec4 wipe;uniform sampler2D beads;uniform mat4 glassFromClip,glassToView;uniform vec3 glassEye,glassLight;uniform vec4 glassShape;uniform vec2 glassWidth;uniform sampler2D ao;
       uniform int movingCount;uniform vec4 movingAt[${mostMovers}],movingWay[${mostMovers}],movingHere[${mostMovers}];uniform vec2 movingTurn[${mostMovers}];
-      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;uniform vec4 ownBox;uniform float ownFar,expose,look_,dusk,moment_,daylit;uniform vec3 bounce;uniform mat4 ownSpace;uniform vec3 ownSize;
+      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;uniform vec4 ownBox;uniform vec4 lens_;uniform float lensTime,lensWide;uniform float ownFar,expose,look_,dusk,moment_,daylit;uniform vec3 bounce;uniform mat4 ownSpace;uniform vec3 ownSize;
       ${badGlsl}
       // Film colour: cool shade and warm light, leaves less vivid than a screen would
       // like them, and a gentle curve that holds on to both ends.
@@ -129,6 +130,32 @@ export function createDisplay(){
         return q>1.25?vec4(0.):vec4(local,(1.-smoothstep(.80,1.12,q))*smoothstep(.4,1.1,age),q);
       }
       float covered(vec2 p){vec2 h=(p-heroAt.xy)/max(heroAt.zw,vec2(1e-4));return heroAt.z<=0.||h.x<0.||h.y<0.||h.x>1.||h.y>1.?0.:look(hero,h*heroUse).a;}
+      // One drop on the glass right before the eye: a small lens with the scene upside down in it.
+      vec3 throughDrop(vec3 col,vec4 drop,float much){
+        if(drop.z<.01||much<.01)return col;
+        vec2 at=clamp(v-drop.xy*(.25+.75*drop.w)*vec2(.07,.13),vec2(.004),vec2(.996));vec3 c=textureLod(beads,at,0.).rgb;
+        float rim=smoothstep(.40,1.02,drop.w);c*=1.-.46*rim*smoothstep(-.9,.7,drop.y);
+        vec2 spot=drop.xy-vec2(-.32,.44);c+=glassLight*(.40*exp(-dot(spot,spot)*22.)+.10*rim*smoothstep(.1,.9,-drop.y));
+        return mix(col,c,drop.z*much);
+      }
+      vec3 wetView(vec3 col){
+        vec2 q=vec2(v.x*lensWide,v.y);float keep_=1.-.80*covered(v),outer=smoothstep(.14,.50,length((v-.5)*vec2(1.08,1.)));
+        // Rain: two sets of drops take turns, so the glass is never bare and never changes all at once.
+        if(lens_.x>.01)for(int i=0;i<2;i++){
+          float k=float(i),t=lensTime+k*5.,age=mod(t,10.),pass=floor(t/10.)+k*31.;
+          vec4 d=dropField(q+vec2(k*.37,age*age*.0009),i==0?8.:15.,.26,age,pass,vec2(.05,.21),.50);
+          col=throughDrop(col,d,lens_.x*outer*keep_*(1.-smoothstep(7.8,10.,age)));
+        }
+        // A burst: the whole view swims for a moment, then the water breaks up into drops and runs off.
+        float left_=lens_.z*exp(-lens_.y*1.15);
+        if(left_>.02){
+          float run=lens_.y*lens_.y*.055,sheet=left_*exp(-lens_.y*3.6)*.72;vec2 n_=vec2(sin(q.y*19.+lens_.w*3.+sin(q.x*11.)*2.),cos(q.x*17.+lens_.w*5.+sin(q.y*9.+lens_.y*3.)*2.));
+          col=mix(col,textureLod(beads,clamp(v+n_*.016*sheet,0.,1.),.6).rgb,min(.85,sheet*1.35)*(.12+.88*keep_));
+          col=throughDrop(col,dropField(q+vec2(.13,run),7.,40.,lens_.y+.06,lens_.w,vec2(.10,.30),.62),left_*keep_);
+          col=throughDrop(col,dropField(q+vec2(.71,run*1.7),16.,26.,lens_.y+.05,lens_.w+40.,vec2(.09,.28),.72),left_*keep_);
+        }
+        return col;
+      }
       // Inside the car's own box, measured in the car's space. The road under it is not part of it.
       bool own_(vec2 p){
         if(ownFar<=0.||p.x<ownBox.x||p.y<ownBox.y||p.x>ownBox.z||p.y>ownBox.w)return false;
@@ -266,6 +293,12 @@ export function createDisplay(){
                 col=mix(col,lens,drop.z*wet*.96);
               }
             }
+            float hitAge=lens_.y,left_=lens_.z*exp(-hitAge*.9);
+            if(left_>.02){vec3 past=rained(p);if(past.x>=hitAge){
+              float sheet=left_*exp(-hitAge*2.4);vec2 n_=vec2(sin(p.y*23.+lens_.w*3.+sin(p.x*13.)*2.),cos(p.x*19.+lens_.w*5.+sin(p.y*11.)*2.));
+              col=mix(col,textureLod(beads,clamp(v+n_*.018*sheet,0.,1.),.6).rgb,min(.94,sheet*1.7));
+              col=throughDrop(col,dropField(p+vec2(.13,hitAge*hitAge*.05),16.,40.,hitAge+.06,lens_.w,vec2(.10,.30),.72),left_);
+            }}
             if(wipe.z>0.||glass.x>.01){
               vec3 arm=bladesAt(p,way);
               if(wipe.z>0.)col=mix(col,textureLod(beads,clamp(v+vec2(.0,.03),0.,1.),1.).rgb*1.06,arm.z*.72*glass.x);
@@ -294,6 +327,7 @@ export function createDisplay(){
             }
           }
         }
+        if(within<.5&&(lens_.x>.01||lens_.z*exp(-lens_.y*1.15)>.02))col=wetView(col);
         if(bad_(col))col=vec3(.05);
         // Light spreads softly around lamps, close in and far out.
         if(glow>.001)col+=(look(near,v).rgb*.55+look(wide,v).rgb*.45)*glow;
@@ -642,7 +676,10 @@ export function createDisplay(){
       // In full daylight nothing outshines the sky, so the soft halos are left out with their five passes.
       u.glow.value=c.quality==="low"?0:c.time==="night"?.72:c.time==="evening"?.44:c.weather==="clear"&&!nitro&&!c.lights?(sunSeen(lens,c)?.16:0):.22;
       if(u.glow.value)halo(gl);
-      if(u.glass.value.w>.5){gl.setRenderTarget(beadView);shrinkQuad.render(gl);gl.setRenderTarget(null)}
+      // Water on the view itself. A photo mode picture and the film camera stay dry.
+      water.step(frameTime,{raining:wet&&!((c.sheltered??0)>.5),wetness:wet?s?.wetness??1:0,speed:Math.abs(s?.speed??0),x:s?.x??0,z:s?.z??0,traffic:s?.traffic});
+      const dry=c.mode==="cinema"||c.quality==="low";u.lens_.value.set(dry||inside?0:water.wet,water.age,dry?0:water.force,water.serial);u.lensTime.value=water.time;u.lensWide.value=size.x/Math.max(1,size.y);
+      if(u.glass.value.w>.5||u.lens_.value.x>.01||u.lens_.value.z*Math.exp(-water.age)>.02){gl.setRenderTarget(beadView);shrinkQuad.render(gl);gl.setRenderTarget(null)}
       // At 2K the screen has pixels enough that stepped edges barely show.
       u.lean.value=1;
       u.sharp.value=.25+.15*(1-scale);

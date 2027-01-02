@@ -59,6 +59,7 @@ import {PhoneWheel} from "./PhoneWheel";
 import {PhoneWheelPanel} from "./PhoneWheelPanel";
 import { neonColors, weatherOptions, restore, save, storedTwoK,storedPriority,storePriority,priorityFor,saveForGood, storeTwoK, type Settings ,storedGearbox,storeGearbox,fixedLook} from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
+import { WeatherClock, nextWeather } from "./WeatherClock";
 /** Its own component, so that new scenery on the way does not redraw the whole page. */
 function Preparing({controls}:{controls:{current:Controls}}){
   const [busy,setBusy]=useState(false);
@@ -538,6 +539,11 @@ export function App() {
     // A rain sensor starts and stops the wipers, and J still overrides it.
     setWipers(controls.current.wipers=isWet(v));
   }
+  // The weather turns by itself, except in a race, in a shared drive or while the menu is open.
+  const turnWeather=useRef(()=>{}),weatherClock=useRef(new WeatherClock());
+  turnWeather.current=()=>{const c=controls.current,now=c.weather;if(friends.sceneLocked||draft.size)return;changeWeather(nextWeather(now,Math.random(),!!c.sandy))};
+  useEffect(()=>{weatherClock.current.reset()},[weather]);
+  useEffect(()=>{let last=performance.now();const timer=setInterval(()=>{const now=performance.now(),gone=(now-last)/1000;last=now;if(weatherClock.current.tick(gone,menu||document.hidden||!!friends.sceneLocked))turnWeather.current()},1000);return ()=>clearInterval(timer)},[menu,friends.sceneLocked]);
   function changeCar(next:Controls["car"]){
     const view=controls.current.mode;
     controls.current.car=next;setCar(next);setPaint(controls.current.paint[next]);setWheels(controls.current.wheels?.[next]??originalWheels);
@@ -735,7 +741,7 @@ export function App() {
             <Group title="Weather" wide><Segment label="Weather" disabled={sceneLocked}
               options={(Object.entries(weatherOptions) as [Settings["weather"],string][]).filter(([v])=>v!=="sandstorm"||map==="dunes")} {...hold("weather",weather,changeWeather)}/></Group>
             <Group title="Go to" wide>
-              <p className="menu-hint">One world, 64 square kilometres. Every place below is joined by road, so you can also simply drive there.</p>
+              <p className="menu-hint">One world, 105 square kilometres. Every place below is joined by road, so you can also simply drive there.</p>
               <div className="region-cards places" role="group" aria-label="Places">{openPlaces.map(p=>
                 <button key={p.name} disabled={sceneLocked} onClick={()=>{if(controls.current.map!=="kaido")controls.current.travel?.("kaido");fastTravel(controls.current,p);setMenu(false)}}><strong>{p.name}</strong><small>{p.note}</small></button>)}</div>
             </Group>

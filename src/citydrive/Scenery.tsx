@@ -1,3 +1,4 @@
+import { useFrame } from "@react-three/fiber";
 import {skyDirection} from "./SkyDirection";
 import {naturalGround} from "./NaturalGround";
 import {natureScans,useScans} from "./Scans";
@@ -237,7 +238,7 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
       moonMap:{value:moonMap},
       night: {value:false}, evening: { value: false },
       overcast: { value: false },dusty:{value:false},lightDirection:{value:new T.Vector3()},
-      noiseMap: { value: clouds },glow:skyGlow,flash:lightning,
+      noiseMap: { value: clouds },glow:skyGlow,flash:lightning,hour:{value:0},
     }),
     [clouds,moonMap],
   );
@@ -246,6 +247,7 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
     uniforms.overcast.value = overcast;uniforms.dusty.value=dusty;
     uniforms.lightDirection.value.set(...skyDirection(night?"night":sunset?"evening":"day")).normalize();
   }, [uniforms, night, sunset, overcast,dusty]);
+  useFrame(({clock})=>{uniforms.hour.value=clock.elapsedTime%7200});
   return (
     <mesh renderOrder={900} frustumCulled={false}>
       <sphereGeometry args={[1, 40, 24]} />
@@ -266,6 +268,43 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
           uniform sampler2D noiseMap;
           uniform bool overcast,dusty;
           uniform vec3 lightDirection;
+          uniform float hour;
+          // Five sizes of noise, each turned against the last, so that no grid shows.
+          float puffs(vec2 p){
+            float sum=0.,part=.5;mat2 turn=mat2(.80,.60,-.60,.80);
+            for(int i=0;i<5;i++){sum+=texture2D(noiseMap,p).r*part;p=turn*p*2.13+.37;part*=.5;}
+            return sum/.96875;
+          }
+          // The sky of a clear evening: red at the horizon, then orange, yellow and a pale green up to
+          // blue. Across from the sun lies the grey shadow of the earth with a band of pink above it.
+          vec3 dusk(vec3 d,vec3 sun,float dist,out float cover){
+            float y=max(d.y,0.),side=dot(normalize(d.xz+1e-4),normalize(sun.xz))*.5+.5,near_=smoothstep(.25,1.,side);
+            vec3 warm=mix(vec3(1.18,.37,.15),vec3(1.26,.62,.25),smoothstep(.0,.055,y));warm=mix(warm,vec3(.98,.72,.42),smoothstep(.04,.15,y));
+            warm=mix(warm,vec3(.50,.57,.54),smoothstep(.12,.30,y));warm=mix(warm,vec3(.17,.29,.52),smoothstep(.24,.52,y));
+            vec3 cold=mix(vec3(.25,.27,.40),vec3(.64,.41,.48),smoothstep(.015,.10,y));cold=mix(cold,vec3(.40,.38,.56),smoothstep(.10,.25,y));cold=mix(cold,vec3(.15,.23,.47),smoothstep(.20,.50,y));
+            vec3 col=mix(mix(cold,warm,near_),vec3(.055,.12,.32),smoothstep(.45,1.,y));
+            col=mix(col,col*vec3(1.02,.80,.62),exp(-dist*1.4)*.9);col+=vec3(.90,.36,.10)*exp(-dist*3.2)*.40+vec3(1.2,.58,.20)*exp(-dist*11.);
+            vec2 flat_=d.xz/(y+.13),toSun=normalize(sun.xz);float fire=exp(-dist*1.55);
+            // High up, thin ice clouds combed by the wind. They catch the last light first.
+            vec2 comb=vec2(dot(flat_,vec2(.86,.51)),dot(flat_,vec2(-.51,.86)));comb.y+=.55*texture2D(noiseMap,comb*.016+.2).r;
+            float feather=puffs(comb*vec2(.011,.030)+vec2(hour*.00035,.3)),veil=smoothstep(.47,.74,feather)*smoothstep(.05,.24,y)*(1.-.45*smoothstep(.6,1.,y));
+            col=mix(col,mix(vec3(.60,.38,.50),vec3(1.15,.52,.30),clamp(fire*1.5,0.,1.)),veil*.50);
+            // Lower, a field of small heaps. The side towards the sun glows, the other is mauve and grey.
+            vec2 deck=flat_*.026+vec2(hour*.0006,.11);float heap=puffs(deck),lee=puffs(deck+toSun*.016),body=smoothstep(.515,.625,heap+.10*(texture2D(noiseMap,deck*.45).r-.5))*smoothstep(.035,.13,y)*(1.-smoothstep(.70,1.,y));
+            float lit=clamp(.42+(heap-lee)*6.5,0.,1.),thin=1.-smoothstep(.0,.9,body);
+            vec3 shade=mix(vec3(.24,.24,.35),vec3(.38,.23,.25),clamp(fire*1.4,0.,1.)),glow_=mix(vec3(.78,.42,.44),vec3(1.30,.55,.20),clamp(fire*1.6,0.,1.));
+            col=mix(col,mix(shade,glow_,lit)+glow_*thin*fire*.55,body*.90);
+            // Long dark bars lie on the horizon, with a burning lower edge.
+            float turn_=atan(d.x,-d.z),bar=puffs(vec2(turn_*.10+hour*.0002,y*1.9+.63)),bars=smoothstep(.50,.60,bar)*smoothstep(.006,.03,y)*(1.-smoothstep(.09,.17,y));
+            float edge=smoothstep(.50,.53,bar)*(1.-smoothstep(.53,.58,bar));col=mix(col,mix(vec3(.30,.27,.40),vec3(.46,.24,.24),near_),bars*.72);col+=vec3(1.1,.48,.18)*edge*bars*near_*near_*.7;
+            cover=max(body,bars*.8);
+            // Wide, soft beams through the gaps, hardly there.
+            vec3 across=normalize(cross(sun,vec3(0.,1.,0.)));vec2 fan=normalize(vec2(dot(d,across),dot(d,cross(across,sun)))+1e-4);
+            col+=vec3(.90,.50,.24)*smoothstep(.42,.72,texture2D(noiseMap,fan*.05+.32).r*.7+texture2D(noiseMap,fan*.13+.71).r*.3)*exp(-dist*3.2)*smoothstep(.04,.2,dist)*.16*(1.-cover);
+            // The sun itself, with a soft rim instead of a cut edge.
+            col+=vec3(15.,8.6,3.2)*(1.-smoothstep(.021,.031,dist))*(1.-.72*cover)+vec3(2.2,1.1,.42)*exp(-dist*26.)*(1.-.5*cover);
+            return col;
+          }
           void main() {
             vec3 d = normalize(direction);
             float y = max(d.y, 0.0);
@@ -297,20 +336,15 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
             }
             vec3 sun = lightDirection;
             float dist = distance(d, sun);
-            vec3 col = evening
-              ? mix(vec3(1.38, .45, .17), vec3(.084, .092, .25), smoothstep(.08, .48, y))
+            float cover = 0.;
+            vec3 col = evening ? dusk(d, sun, dist, cover)
               : mix(vec3(.42, .60, .82), vec3(.055, .185, .53), 1. - pow(max(0., 1. - y), 2.6));
             vec2 uv = d.xz / (y + .38) * .037 + vec2(.19, .54);
             float cloud = texture2D(noiseMap, uv).r * .57
               + texture2D(noiseMap, uv * 2.71 + .17).r * .27
               + texture2D(noiseMap, uv * 7.38).r * .12
               + texture2D(noiseMap, uv * 16.7).r * .04;
-            float cover = smoothstep(.48, .67, cloud) * smoothstep(.023, .19, y);
-            vec3 cloudTint = evening
-              ? mix(vec3(.34, .23, .32), vec3(.95, .49, .29), exp(-dist * 2.9))
-              : mix(vec3(.47, .56, .66), vec3(.91, .94, .96), smoothstep(.46, .73, cloud));
-            if (evening) col = mix(col, cloudTint, cover * .69);
-            else {
+            if (!evening) {
               // Thin wind-drawn cirrus and one old contrail on a clean blue sky.
               float veil = texture2D(noiseMap, uv * vec2(.55, 2.1) + .31).r * .62 + texture2D(noiseMap, uv * vec2(1.9, 8.6)).r * .26 + texture2D(noiseMap, uv * vec2(5.2, 21.)).r * .12;
               cover = smoothstep(.52, .88, veil) * smoothstep(.03, .3, y) * .34;
@@ -327,15 +361,8 @@ export function DrivingSky({ night, sunset, overcast = false,dusty=false }: { ni
               col = mix(col, mix(vec3(.50, .58, .69), vec3(1.34, 1.30, 1.22), lit), body * .94);
               cover = max(cover, body);
             }
-            col += (evening ? vec3(.95, .51, .21) : vec3(.63, .55, .36))
-              * exp(-dist * (evening ? 11. : 8.));
-            if(evening){
-              float cirrus=texture2D(noiseMap,uv*vec2(1.6,9.)).r;
-              col+=vec3(.64,.22,.1)*smoothstep(.52,.77,cirrus)*smoothstep(.04,.18,y);
-              col+=vec3(1.9,.79,.17)*exp(-dist*13.);
-              col+=vec3(13.,7.8,2.8)*(1.-smoothstep(.024,.028,dist));
-            }
             if (!evening) {
+              col += vec3(.63, .55, .36) * exp(-dist * 8.);
               // Angular streaks in the sky shader avoid a separate full-screen lighting pass.
               vec3 tangent = normalize(cross(sun, vec3(0., 1., 0.)));
               vec3 up = cross(tangent, sun);

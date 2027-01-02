@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --experimental-strip-types --test tests/game.test.mjs tests/open-world.test.mjs tests/handling.test.mjs tests/wild.test.mjs tests/levels.test.mjs tests/feel.test.mjs tests/comfort.test.mjs tests/traffic.test.mjs tests/world.test.mjs tests/accident.test.mjs",
+    "test": "node --experimental-strip-types --test tests/game.test.mjs tests/open-world.test.mjs tests/handling.test.mjs tests/wild.test.mjs tests/levels.test.mjs tests/feel.test.mjs tests/comfort.test.mjs tests/traffic.test.mjs tests/world.test.mjs tests/accident.test.mjs tests/body.test.mjs tests/panels.test.mjs tests/lens.test.mjs tests/weather.test.mjs",
     "postbuild": "node scripts/pack.mjs"
   },
   "dependencies": {

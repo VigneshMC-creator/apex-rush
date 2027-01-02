@@ -1,4 +1,5 @@
 import * as T from "three";
+import {smoothNormals} from "./PanelSmoothing";
 
 export function automotivePaint(source: T.MeshStandardMaterial) {
   return new T.MeshPhysicalMaterial({
@@ -18,7 +19,7 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     roughness: 0.24,
     metalness: source.vertexColors ? 0.34 : 0.56,
     clearcoat: 1,
-    clearcoatRoughness: 0.014,
+    clearcoatRoughness: 0.030,
     envMapIntensity: 2.12,
   });
 }
@@ -264,22 +265,11 @@ const polished=new WeakSet<T.BufferGeometry>();
 export function smoothPaintSeams(geometry:T.BufferGeometry){
   const {position:p,normal:n}=geometry.attributes;
   if(!p||!n||polished.has(geometry)||geometry.morphAttributes.normal)return;
-  polished.add(geometry);
-  const first=new Map<number,number>();
-  const left=new T.Vector3(),right=new T.Vector3();
-  let changed=false;
-  for(let i=0;i<p.count;i++){
-    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
-    const hash=Math.imul(Math.round(x*4096),73856093)^Math.imul(Math.round(y*4096),19349663)^Math.imul(Math.round(z*4096),83492791);
-    const j=first.get(hash);
-    if(j===undefined){first.set(hash,i);continue}
-    if(x!==p.getX(j)||y!==p.getY(j)||z!==p.getZ(j))continue;
-    left.fromBufferAttribute(n,j).normalize();right.fromBufferAttribute(n,i).normalize();
-    const dot=left.dot(right);
-    if(dot<.978||dot>.999999)continue;
-    left.add(right).normalize();
-    n.setXYZ(j,left.x,left.y,left.z);n.setXYZ(i,left.x,left.y,left.z);
-    changed=true;
-  }
-  if(changed)n.needsUpdate=true;
+  polished.add(geometry);const count=p.count,at=new Float32Array(count*3),way=new Float32Array(count*3);
+  for(let i=0;i<count;i++){at[i*3]=p.getX(i);at[i*3+1]=p.getY(i);at[i*3+2]=p.getZ(i);const x=n.getX(i),y=n.getY(i),z=n.getZ(i),l=Math.hypot(x,y,z)||1;way[i*3]=x/l;way[i*3+1]=y/l;way[i*3+2]=z/l}
+  const index=geometry.index?.array??Uint32Array.from({length:count},(_,i)=>i);
+  // Every model has a unit of its own. A car is about four and a half metres long.
+  let low=1e9,high=-1e9;for(let k=0;k<3;k++){let a=1e9,b=-1e9;for(let i=k;i<at.length;i+=3){if(at[i]<a)a=at[i];if(at[i]>b)b=at[i]}if(b-a>high-low){low=a;high=b}}
+  const even=smoothNormals(at,way,index,(high-low)/4.5*.065),fine=new Int16Array(count*3);for(let i=0;i<fine.length;i++)fine[i]=Math.round(even[i]*32767);
+  geometry.setAttribute("normal",new T.BufferAttribute(fine,3,true));
 }

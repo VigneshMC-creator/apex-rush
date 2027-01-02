@@ -6,7 +6,7 @@ import {trackHeading,bendPreview,followShot,seatedEye} from "./CameraSpring";
 import {createCinema} from "./CinemaCamera";
 import {paneFor} from "./Windshield";
 import {FrontWindshield} from "./FrontWindshield";
-import {fuelPumpAt,fuelStationNear,roofAt} from "./OpenWorldMap";
+import {desertMask,fuelPumpAt,fuelStationNear,roofAt} from "./OpenWorldMap";
 import {beamDip} from "./HeadBeam";
 import type {MotionBlur} from "./settings";
 import {smoothTilt,steeringInput,type DriveButtons} from "./Steering";
@@ -63,6 +63,7 @@ import { PlayerVehicle } from "./PlayerVehicle";
 
 import { TireEffects } from "./TireEffects";
 import { AirFlow } from "./AirFlow";
+import { BodyMotion, springsOf } from "./BodyMotion";
 import { ExhaustFlames } from "./ExhaustFlames";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
@@ -107,6 +108,8 @@ export type Controls = {
   tight?: boolean;
   /** How much is left out because the graphics chip cannot keep up: 0 nothing, 1 the traced shade, 2 also some grass. */
   strain?: number;
+  /** The car is in the desert, where sand can fly. */
+  sandy?: boolean;
   /** What gives way when the graphics chip cannot keep up: detail, or the frame rate. */
   priority?: Priority;
   steerHelp?: HelpLevel;
@@ -197,6 +200,7 @@ function DriveSceneImpl({
     blink = useRef(-1),
     previousSignalStart = useRef(0),
     beamTarget = useRef<T.Object3D>(null),
+    alive = useRef({motion:new BodyMotion(),beat:0,rough:.1}),
     ready = useRef(false),
     last = useRef(0),
     timer = useRef(0),
@@ -433,6 +437,15 @@ function DriveSceneImpl({
       // The body rides on its own springs. The road only pushes at the wheels.
       g.position.set(x, 0.72 + T.MathUtils.lerp(s.previousRideHeight, s.rideHeight, a0), z);
       g.rotation.set(T.MathUtils.lerp(s.previousPitch, s.pitch, a0), yaw, T.MathUtils.lerp(s.previousRoll, s.roll, a0), "YXZ");
+      // On top of that the body lives on its springs. Every wheel finds the road again by itself.
+      const live=alive.current,sprung=springsOf(vehicleSpecs[car].height,car);
+      if(s.crashed)live.motion.reset();
+      else{
+        if(live.beat++%8===0){const ground=roadSurface(map,x,z,s.rideHeight);c.sandy=map==="kaido"&&desertMask(x,z)>.3;live.rough=ground==="asphalt"?.10:ground==="concrete"?.15:.85}
+        const along=-(s.vx*Math.sin(yaw)+s.vz*Math.cos(yaw)),revs=Math.min(1,s.rpm/7500);
+        live.motion.step(Math.min(dt,.1),sprung,{speed:along,sway:s.sway,ride:g.position.y,rough:live.rough,revs,gas:s.throttle,engine:c.engine});
+        g.rotation.x+=live.motion.pitch;g.rotation.z+=live.motion.roll+live.motion.tremble(sprung,revs,s.throttle,along,c.engine);g.position.y+=live.motion.heave;
+      }
       if(s.crashed&&(s.tumble.busy||Math.abs(s.tumble.roll)>.01)){
         // Turned about the middle of the body, which rides on whichever corner is lowest.
         const own=vehicleSpecs[car],roll=s.tumble.roll,mid=s.tumble.raised({half:own.halfWidth,tall:own.height,mass:1})+own.height/2,arm=.72-own.height/2;

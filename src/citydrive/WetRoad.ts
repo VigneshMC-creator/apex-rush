@@ -236,6 +236,9 @@ export function roadFinish(
         float asphaltSpecular = mix(.27, mix(1., mix(.34, .92, water), roadRain), roadWetness);
         material.specularColor *= asphaltSpecular;
         material.specularF90 *= asphaltSpecular;`)
+      // A low sun on asphalt is a broad, soft sheen. Without this its middle burns out to a white patch.
+      .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
+        reflectedLight.directSpecular /= 1. + dot(reflectedLight.directSpecular, vec3(.333)) * mix(2.6, .35, roadWetness);`)
       .replace(
         "#include <normal_fragment_maps>",
         `#if defined(USE_NORMALMAP_TANGENTSPACE) && defined(USE_MAP)

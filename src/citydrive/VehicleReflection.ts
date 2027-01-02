@@ -6,7 +6,9 @@ import {badGlsl} from "./SafeShading";
 /** The live picture of the surroundings that lacquer and glass mirror. Two are kept
  * so one can fade into the next, and each remembers where it was taken. */
 const mirror={mirrorA:{value:null as T.CubeTexture|null},mirrorB:{value:null as T.CubeTexture|null},mirrorMix:{value:0},mirrorOn:{value:0},
-  mirrorFromA:{value:new T.Vector3()},mirrorFromB:{value:new T.Vector3()}};
+  mirrorFromA:{value:new T.Vector3()},mirrorFromB:{value:new T.Vector3()},
+  /** The open sky overhead. It keeps a line of light on the lacquer even under dark trees. */
+  mirrorSky:{value:new T.Color(0,0,0)}};
 const coated=new WeakSet<T.Material>();
 /** A sharp mirror for the outermost surface. Reflections slide along the panels
  * as the car passes the scenery, instead of being painted onto them. */
@@ -17,7 +19,8 @@ export function mirrorCoat(material:T.MeshStandardMaterial){
   material.onBeforeCompile=(s,gl)=>{
     compile.call(material,s,gl);Object.assign(s.uniforms,mirror);
     s.fragmentShader=s.fragmentShader.replace("#include <common>",`#include <common>
-      uniform samplerCube mirrorA,mirrorB;uniform float mirrorMix,mirrorOn;uniform vec3 mirrorFromA,mirrorFromB;
+      uniform samplerCube mirrorA,mirrorB;uniform float mirrorMix,mirrorOn;uniform vec3 mirrorFromA,mirrorFromB,mirrorSky;
+      float overhead(float up){return smoothstep(.10,.80,up);}
       ${badGlsl}
       vec3 mirrored(samplerCube map,vec3 r,vec3 from){
         // Trees and barriers stand near the car, the sky does not.
@@ -38,12 +41,13 @@ export function mirrorCoat(material:T.MeshStandardMaterial){
         // way reads and blends a dozen texels for each and costs far more.
         vec3 out_=inverseTransformDirection(geometryNormal,viewMatrix);
         // Lacquer mirrors more of the sky, but the colour below is not lit by more of it: that washes it out.
-        iblIrradiance+=PI*soft(out_,6.6)*min(envMapIntensity,1.62);
+        iblIrradiance+=PI*(soft(out_,6.6)*min(envMapIntensity,1.62)+mirrorSky*.34*(.45+.55*out_.y));
         float rough_=clamp(material.roughness,.02,1.);
         vec3 lobe_=inverseTransformDirection(normalize(mix(reflect(-geometryViewDir,geometryNormal),geometryNormal,rough_*rough_)),viewMatrix);
         #ifdef USE_CLEARCOAT
-          radiance+=soft(lobe_,clamp(8.6+2.*log2(rough_),2.5,7.))*envMapIntensity;
-          clearcoatRadiance+=sharp(inverseTransformDirection(reflect(-geometryViewDir,geometryClearcoatNormal),viewMatrix))*envMapIntensity;
+          radiance+=soft(lobe_,clamp(8.6+2.*log2(rough_),2.5,7.))*envMapIntensity+mirrorSky*.42*overhead(lobe_.y);
+          vec3 coat_=inverseTransformDirection(reflect(-geometryViewDir,geometryClearcoatNormal),viewMatrix);
+          clearcoatRadiance+=sharp(coat_)*envMapIntensity+mirrorSky*1.7*overhead(coat_.y);
         #else
           radiance+=(rough_<.14?sharp(lobe_):soft(lobe_,clamp(8.6+2.*log2(rough_),0.,7.)))*envMapIntensity;
         #endif
@@ -105,6 +109,7 @@ export function createVehicleReflection() {
       const changed = key !== sceneKey;
       if (changed) {
         sceneKey = key;
+        mirror.mirrorSky.value.set(controls.time==="night"?"#1b2436":controls.time==="evening"?"#8d6a5c":controls.weather==="clear"?"#7f95ab":"#7c858e").multiplyScalar(controls.time==="night"?.5:1);
         // Immediately switch to the current sky environment while a new cube
         // is captured. Never retain reflections from a previous region or time.
         for (const material of materials) {
