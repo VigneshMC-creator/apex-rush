@@ -335,9 +335,10 @@ export function createDisplay(){
         col*=1.-shade*smoothstep(.35,.95,length(p*vec2(1.,.82))*1.35);
         // Inside, the cabin is far darker than the road. Lift it the way an eye would,
         // without touching lamps and dials, so both can be seen at once.
-        if(within>.5&&metres(depthNow)<2.3){float peak=max(col.r,max(col.g,col.b));col*=1.+(.62+daylit*.95)*(1.-smoothstep(.015,.42,peak));
+        if(within>.5&&metres(depthNow)<2.3){float peak=max(col.r,max(col.g,col.b));// Only what is really dark is lifted much. A light cabin and the screens keep their contrast.
+          col*=1.+.62*(1.-smoothstep(.015,.42,peak))+daylit*1.15*(1.-smoothstep(.006,.075,peak));
           // Light that has bounced about the cabin: a little of the sky's colour on every dark surface.
-          col+=bounce*(1.-smoothstep(.0,.10,peak))*(.55+.45*smoothstep(0.,1.,v.y));}
+          col+=bounce*.90*(1.-smoothstep(.0,.05,peak))*(.45+.55*smoothstep(0.,1.,v.y));}
         col*=expose;
         gl_FragColor=vec4(col,1.);
         #include <tonemapping_fragment>
