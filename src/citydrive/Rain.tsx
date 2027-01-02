@@ -17,7 +17,7 @@ const lampCount=6;
  * it shows as a thin, soft streak. Each one has its own size, speed and light, leans with the
  * wind and with the speed of the camera, and is bright only where light falls through it. */
 const shared=`
-  uniform float time,night,shelter,viewHigh,flash;uniform vec3 origin,eyeWay,wind,sky,carAt,carSize,beamAt,beamWay;uniform vec2 carTurn;uniform vec4 lamps[${lampCount}];uniform float beams,tails;
+  uniform float time,night,shelter,viewHigh,flash;uniform vec3 origin,eyeWay,wind,sky,carAt,carSize,beamAt,beamWay;uniform vec2 carTurn,blown;uniform vec4 lamps[${lampCount}];uniform float beams,tails;
   float hash1(float n){return fract(sin(n*91.3458)*47453.5453);}
   // Light that reaches a point in the air: lamps overhead and the car's own beams.
   vec3 lightAt(vec3 p){
@@ -37,8 +37,11 @@ function streakMaterial(uniforms:Record<string,T.IUniform>){
         // Half of the drops fill a small space near the eye, the rest a larger one behind it.
         float big=drop.w*drop.w,outer=step(.46,hash1(drop.x*7.1+drop.z*3.7));vec3 room=mix(vec3(17.,11.,17.),vec3(58.,26.,58.),outer);
         vec3 fall=vec3(0.,-(5.6+3.6*big),0.)+wind*(1.15-.5*big);
-        fall.xz+=.5*vec2(sin(time*.9+drop.z*9.),cos(time*.7+drop.x*9.));
-        vec3 p=drop.xyz*room+fall*time;p=mod(p-origin+room*.5,room)-room*.5+origin;
+        // How far the wind has carried the drops so far is added up outside. Wind times the whole time
+        // that has passed would throw every drop aside whenever a gust changes, and ever farther.
+        vec3 p=drop.xyz*room+vec3(blown.x*(1.15-.5*big),fall.y*time,blown.y*(1.15-.5*big));
+        p.xz+=vec2(-.55*cos(time*.9+drop.z*9.),.71*sin(time*.7+drop.x*9.));
+        fall.xz+=.5*vec2(sin(time*.9+drop.z*9.),cos(time*.7+drop.x*9.));p=mod(p-origin+room*.5,room)-room*.5+origin;
         // What the eye sees while the shutter is open: the drop's way past the moving camera.
         vec3 pass=(fall-eyeWay)*.0165,a=p-pass*.5,b=p+pass*.5;
         vec4 va=viewMatrix*vec4(a,1.),vb=viewMatrix*vec4(b,1.);
@@ -112,7 +115,7 @@ export function Rainfall({controls,sim}:RainProps){
   const group=useRef<T.Group>(null);
   const rain=useMemo(()=>{
     const random=seededRandom(940),uniforms={
-      time:{value:0},night:{value:0},shelter:{value:0},viewHigh:{value:720},flash:{value:0},origin:{value:new T.Vector3()},eyeWay:{value:new T.Vector3()},wind:{value:new T.Vector3()},sky:{value:new T.Color()},
+      time:{value:0},night:{value:0},shelter:{value:0},viewHigh:{value:720},flash:{value:0},origin:{value:new T.Vector3()},eyeWay:{value:new T.Vector3()},wind:{value:new T.Vector3()},blown:{value:new T.Vector2()},sky:{value:new T.Color()},
       carAt:{value:new T.Vector3()},carSize:{value:new T.Vector3(1,1,2)},carTurn:{value:new T.Vector2(0,1)},beamAt:{value:new T.Vector3()},beamWay:{value:new T.Vector3(0,0,-1)},beams:{value:0},tails:{value:0},
       lamps:{value:Array.from({length:lampCount},()=>new T.Vector4(0,-999,0,0))},floor_:{value:new T.Vector4(0,1,0,0)},
     };
@@ -137,6 +140,7 @@ export function Rainfall({controls,sim}:RainProps){
     if(rain.fresh||go.length()>140)u.eyeWay.value.set(s.vx,0,s.vz);else if(!still)u.eyeWay.value.lerp(go,1-Math.exp(-9*dt));rain.fresh=false;
     if(!still)rain.clock+=dt;u.time.value=rain.clock%3600;u.origin.value.copy(eye);u.night.value=night;u.flash.value=lightning.value;u.viewHigh.value=gl.getDrawingBufferSize(size2).y;
     const gust=Math.sin(clock.elapsedTime*.37)*.5+Math.sin(clock.elapsedTime*1.13)*.25;u.wind.value.set(1.9+1.5*gust+s.windX*.6,0,.7+.8*gust+s.windZ*.6);
+    if(!still){u.blown.value.x+=u.wind.value.x*dt;u.blown.value.y+=u.wind.value.z*dt}
     u.shelter.value=Math.min(1,tunnelBlend(s.map,s.x,s.z)+(c.sheltered??0));
     // Drops carry the light of the sky. In the dark that is next to nothing.
     u.sky.value.set(night?"#33425a":c.time==="evening"?"#c9a892":"#c3d2dc");

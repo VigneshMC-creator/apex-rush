@@ -34,31 +34,49 @@ export function startShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,ot
 /** The same for the side not in view, during a drive: a few objects a frame. The cabin brings
  * lamps of its own, which means another version of every shader in the world, and a hundred
  * of them at once held the picture for half a second. */
-function easeShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera){
-  const cabin=scene.getObjectByName("Cabin"),want=!cabin?.visible,small=new T.WebGLRenderTarget(16,16,{type:T.HalfFloatType}),todo:T.Object3D[]=[],kinds=new Set<string>();
+function easeShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lamp?:T.Object3D,lit=false){
+  const cabin=scene.getObjectByName("Cabin"),want=lamp?!!cabin?.visible:!cabin?.visible,small=new T.WebGLRenderTarget(16,16,{type:T.HalfFloatType}),todo:T.Object3D[]=[],kinds=new Set<string>();
   const inside=new Set<T.Object3D>();cabin?.traverse(o=>{inside.add(o)});
   // One object for every kind of material and mesh is enough.
   scene.traverse(o=>{
-    const m=(o as T.Mesh).material;if(!m||!want&&inside.has(o))return;
+    const m=(o as T.Mesh).material;if(!m||!lamp&&!want&&inside.has(o))return;
     const mesh=o as T.InstancedMesh,kind=[m].flat().map(q=>q.uuid).join()+(mesh.isInstancedMesh?"i"+!!mesh.instanceColor:"")+o.receiveShadow+Object.keys(mesh.geometry.attributes).length;
     if(!kinds.has(kind)){kinds.add(kind);todo.push(o)}
   });
-  const seen=new Set<Program>();let drained=false;
+  const seen=new Set<Program>(),batch=lamp?1:3;let drained=false,rest=0;
   return {
     /** Starts the next few. True once every shader has been started and is finished. */
     step(){
       const before=gl.getRenderTarget(),mask=camera.layers.mask,shown=!!cabin?.visible,known=gl.info.programs?.length??0;
       if(todo.length){
-        gl.setRenderTarget(small);if(cabin)cabin.visible=want;camera.layers.enable(heroLayer);
-        try{const from=performance.now();while(todo.length&&performance.now()-from<3&&(gl.info.programs?.length??0)-known<3){const o=todo.pop()!;const family=o.children;o.children=[];try{gl.compile(o,camera,scene)}finally{o.children=family}}}
-        finally{camera.layers.mask=mask;if(cabin)cabin.visible=shown;gl.setRenderTarget(before)}
+        // One at a time for the lamp: the driver gets to finish each before it is given another.
+        if(lamp){for(const p of seen){if(!p.isReady())return false;seen.delete(p);rest=3}if(rest-->0)return false}
+        gl.setRenderTarget(small);if(cabin)cabin.visible=want;camera.layers.enable(heroLayer);const glows=!!lamp?.visible;if(lamp)lamp.visible=lit;
+        try{const from=performance.now();while(todo.length&&performance.now()-from<3&&(gl.info.programs?.length??0)-known<batch){const o=todo.pop()!;const family=o.children;o.children=[];try{gl.compile(o,camera,scene)}finally{o.children=family}}}
+        finally{camera.layers.mask=mask;if(cabin)cabin.visible=shown;if(lamp)lamp.visible=glows;gl.setRenderTarget(before)}
+        if(lamp)for(const p of ((gl.info.programs??[]) as unknown as Program[]).slice(known))seen.add(p);
         return false;
       }
       if(!drained){drained=true;small.dispose();for(const p of (gl.info.programs??[]) as unknown as Program[])seen.add(p)}
       for(const p of seen){if(!p.isReady())return false;seen.delete(p)}
-      prepared.add(want);return true;
+      if(!lamp)prepared.add(want);return true;
     },
     cancel(){if(!drained)small.dispose()},
+  };
+}
+/** The headlamp is a light, and the number of lights is part of every shader. Turning it on for the
+ * first time used to hold the picture for seconds. The versions for the other state are made ready
+ * during the drive, a few a frame, whenever something new has been loaded. */
+export function createLampWarmup(){
+  let job:ReturnType<typeof easeShaders>|null=null,done="",doing="";
+  return {
+    step(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,what:string){
+      const lamp=scene.getObjectByName("Headlamp"),cabin=scene.getObjectByName("Cabin");if(!lamp||waits.length)return;
+      const key=what+!!cabin+!!cabin?.visible;if(key===done)return;
+      if(key!==doing){job?.cancel();job=easeShaders(gl,scene,camera,lamp,!lamp.visible);doing=key}
+      if(job!.step()){job=null;done=key;doing=""}
+    },
+    dispose(){job?.cancel();job=null},
   };
 }
 let warming=false,readyFor="";

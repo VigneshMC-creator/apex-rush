@@ -4,7 +4,7 @@ import {grassKeep} from "./Grass";
 import "./SteadyObjects";
 import {frameBeat} from "./RearView";
 import {createDisplay,heroLayer} from "./Display";
-import {drawHiddenOnce,forgetViews,setPreparedMap,prepareParts,setShadersWarming,startShaders} from "./ShaderWarmup";
+import {createLampWarmup,drawHiddenOnce,forgetViews,setPreparedMap,prepareParts,setShadersWarming,startShaders} from "./ShaderWarmup";
 import {useFrame,useThree} from "@react-three/fiber";
 import {useLayoutEffect,useMemo} from "react";
 import type {Controls} from "./DriveScene";
@@ -14,7 +14,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
   const {gl,setDpr,size,raycaster}=useThree();
   // The dashboard is on the car's own layer and must stay clickable.
   useLayoutEffect(()=>{raycaster.layers.enable(heroLayer)},[raycaster]);
-  const display=useMemo(createDisplay,[]);
+  const display=useMemo(createDisplay,[]),lamps=useMemo(createLampWarmup,[]);
   const state=useMemo(()=>({
     pending:0,dpr:0,signature:"",scale:.75,scaleHold:0,eased:false,lean:0,easy:0,strained:0,hard:0,rest:0,choice:"",
     start:0,elapsed:0,cpu:0,frames:0,gpu:0,samples:[] as number[],
@@ -35,7 +35,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // The world keeps no spare copy of itself, so a lost graphics card means a fresh start.
     const again=()=>location.reload(),canvas=gl.domElement;canvas.addEventListener("webglcontextrestored",again);
     return ()=>{canvas.removeEventListener("webglcontextrestored",again);
-      display.dispose();
+      display.dispose();lamps.dispose();
       if(state.query)ctx.deleteQuery(state.query);
       state.query=null;state.active=false;
       gl.info.autoReset=reset;gl.shadowMap.autoUpdate=shadows;
@@ -98,6 +98,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     if(state.calm>=24)setPreparedMap(c.map);
     else if(performance.now()-state.began>=40000){setShadersWarming(false);setPreparedMap(c.map)}
     prepareParts(gl,scene,camera);
+    if(state.calm>=24&&performance.now()-state.settled>1200)lamps.step(gl,scene,camera,[c.map,c.quality,c.car,c.weather].join());
     if(import.meta.env.DEV){const held=(window as {holdScale?:number}).holdScale;if(held)state.scale=held;(window as {lookFrom?:(c:T.Camera)=>void}).lookFrom?.(camera)}
     const image=display.render(gl,scene,camera,state.scale,c);
     c.renderResolution={width:image.width,height:image.height};

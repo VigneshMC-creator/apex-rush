@@ -798,6 +798,7 @@ function DriveSceneImpl({
         <object3D ref={beamTarget} position={[0, -0.1 - 22.9 * beamDip, -25]} />
         <spotLight
           ref={beam}
+          name="Headlamp"
           position={[0, -0.1, -2.1]}
           angle={1.2}
           penumbra={1}
