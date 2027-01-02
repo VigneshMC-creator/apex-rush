@@ -1,7 +1,8 @@
-// Makes light versions of the garage cars for traffic: node scripts/fleet.mjs
+// Makes light versions of the garage cars for traffic: node --experimental-strip-types scripts/fleet.mjs
 // Only what can be seen from outside is kept, so the triangles go where they show.
 import { readFileSync, writeFileSync } from "node:fs";
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from "meshoptimizer";
+import { smoothNormals } from "../src/citydrive/PanelSmoothing.ts";
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 
 const part = { paint: 0, glass: 1, black: 2, chrome: 3, lamp: 4, tail: 5, rubber: 6, white: 7, amber: 8 };
@@ -11,7 +12,7 @@ const kindOf = (name) =>
       : /^(signalglass)$/.test(name) ? part.amber : /^(chrome|mirror|silver|rim|tex_rim|tex_wheel|tex_rimlip|badge|tex_badge|disc)$/.test(name) ? part.chrome : /tyre/.test(name) ? part.rubber : part.black;
 const hidden = /^(interior|leather|engine|seat|dash|carpet)/;
 /** The most triangles each surface may keep, near and far. */
-const budget = { near: [6800, 900, 2900, 900, 700, 700, 0, 0, 80], far: [1300, 260, 420, 90, 110, 110, 0, 0, 0] };
+const budget = { near: [15000, 1700, 6400, 2000, 2400, 1900, 0, 0, 200], far: [1300, 260, 420, 90, 110, 110, 0, 0, 0] };
 const cars = ["bmw-m2", "bmw-m4", "mercedes-e", "bmw-x5m", "defender", "raptor", "audi-r8", "challenger", "evo-ix", "huracan"];
 const wide = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 }, array = { 5120: Int8Array, 5121: Uint8Array, 5122: Int16Array, 5123: Uint16Array, 5125: Uint32Array, 5126: Float32Array }, top = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 
@@ -126,15 +127,16 @@ function dress({ P, faces, idx }) {
   }
   return { P: Float32Array.from(pos), N: Float32Array.from(nor), idx: out };
 }
-/** Packs one body: whole positions in half millimetres, facing in bytes, and the surface. */
+/** Packs one body: whole positions in half millimetres, facing in two bytes each, and the surface. */
 function pack(list) {
   const map = new Map(), v = [], t = [];
   for (const { mesh, kind } of list) for (const i of mesh.idx) { const key = kind + ":" + i; let q = map.get(key); if (q === undefined) { q = v.length; map.set(key, q); v.push([mesh.P[i * 3], mesh.P[i * 3 + 1], mesh.P[i * 3 + 2], mesh.N[i * 3], mesh.N[i * 3 + 1], mesh.N[i * 3 + 2], kind]); } t.push(q); }
-  const [re, count] = MeshoptEncoder.reorderMesh(Uint32Array.from(t), true, true), index = Uint32Array.from(t), b = new ArrayBuffer(count * 12), d = new DataView(b), moved = Array(count); v.forEach((q, k) => { if (re[k] < count) moved[re[k]] = q; }); for (let k = 0; k < index.length; k++) index[k] = re[t[k]];
-  moved.forEach((q, k) => { for (let r = 0; r < 3; r++) { d.setInt16(k * 12 + r * 2, Math.round(q[r] * 2000), true); d.setInt8(k * 12 + 6 + r, Math.round(q[3 + r] * 127)); } d.setUint8(k * 12 + 9, q[6]); });
-  const ev = MeshoptEncoder.encodeVertexBuffer(new Uint8Array(b), count, 12), ei = MeshoptEncoder.encodeIndexBuffer(new Uint8Array(index.buffer), index.length, 4); return { ev, ei, count, indices: index.length };
+  const [re, count] = MeshoptEncoder.reorderMesh(Uint32Array.from(t), true, true), index = Uint32Array.from(t), b = new ArrayBuffer(count * 16), d = new DataView(b), moved = Array(count); v.forEach((q, k) => { if (re[k] < count) moved[re[k]] = q; }); for (let k = 0; k < index.length; k++) index[k] = re[t[k]];
+  moved.forEach((q, k) => { for (let r = 0; r < 3; r++) { d.setInt16(k * 16 + r * 2, Math.round(q[r] * 2000), true); d.setInt16(k * 16 + 6 + r * 2, Math.round(q[3 + r] * 32767), true); } d.setUint8(k * 16 + 12, q[6]); });
+  const ev = MeshoptEncoder.encodeVertexBuffer(new Uint8Array(b), count, 16), ei = MeshoptEncoder.encodeIndexBuffer(new Uint8Array(index.buffer), index.length, 4); return { ev, ei, count, indices: index.length };
 }
-const dressed = ({ kind, mesh }) => ({ kind, mesh: dress(mesh) });
+/** Lacquer shows every facet, so painted panels are evened out the same way as on the car you drive. */
+const dressed = ({ kind, mesh }) => { const m = dress(mesh); if (kind === part.paint && m.idx.length) m.N = smoothNormals(m.P, m.N, m.idx, 0.07); return { kind, mesh: m }; };
 const head = [], blobs = []; let offset = 0; const add = (p) => { const h = { v: p.count, i: p.indices, at: offset, vb: p.ev.length, ib: p.ei.length }; blobs.push(p.ev, p.ei); offset += p.ev.length + p.ei.length; return h; };
 const only = process.argv[2]?.split(",");
 for (const car of cars) { if (only && !only.includes(car)) continue;
@@ -157,9 +159,9 @@ for (const car of cars) { if (only && !only.includes(car)) continue;
     for (const p of mine) { for (let q = 0; q < p.idx.length / 3; q++, t++) if (p.name === "tex_wheel") { let far = 0; for (let c = 0; c < 3; c++) { const i = wheel.idx[t * 3 + c] * 3; far += Math.hypot(wheel.P[i + 1], wheel.P[i + 2]) / 3; } if (far > most * 0.77) wk[t] = part.rubber; } } }
   const wl = new Map(); for (let t = 0; t < wk.length; t++) { const l = wl.get(wk[t]) ?? []; l.push(wheel.idx[t * 3], wheel.idx[t * 3 + 1], wheel.idx[t * 3 + 2]); wl.set(wk[t], l); }
   let half = 0, r = 0; for (let k = 0; k < wheel.P.length; k += 3) { half = Math.max(half, Math.abs(wheel.P[k])); r = Math.max(r, Math.hypot(wheel.P[k + 1], wheel.P[k + 2])); }
-  const rolls = [...wl].map(([kind, idx]) => ({ kind, mesh: thin(weld({ P: wheel.P, N: wheel.N, idx: Uint32Array.from(idx) }), kind === part.rubber ? 320 : 700, 0.05, 9) })).filter((q) => q.mesh);
+  const rolls = [...wl].map(([kind, idx]) => ({ kind, mesh: thin(weld({ P: wheel.P, N: wheel.N, idx: Uint32Array.from(idx) }), kind === part.rubber ? 520 : 1400, 0.03, 9) })).filter((q) => q.mesh);
   const level = (which, error, whole) => skins.map(({ kind, mesh }) => ({ kind, mesh: thin(mesh, budget[which][kind], error, kind === part.glass ? 0.16 : whole) })).filter((q) => q.mesh);
-  const near = level("near", 0.008, 0.3).map(({ kind, mesh }) => ({ kind, mesh: mesh.idx.length / 3 > budget.near[kind] * 1.5 ? coarse(mesh, budget.near[kind] * 1.5) : mesh })), far = skins.filter((q) => budget.far[q.kind]).map(({ kind, mesh }) => ({ kind, mesh: coarse(thin(mesh, budget.far[kind] * 6, 0.01, 0.5), budget.far[kind]) })), lo = [9, 9, 9], hi = [-9, -9, -9]; for (const { mesh } of near) for (const i of mesh.idx) for (let q = 0; q < 3; q++) { lo[q] = Math.min(lo[q], mesh.P[i * 3 + q]); hi[q] = Math.max(hi[q], mesh.P[i * 3 + q]); }
+  const near = level("near", 0.004, 0.3).map(({ kind, mesh }) => ({ kind, mesh: mesh.idx.length / 3 > budget.near[kind] * 1.5 ? coarse(mesh, budget.near[kind] * 1.5) : mesh })), far = skins.filter((q) => budget.far[q.kind]).map(({ kind, mesh }) => ({ kind, mesh: coarse(thin(mesh, budget.far[kind] * 6, 0.01, 0.5), budget.far[kind]) })), lo = [9, 9, 9], hi = [-9, -9, -9]; for (const { mesh } of near) for (const i of mesh.idx) for (let q = 0; q < 3; q++) { lo[q] = Math.min(lo[q], mesh.P[i * 3 + q]); hi[q] = Math.max(hi[q], mesh.P[i * 3 + q]); }
   // Far away the wheels are part of the body.
   const wheelsFar = [];
   for (const ax of axles) for (const { kind, mesh } of rolls) { const s = Math.sign(-ax.x), slim = dress(coarse(mesh, kind === part.rubber ? 64 : 44)), P = Float32Array.from(slim.P); for (let k = 0; k < P.length; k += 3) { P[k] = P[k] * s - ax.x; P[k + 1] += ax.y; P[k + 2] = P[k + 2] * s - ax.z; } const N = Float32Array.from(slim.N); for (let k = 0; k < N.length; k += 3) { N[k] *= s; N[k + 2] *= s; } wheelsFar.push({ kind, mesh: { P, N, idx: slim.idx } }); }
@@ -169,5 +171,5 @@ for (const car of cars) { if (only && !only.includes(car)) continue;
 }
 // Sizes also drive the collisions, so the game needs them before the models arrive.
 writeFileSync("src/citydrive/FleetCars.ts", "/** Written by scripts/fleet.mjs: the real size and the wheels of every model in public/fleet.bin. */\nexport const fleetCars = " + JSON.stringify(Object.fromEntries(head.map((h) => [h.id, { halfLength: +((h.hi[2] - h.lo[2]) / 2).toFixed(3), halfWidth: +(h.hi[0] * 0.93).toFixed(3), height: +h.hi[1].toFixed(3), wheel: +h.wheel.toFixed(3), tyre: +h.tyre.toFixed(3), wheels: h.axles }])), null, 1).replace(/\n\s{3,}/g, " ").replace(/\n  /g, "\n  ") + " as const;\nexport type FleetModel = keyof typeof fleetCars;\n");
-const json = Buffer.from(JSON.stringify(head)), lead = Buffer.alloc(8); lead.writeUInt32LE(0x46454c46, 0); lead.writeUInt32LE(json.length, 4);
+const json = Buffer.from(JSON.stringify(head)), lead = Buffer.alloc(8); lead.writeUInt32LE(0x46454c47, 0); lead.writeUInt32LE(json.length, 4);
 writeFileSync("public/fleet.bin", Buffer.concat([lead, json, ...blobs])); console.log("public/fleet.bin", ((8 + json.length + offset) / 1e3).toFixed(0) + " kB");

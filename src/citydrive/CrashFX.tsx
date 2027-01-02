@@ -6,22 +6,27 @@ import type {Controls} from "./DriveScene";
 import {overCar} from "./Display";
 
 const spinning=/wheel|spin_|axle_|steering pivot/i;
-const wrinkle=(x:number,y:number,z:number)=>Math.sin(x*13.1+y*7.3)*Math.sin(z*11.7-y*9.1)+.5*Math.sin(x*29+z*23+y*17);
+/** Panes and lamps do not fold like metal. They move as far as the metal around them, but stay smooth. */
+const brittle=/glass|window|screen|lamp|head|tail|light|lens|reflector/i;
+const wrinkle=(x:number,y:number,z:number)=>Math.sin(x*5.3+y*3.1)*Math.sin(z*4.7-y*3.9)+.30*Math.sin(x*11+z*9+y*7);
 /** Pushes metal in around each dent, in car space. Returns how far it moved. */
-export function dentPoint(p:T.Vector3,dents:readonly Dent[],height:number){
+export function dentPoint(p:T.Vector3,dents:readonly Dent[],height:number,stiff=false,more=1){
   let moved=0;
   for(const d of dents){
     const radius=.5+d.depth*2.1,dx=p.x-d.x,dz=p.z-d.z,dy=(p.y-height)*.75,distance=Math.sqrt(dx*dx+dy*dy+dz*dz);
     if(distance>=radius)continue;
-    const w=1-distance/radius,soft=w*w*(3-2*w),fold=wrinkle(p.x,p.y,p.z);
-    const push=d.depth*soft*(1+.2*fold);
+    const w=1-distance/radius,soft=w*w*(3-2*w),fold=stiff?0:wrinkle(p.x,p.y,p.z);
+    const push=d.depth*soft*(1+.16*fold)*more;
     p.x-=d.nx*push;p.z-=d.nz*push;
     // Sheet metal that shortens has to go somewhere: it buckles up and out.
-    p.y+=d.depth*soft*(1-soft)*(.42+.3*fold);
+    p.y+=d.depth*soft*(1-soft)*(.26+.22*fold);
     moved+=push;
   }
   return moved;
 }
+/** Dark parts behind the panels give way a little further, or they would show through the dent. */
+const hidden=/black|bl_pl|plastic|reisin|interior|under/i;
+const o_=(m:T.Mesh)=>m.name+" "+[m.material].flat().map(q=>q.name).join(" ");
 /** Reshapes the body a few vertices at a time so an impact never drops a frame. */
 function bodyShop(){
   const original=new Map<T.Mesh,T.BufferGeometry>();
@@ -48,10 +53,10 @@ function bodyShop(){
       if(!source.boundingBox)source.computeBoundingBox();
       const box=source.boundingBox!.clone().applyMatrix4(toRig);
       if(!dents.some(d=>{const r=.5+d.depth*2.1;return d.x>box.min.x-r&&d.x<box.max.x+r&&d.z>box.min.z-r&&d.z<box.max.z+r}))continue;
-      const from=source.attributes.position,count=from.count,position=new Float32Array(count*3),touched=new Uint8Array(count);let any=false;
+      const stiff=brittle.test(o_(mesh)),more=hidden.test(o_(mesh))?1.35:1,from=source.attributes.position,count=from.count,position=new Float32Array(count*3),touched=new Uint8Array(count);let any=false;
       for(let i=0;i<count;i++){
         p.fromBufferAttribute(from,i).applyMatrix4(toRig);
-        if(dentPoint(p,dents,-.12)>.004){touched[i]=1;any=true}
+        if(dentPoint(p,dents,-.12,stiff,more)>.004){touched[i]=1;any=true}
         p.applyMatrix4(local).toArray(position,i*3);
         if((i&511)===511)yield;
       }
@@ -67,7 +72,7 @@ function bodyShop(){
       }
       for(let i=0;i<count;i++){
         if(old)a.fromBufferAttribute(old,i);
-        if(touched[i]||!old){b.fromArray(sum,i*3);if(b.lengthSq()>0){b.normalize();if(old&&b.dot(a)<0)b.negate();a.lerp(b,old?.82:1).normalize()}}
+        if(touched[i]&&!stiff||!old){b.fromArray(sum,i*3);if(b.lengthSq()>0){b.normalize();if(old&&b.dot(a)<0)b.negate();a.lerp(b,old?.82:1).normalize()}}
         a.toArray(normal,i*3);if((i&2047)===2047)yield;
       }
       const copy=new T.BufferGeometry();copy.index=source.index;copy.groups=source.groups;

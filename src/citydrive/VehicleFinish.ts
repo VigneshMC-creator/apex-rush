@@ -225,17 +225,18 @@ export function scratchFinish(){
             float sideDamage=p.x<0.?scratchDamage.x:scratchDamage.y;
             float endDamage=p.z<0.?scratchDamage.z:scratchDamage.w;
             float sideMask=smoothstep(.55,.8,abs(p.x))*(1.-smoothstep(1.65,2.22,abs(p.z)));
-            float panelHeight=smoothstep(-.64,-.42,p.y)*(1.-smoothstep(.08,.37,p.y));
+            float panelHeight=smoothstep(-.60,-.44,p.y)*(1.-smoothstep(-.12,.16,p.y));
             float across=mix(p.z,p.x,endMask);
             float wear=max(sideDamage*sideMask,endDamage*endMask);
             // Long gouges of different depth, broken up by a patchy contact area.
-            float level=smoothstep(.05,.8,wear),patchy=scratchNoise(vec2(across*2.3,p.y*3.1)+7.);
-            float area=panelHeight*smoothstep(1.02-level*.95,1.25-level*.9,patchy+.35*(1.-abs(p.y+.2)*2.2));
-            float slant=p.y+across*.05+.012*sin(across*9.);
-            float thin=smoothstep(.62,.9,scratchNoise(vec2(across*1.9,slant*210.))),wide=smoothstep(.72,.92,scratchNoise(vec2(across*1.1+30.,slant*58.)));
-            float scuffMask=area*(.28+.45*thin+.5*wide),exposed=area*max(wide*.9,thin*.55)*step(.12,wear);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.17,.165),min(1.,scuffMask)*.7);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.54,.51),min(1.,exposed)*.85);
+            // Only where the car really touched: a few stretches of it, never the whole side.
+            float level=smoothstep(.05,1.,wear),patchy=scratchNoise(vec2(across*1.15,p.y*2.3)+7.)*.7+scratchNoise(vec2(across*4.1,p.y*6.)+3.)*.3;
+            float area=panelHeight*smoothstep(1.02-level*.50,1.22-level*.44,patchy+.30*(1.-abs(p.y+.28)*2.6));
+            float slant=p.y+across*.035+.010*sin(across*3.1+p.y*5.);
+            float thin=smoothstep(.60,.92,scratchNoise(vec2(across*2.6,slant*330.))),wide=smoothstep(.80,.96,scratchNoise(vec2(across*1.7+30.,slant*120.)));
+            float scuffMask=area*(.22+.40*thin+.45*wide),exposed=area*max(wide*.8,thin*.45)*step(.12,wear);
+            diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*.42+vec3(.030),min(1.,scuffMask)*.75);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.25,.245,.235),min(1.,exposed)*.72);
             roughnessFactor=mix(roughnessFactor,.83,min(1.,scuffMask));
             }
             // Mud: caked along the sills and behind the wheels, spattered higher up.

@@ -284,12 +284,17 @@ export function weathered(material:T.MeshStandardMaterial,night:{value:number},s
           float along_=landNoise(vec2(skin.x*2.1,skin.y*36.))*.6+landNoise(vec2(skin.x*5.,skin.y*95.))*.4,knot=smoothstep(.80,.95,landNoise(skin*vec2(1.3,4.6)+9.));
           diffuseColor.rgb*=mix(1.,(.62+.66*along_)*(1.-.45*knot),woody*propNear);relief_.xy+=vec2(0.,(along_-.5)*.7)*woody*propNear;
         }
-        if(leafy>.02&&propStep<.12){
-          // Small overlapping leaves: each cell is one leaf with its own tilt and green.
-          vec2 twig=skin*17.,cell_=floor(twig),in_=fract(twig)-.5,own_=vec2(landHash(cell_),landHash(cell_+7.))-.5;float gone=1.-smoothstep(.10,.55,propStep*17.);
-          float blade_=1.-smoothstep(.22,.52,length((in_-own_*.35)*vec2(1.,1.5+own_.x)));
-          diffuseColor.rgb*=mix(1.,(.42+.80*blade_)*(.80+.5*landHash(cell_+3.)),leafy*gone);relief_.xy+=own_*1.15*leafy*gone;
-          diffuseColor.rgb*=mix(1.,.72+.56*landNoise(skin*2.7),leafy);
+        // Round shrubs turn with every pixel, so their leaves are laid out from the nearest of three sides.
+        vec3 ab_=abs(face_);vec2 leafSkin=ab_.y>max(ab_.x,ab_.z)?propPoint.xz:ab_.x>ab_.z?propPoint.zy:propPoint.xy;float leafStep=max(length(dFdx(propPoint)),length(dFdy(propPoint)));
+        if(leafy>.02&&leafStep<.12){
+          // Overlapping leaves, each lying its own way. The uppermost is drawn, the gaps between are dark.
+          vec2 twig=(leafSkin+.06*vec2(landNoise(leafSkin*5.),landNoise(leafSkin*5.+9.)))*24.,cell_=floor(twig);float gone=1.-smoothstep(.12,.70,leafStep*24.),top_=0.,tone_=.5;vec2 lie_=vec2(0.);
+          for(int ly=-1;ly<=1;ly++)for(int lx=-1;lx<=1;lx++){
+            vec2 c_=cell_+vec2(float(lx),float(ly));float a_=landHash(c_)*6.2832,h_=landHash(c_+17.3);vec2 d_=twig-c_-vec2(landHash(c_+3.1),landHash(c_+7.7)),l_=vec2(d_.x*cos(a_)+d_.y*sin(a_),-d_.x*sin(a_)+d_.y*cos(a_));
+            float leaf_=(1.-smoothstep(.40,.54,length(l_*vec2(.66,1.45+.8*l_.x))))*(.35+.65*h_);if(leaf_>top_){top_=leaf_;tone_=h_;lie_=vec2(cos(a_),sin(a_))*(.35+.5*h_)+d_*.6;tone_-=.16*(1.-smoothstep(.0,.05,abs(l_.y)));}
+          }
+          diffuseColor.rgb*=mix(1.,mix(.20,.62+.85*tone_,smoothstep(.0,.22,top_)),leafy*gone);diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.86,1.,.80),vec3(1.16,1.05,.72),tone_),leafy*gone);relief_.xy+=lie_*.95*leafy*gone*step(.01,top_);
+          diffuseColor.rgb*=mix(1.,.66+.62*landNoise(leafSkin*2.7),leafy);
         }
         if(steely>.02&&propStep<.3)diffuseColor.rgb*=1.-.13*steely*smoothstep(.55,.85,landNoise(vec2(skin.x*1.4,skin.y*.16)))*(1.-propFlat);`:`
         diffuseColor.rgb*=mix(.78+.34*streak,.86+.24*mottle,propFlat)*(.80+.20*grit)*(.86+.24*broad);`}

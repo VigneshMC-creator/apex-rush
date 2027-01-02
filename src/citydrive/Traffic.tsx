@@ -16,7 +16,9 @@ import {openTraffic} from "./OpenWorldMap";
 
 const {abs,atan,atan2,cos,exp,hypot,max,min,sin}=Math;
 /** Full models up to this distance, then a lighter one with fixed wheels. */
-const fineReach=75,realReach=58;
+const fineReach=75;
+/** How far the finest models reach. A laptop that is struggling shows them only right beside you. */
+const realReach=(c?:Controls)=>{const strain=c?.strain??0;return c?.quality==="low"?26:strain>1?30:c?.quality==="high"&&!strain?60:44};
 type Batch={mesh:T.InstancedMesh;slowing:T.InstancedBufferAttribute;bent:T.InstancedBufferAttribute};
 
 /** A small lit sign on the roof, which turns a saloon into a taxi. */
@@ -75,7 +77,8 @@ function build(map:RoadMap,shadow:T.Texture,shapes:FleetShapes){
   const lamp=new T.Vector3(),toEye=new T.Vector3();
   return {
     group,night,
-    update(sim:Drive,camera:T.Camera,dt:number){
+    update(sim:Drive,camera:T.Camera,dt:number,controls?:Controls){
+      const near=realReach(controls);
       const reach=openAir(map)?520:240,counts=new Map<number,[number,number]>();rolling.clear();let wheelCount=0,shades=0,lit=0,pools=0;const on=night.value;camera.getWorldDirection(ahead);
       for(let i=0;!sim.closedCourse&&i<total;i++){
         const s=state[i],k=kinds[i],kind=fleet[k],rough=sim.traffic[i];
@@ -137,7 +140,7 @@ function build(map:RoadMap,shadow:T.Texture,shapes:FleetShapes){
           ray.makeTranslation(0,.05,kind.halfLength+reachOut/2-.6);ray.multiply(m.makeRotationY(Math.PI));ray.scale(size.set(isBike(kind)?4.5:8.5,1,reachOut));
           pool.setMatrixAt(pools++,m.multiplyMatrices(o.matrix,ray));
         }
-        let c=counts.get(k);if(!c)counts.set(k,c=[0,0]);const roll=rolls.get(k),fine=d<(roll?realReach:fineReach)&&(!roll||c[0]<nearMost),pair=batches.get(k)!,q=pair[fine?0:1],at=c[fine?0:1]++;
+        let c=counts.get(k);if(!c)counts.set(k,c=[0,0]);const roll=rolls.get(k),fine=d<(roll?near:fineReach)&&(!roll||c[0]<nearMost),pair=batches.get(k)!,q=pair[fine?0:1],at=c[fine?0:1]++;
         q.mesh.setMatrixAt(at,o.matrix);q.mesh.setColorAt(at,paint[i]);q.slowing.setX(at,s.brake);q.bent.setXYZ(at,wreck?.dentX??0,wreck?.dentZ??0,wreck?.dent??0);
         if(fine&&roll){
           const spots=fleetCars[kind.model!].wheels;let w=rolling.get(k)??0;
@@ -171,14 +174,14 @@ function commit({mesh,slowing,bent}:Batch,count:number){
 }
 
 /** Cars of every class, 4x4s, lorries, buses and motorbikes. */
-export function Traffic({map,sim,night}:{map:RoadMap;sim:{current:Drive};night:number;controls?:{current:Controls}}){
+export function Traffic({map,sim,night,controls}:{map:RoadMap;sim:{current:Drive};night:number;controls?:{current:Controls}}){
   const shadow=useShadow(),[shapes,setShapes]=useState<FleetShapes>();
   useEffect(()=>{let here=true;startAsset("./fleet.bin");loadFleet().catch(()=>new Map() as FleetShapes).then(s=>{finishAsset("./fleet.bin");if(here)setShapes(s)});return ()=>{here=false}},[]);
-  return shapes?<Vehicles map={map} sim={sim} night={night} shadow={shadow} shapes={shapes}/>:null;
+  return shapes?<Vehicles map={map} sim={sim} night={night} shadow={shadow} shapes={shapes} controls={controls}/>:null;
 }
-function Vehicles({map,sim,night,shadow,shapes}:{map:RoadMap;sim:{current:Drive};night:number;shadow:T.Texture;shapes:FleetShapes}){
+function Vehicles({map,sim,night,shadow,shapes,controls}:{map:RoadMap;sim:{current:Drive};night:number;controls?:{current:Controls};shadow:T.Texture;shapes:FleetShapes}){
   const traffic=useMemo(()=>build(map,shadow,shapes),[map,shadow,shapes]);
   useEffect(()=>()=>traffic.dispose(),[traffic]);
-  useFrame(({camera},dt)=>{if(sim.current.map!==map)return;traffic.night.value=night;traffic.update(sim.current,camera,min(dt,.05))});
+  useFrame(({camera},dt)=>{if(sim.current.map!==map)return;traffic.night.value=night;traffic.update(sim.current,camera,min(dt,.05),controls?.current)});
   return <primitive object={traffic.group} dispose={null}/>;
 }

@@ -792,16 +792,16 @@ function DriveSceneImpl({
       {(map==="dunes"||map==="snow")&&<RailwayCrossing key={map+" railway"} map={map} sim={sim}/>}
       {map==="alpine"||map==="dunes"||map==="snow"?<>
         <Alpine key={map} sim={sim} controls={controls} onScenery={onScenery}/>
-        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
+        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)} controls={controls}/>
       </>:map==="kaido"?<>
         <OpenWorld sim={sim} controls={controls} onScenery={onScenery}/>
         <Suspense fallback={null}><Wilds sim={sim} controls={controls} onScenery={onScenery}/></Suspense>
         <HomeCars sim={sim} controls={controls}/>
         <Roadside sim={sim} controls={controls} shake={onKnock}/>
-        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
+        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)} controls={controls}/>
       </>:map==="valley"?<>
         <Valley sim={sim} controls={controls} onScenery={onScenery}/>
-        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
+        <Traffic map={map} sim={sim} night={trafficLamps(time,weather)} controls={controls}/>
       </>:<>
       <City map={map} night={time !== "day"} sim={sim} controls={controls} onScenery={onScenery} />
       <CityLife key={map} sim={sim} map={map} night={time !== "day"} lamps={trafficLamps(time,weather)} />

@@ -77,7 +77,9 @@ export class Merge{
     for(let k=0;k<shape.u.length;k++){const u=shape.u[k]*wide,w=shape.w[k]*deep;at.push([x+u*c+w*s,y+shape.y[k]*high,z-u*s+w*c])}
     for(let j=0;j<shrubRows;j++)for(let i=0;i<n;i++){
       const tone=shape.tone[j*n+i],next=(i+1)%n,a=at[j*n+i],b=at[j*n+next],d=at[j*n+n+i];this.c=[toByte(base[0]*tone),toByte(base[1]*tone),toByte(base[2]*tone)];
-      this.tri(a,d,b);if(j<shrubRows-1)this.tri(b,d,at[j*n+n+next]);
+      const out=(v:number[])=>{const u=(v[0]-x)/(wide*wide),t=(v[1]-y-high*.28)/(high*high),w=(v[2]-z)/(deep*deep),q=Math.sqrt(u*u+t*t+w*w)||1;this.corner(v,u/q,t/q,w/q)};
+      this.room(6,6);const o=this.at;out(a);out(d);out(b);this.i[this.used++]=o;this.i[this.used++]=o+1;this.i[this.used++]=o+2;
+      if(j<shrubRows-1){out(b);out(d);out(at[j*n+n+next]);this.i[this.used++]=o+3;this.i[this.used++]=o+4;this.i[this.used++]=o+5}
     }
     if(!bloom)return;this.c=bytes(bloom);
     for(let k=0;k<48;k+=4){const u=shape.blooms[k]*wide,w=shape.blooms[k+2]*deep,px=x+u*c+w*s,pz=z-u*s+w*c,r=shape.blooms[k+3],up=y+shape.blooms[k+1]*high+.035;this.face([px-r,up,pz],[px,up+.01,pz+r],[px+r,up,pz],[px,up+.01,pz-r])}

@@ -18,7 +18,7 @@ export function homeRoad(){
   out.push([X+87,Z-6],[X+83,Z+12],[X+72,Z+24],[X+57,Z+27.5],[X+42,Z+28]);return out;
 }
 /** The yard the road leads into, the house, and what lies around it. */
-export const yard=area(-22,41,7,43),garage=area(0,16,44,56),living=area(-28,0,44,56),terrace=area(-29,11,56,74),pool=area(-24,-5,66.2,72.4),court=area(-56,-40,-36,-6),lounge={x:X+22,z:Z+62,r:7.2},fountain={x:X+8,z:Z-30,r:3.4},grill=area(0,10,57,62);
+export const yard=area(-22,41,7,43.7),garage=area(0,16,44,56),living=area(-28,0,44,56),terrace=area(-29,11,56,74),pool=area(-24,-5,66.2,72.4),court=area(-56,-40,-36,-6),lounge={x:X+22,z:Z+62,r:7.2},fountain={x:X+8,z:Z-30,r:3.4},grill=area(0,10,57,62);
 /** Paths through the garden, as strips between two points with half a width. */
 export const paths:{from:[number,number];to:[number,number];half:number}[]=[[[8,7],[8,-24],1.3],[[8,-36],[8,-62],1.3],[[2,-30],[-38,-22],1.1],[[14,-30],[40,-30],1.1],[[-28,26],[-22,26],1.2],[[-28,26],[-34,-6],1.2],[[11,62],[16,62],1.1]].map(([a,b,half])=>({from:[X+(a as number[])[0],Z+(a as number[])[1]],to:[X+(b as number[])[0],Z+(b as number[])[1]],half:half as number}));
 export const pavilion={x:X+44,z:Z-30,r:3.6};
@@ -53,10 +53,10 @@ export const homeTrees:{kind:0|1|2|3|4;x:number;z:number;height:number}[]=[];
 {
   const put=(kind:0|1|2|3|4,u:number,v:number,height:number)=>{if(!atHome(X+u,Z+v))homeTrees.push({kind,x:X+u,z:Z+v,height})};
   for(const [u,v,h] of [[-4,-20,6.4],[20,-20,6.8],[-6,-42,7.2],[22,-42,6.6],[2,-52,6.2],[15,-54,6.9],[30,-22,6.0],[-24,-8,6.6],[-30,16,5.8]])put(4,u,v,h);
-  for(const [u,v,h] of [[-22,-58,10],[34,-58,11],[52,-46,10],[64,-22,9.5],[-66,-12,10],[-64,10,9.5],[-60,30,9],[56,-4,8.5]])put(1,u,v,h);
+  for(const [u,v,h] of [[-22,-58,10],[34,-58,11],[52,-46,10],[64,-22,9.5],[-66,-12,10],[-64,10,9.5],[-60,30,9],[54,-6,8.5]])put(1,u,v,h);
   for(const [u,v,h] of [[-38,-62,13],[-52,-50,12],[-8,-72,13],[18,-74,12.5],[44,-66,12],[68,-38,11]])put(2,u,v,h);
   // A hedge follows the rim on three sides and leaves the south open to the view.
-  for(let a=-3.45;a<.10;a+=.052){const u=cos(a)*79,v=sin(a)*79;if(v<34)put(3,u,v,1.5+.35*abs(sin(a*17)))}
+  for(let a=-3.45;a<.10;a+=.052){const q=a>-.95?72:79,u=cos(a)*q,v=sin(a)*q;if(v<34&&a<-.02)put(3,u,v,1.5+.35*abs(sin(a*17)))}
   for(let v=-34;v<=-8;v+=3.2)put(3,-58.4,v,1.5);for(let u=-20;u<=38;u+=2.9)if(abs(u-8)>2.6)put(3,u,5,1.1);
   for(let k=0;k<14;k++){const a=k/14*2*PI;put(3,8+cos(a)*8.6,-30+sin(a)*8.6,.9)}for(const [u,v] of [[18.6,47],[18.8,50],[19,53],[-31,47],[-31,51],[-31,55]])put(3,u,v,1.7);
 }
@@ -70,6 +70,7 @@ export function homeOffer(x:number,z:number,speed:number,doors:readonly boolean[
   const k=garageDoors.findIndex(d=>abs(x-d.x)<d.wide+.4&&abs(z-d.z)<12);
   if(k>=0)return {id:"door"+k,title:"GARAGE DOOR "+(k+1),text:doors[k]?"Press K or tap to close":"Press K or tap to open"};
 }
+const towards=(at:number,goal:number,up:number,down:number)=>at<goal?min(goal,at+up):max(goal,at-down);
 /** Doors and gate move at the pace of a motor, and are only a wall while they are shut. */
 export class HomeDoors{
   readonly want=[false,false,false];readonly at=[0,0,0];gate=0;
@@ -78,9 +79,9 @@ export class HomeDoors{
     if(!(dt>0))return;dt=min(dt,.1);
     garageDoors.forEach((d,k)=>{
       // A door never comes down on a car that stands under it.
-      const under=abs(x-d.x)<d.wide+1&&abs(z-d.z)<3.2,goal=this.want[k]||under&&this.at[k]>.3?1:0;this.at[k]=goal>this.at[k]?min(1,this.at[k]+dt*.42):max(0,this.at[k]-dt*.36);d.halfX=this.at[k]>.72?0:d.wide;d.halfZ=this.at[k]>.72?0:.12;
+      const under=abs(x-d.x)<d.wide+1&&abs(z-d.z)<3.2,goal=this.want[k]||under&&this.at[k]>.3?1:0;this.at[k]=towards(this.at[k],goal,dt*.42,dt*.36);d.halfX=this.at[k]>.72?0:d.wide;d.halfZ=this.at[k]>.72?0:.12;
     });
-    const open=hypot(x-gate.x,z-gate.z)<24?1:0;this.gate=open>this.gate?min(1,this.gate+dt*.55):max(0,this.gate-dt*.40);const shut=this.gate<.62;gate.halfX=shut?.14:0;gate.halfZ=shut?gate.wide:0;
+    const open=hypot(x-gate.x,z-gate.z)<24?1:0;this.gate=towards(this.gate,open,dt*.55,dt*.40);const shut=this.gate<.62;gate.halfX=shut?.14:0;gate.halfZ=shut?gate.wide:0;
   }
 }
 /** The doors and the gate in the world. What moves them, what they look like and what they stop is one and the same. */

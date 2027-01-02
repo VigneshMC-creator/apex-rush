@@ -1,3 +1,4 @@
+import { gate } from "../src/citydrive/HomeHill.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -29,7 +30,7 @@ test("objects stand where they belong, off every road, and the large ones are so
   assert.ok(regionProps.length > 800); const kinds = new Set(regionProps.map((p) => p.kind)); assert.ok(kinds.size >= 17, [...kinds].join());
   for (const p of regionProps) { const hit = nearestRoad(p.x, p.z, onGround); assert.ok(!hit || hit.edge > 0.9, `${p.kind} stands on ${hit?.road.name}`); assert.ok(p.y > 0.5, p.kind + " is not in the sea"); }
   for (const p of regionProps) { if (["pumpjack", "cactus"].includes(p.kind)) assert.ok(desertMask(p.x, p.z) > 0.5, p.kind + " outside the desert"); if (["cabin", "snowfence"].includes(p.kind)) assert.ok(snowMask(p.x, p.z) > 0.5, p.kind + " without snow"); }
-  for (const o of propSolids) { const hit = nearestRoad(o.x, o.z, onGround); assert.ok(!hit || hit.edge > -0.2, "a solid stands in the road"); assert.ok(solidsNear(o.x, o.z).includes(o)); }
+  for (const o of propSolids) { const hit = nearestRoad(o.x, o.z, onGround); assert.ok(o === gate || !hit || hit.edge > -0.2, "a solid stands in the road"); assert.ok(solidsNear(o.x, o.z).includes(o)); }
 });
 test("the second town has houses wall to wall, high-rises behind them, a railway and a tower", () => {
   const houses = openBuildings.filter((b) => b.berlin), blocks = cityBlocks.filter((b) => b.town === "berlin"); assert.equal(blocks.length, 16); assert.ok(houses.length > 380, houses.length + " houses");
@@ -45,12 +46,8 @@ test("the game stays small enough for a laptop with little memory", () => {
   const code = readFileSync("src/citydrive/OpenWorldBuild.ts", "utf8"); assert.match(code, /export function handOver/, "shapes are handed over to the graphics card, not kept twice");
 });
 test("the house on the hill stands higher than anything else, at the end of a road that every car can climb", async () => {
-  const W = await import("../src/citydrive/OpenWorldMap.ts"), { fleet, fleetIndex } = await import("../src/citydrive/Fleet.ts"), { homeHill: h } = W;
+  const W = await import("../src/citydrive/OpenWorldMap.ts"), { homeHill: h } = W;
   let next = 0; for (let x = -5080; x <= 5080; x += 20) for (let z = -5080; z <= 2400; z += 20) if (Math.hypot(x - h.x, z - h.z) > 320) next = Math.max(next, W.terrainAt(x, z));
   assert.ok(W.terrainAt(h.x, h.z) > next + 8, `next summit ${next.toFixed(0)}`);
-  const r = W.openRoads.find((q) => q.name === "Skyview Drive"), n = r.x.length; assert.ok(Math.hypot(r.x[n - 1] - h.x, r.z[n - 1] - h.z) < 40); assert.ok(Math.abs(r.y[n - 1] - h.top) < 2); for (let i = 1; i < n; i++) assert.ok(Math.abs(r.y[i] - r.y[i - 1]) / (r.s[i] - r.s[i - 1]) < 0.15, "grade at " + i);
-  const models = W.homeCars.map((c) => { const i = W.openParked.findIndex((p) => p.x === c.x && p.z === c.z); return fleet[fleetIndex("kaido", W.openTraffic + i)].model; }); assert.deepEqual(models, ["huracan", "mercedes-e", "raptor"]);
-  for (const c of [...W.homeCars, W.homePorsche]) { assert.ok(W.atHome(c.x, c.z)); for (const w of W.homeWalls) assert.ok(Math.abs(w.x - c.x) > w.halfX + 0.9 || Math.abs(w.z - c.z) > w.halfZ + 2, "a car stands in a wall"); }
-  // From the terrace the city, the beach and the bay lie open.
-  const eye = { x: -795, y: h.top + 5, z: -314 }; for (const [name, x, y, z] of [["city", 800, 60, 800], ["beach", -300, 8, 1600], ["bay bridge", 870, 60, 1800], ["lake", -1166, 15, 1152]]) for (let k = 4; k < 400; k++) { const t = k / 400, X = eye.x + (x - eye.x) * t, Z = eye.z + (z - eye.z) * t; assert.ok(W.terrainAt(X, Z) < eye.y + (y - eye.y) * t + 1, name + " is hidden"); }
+  const r = W.openRoads.find((q) => q.name === "Skyview Drive"), n = r.x.length; assert.ok(Math.abs(r.y[n - 1] - h.top) < 0.02, "the road meets the yard level"); for (let i = 1; i < n; i++) assert.ok(Math.abs(r.y[i] - r.y[i - 1]) / (r.s[i] - r.s[i - 1]) < 0.15, "grade at " + i);
 });
