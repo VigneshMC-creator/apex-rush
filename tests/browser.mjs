@@ -111,6 +111,8 @@ const parts = {
       assert.equal(await page.locator("#tab-" + name).getAttribute("aria-selected"), "true");
       await shot(page, "menu-" + name);
     }
+    // What was taken out of the menu stays out.
+    for (const gone of ["Cabin temperature", "Mobile camera zoom", "Cabin bass", "Road reflections", "Car size in chase view", "Camera tilt in bends"]) assert.equal(await page.getByRole("slider", { name: gone, exact: true }).count(), 0, gone);
     await page.getByRole("slider", { name: "Driver seat", exact: true }).fill("4");
     await tab(page, "car");
     await pick(page, "Vehicle", /BMW E30/);
@@ -143,7 +145,7 @@ const parts = {
     await page.reload();
     await ready(page);
     await tab(page, "cabin");
-    assert.equal(await temperature.inputValue(), "24", "settings survive a reload");
+    assert.equal(await page.getByRole("slider", { name: "Driver seat", exact: true }).inputValue(), "4", "settings survive a reload");
     await tab(page, "graphics");
     assert.ok(await chosen(page, "Graphics", "High"));
     await tab(page, "car");
