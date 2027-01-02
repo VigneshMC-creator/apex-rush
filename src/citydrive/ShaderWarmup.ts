@@ -68,17 +68,19 @@ function easeShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lamp?:T.Ob
  * first time used to hold the picture for seconds. The versions for the other state are made ready
  * during the drive, a few a frame, whenever something new has been loaded. */
 export function createLampWarmup(){
-  let job:ReturnType<typeof easeShaders>|null=null,done="",doing="",beat=0,cabin:T.Object3D|undefined,lamp:T.Object3D|undefined;
+  let job:ReturnType<typeof easeShaders>|null=null,doing="",beat=0,cabin:T.Object3D|undefined,lamp:T.Object3D|undefined;
+  // What has been made ready once stays ready, however often the view changes.
+  const done=new Set<string>();
   return {
     step(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,what:string){
       // Looking a name up goes through the whole scene, so only now and then.
       if(beat++%40===0){lamp=scene.getObjectByName("Headlamp");cabin=scene.getObjectByName("Cabin")}if(!lamp||waits.length)return;
-      const key=what+!!cabin+!!cabin?.visible;if(key===done)return;
+      const key=what+!!cabin+!!cabin?.visible;if(done.has(key)){if(job){job.cancel();job=null;doing=""}return}
       if(key!==doing||!job){job?.cancel();job=easeShaders(gl,scene,camera,lamp,!lamp.visible);doing=key}
-      if(job.step()){job=null;done=key;doing=""}
+      if(job.step()){job=null;done.add(key);doing=""}
     },
     // The scene is taken apart and put together again whenever something large is loaded. Start afresh then.
-    dispose(){job?.cancel();job=null;done=doing="";beat=0;lamp=cabin=undefined},
+    dispose(){job?.cancel();job=null;done.clear();doing="";beat=0;lamp=cabin=undefined},
   };
 }
 let warming=false,readyFor="";

@@ -3,6 +3,7 @@ import {createBeams,createSigns} from "./NightSigns";
 import {createSkyLife} from "./SkyLife";
 import {createUseful} from "./UsefulObjects";
 import {createHouse} from "./SkyviewHouse";
+import {homeLawn} from "./HomeHill";
 import {cityWalls,facadeMaterial,facadeParts} from "./Facades";
 import {tinyScenery} from "./RearView";
 import {coastLife} from "./CoastLife";
@@ -258,7 +259,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 poolAt;uniform float time;"+noiseGlsl).replace("#include <normal_fragment_maps>","normal=normalize(normal+(viewMatrix*vec4(landNoise(poolAt.xz*1.6+time*.35)-.5,0.,landNoise(poolAt.zx*1.5-time*.3)-.5,0.)).xyz*.07);")};
   const pondMesh=new T.Mesh(keep(pondGeometry()),pool);pondMesh.receiveShadow=true;world.add(pondMesh);
   const regions=createRegions(world,keep,props,night,shared.time);
-  const skyLife=createSkyLife(world,keep,shared.time),useful=createUseful(world,keep,props,night,shared.time),house=createHouse(world,keep,props,night,shared.time);
+  const skyLife=createSkyLife(world,keep,shared.time),useful=createUseful(world,keep,props,night,shared.time),house=createHouse(world,keep,scan("lawn"),night,shared.time);
   const signs_=keep(createSigns(night,shared.time)),beams=keep(createBeams(night,shared.time));world.add(signs_.mesh,beams.mesh);
   const people=createPeople(world,keep,shared.time),petals=createPetals(world,keep,shared.time),voyagers=createVoyagers(world,keep,shared.time,night);
   // The town: scanned walls, rooms behind shop glass and tiled roofs.
@@ -387,7 +388,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
 
   const grass=keep(createGrass(scans.grass,shared.time,shared.car,(x,z,tone,out)=>{
     const hit=nearestRoad(x,z),edge=hit?.edge??40,block=blockAt(x,z);
-    if(edge<=1.15||edge<34&&nearPad(x,z,2)||block||trodden(x,z)||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
+    if(edge<=1.15||edge<34&&nearPad(x,z,2)||block||trodden(x,z)||homeLawn(x,z)||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
     // Scattered taller tufts stand between the blades of the meadow.
     if(hash2(x,z)>.27)return;
     if(fieldMask(x,z)>.5&&edge>7){out.tall=.5+.2*tone;out.tone=.15+tone*.3}
@@ -402,6 +403,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     const y=terrainAt(x,z);if(y<4.2||lakeShore(x,z)<1.07)return;
     const field=fieldMask(x,z)>.5&&edge>7,patch=fbm(x/17+5,z/17,2),town=cityMask(x,z);
     // Kept short beside the kerb and in town, knee high further out.
+    if(homeLawn(x,z)){out.tall=.13+.05*tone;out.tone=.42+.3*tone;out.bloom=0;out.y=y;return}
     out.tall=field?.55+.2*tone:(.20+.62*patch*(.5+.8*tone))*(edge<1.7?.55:1)*(1-.45*town);
     out.tone=field?.2+.3*tone:Math.min(1,.20+.75*fbm(x/46-3,z/46+8,2)+(tone-.5)*.5);
     out.bloom=smoothstep(fbm(x/23+40,z/23-7,2),.50,.66)*(field?.1:.42)*(edge<1.5?.3:1);
@@ -418,7 +420,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     /** Returns true when shadow casters moved. */
     update(camera:T.Camera,s:Drive,c:Controls){
       const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);bay.position.set(camera.position.x,0,camera.position.z);
-      const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);regions.update(camera,shared.time.value);useful.update(camera,s,c.car,c.onFuelMessage);house.update(camera);skyLife.update(camera,c.time==="night",c.weather==="rain"||c.weather==="rain-4k",c.time==="evening");beams.update(camera,shared.time.value,c.weather==="clear"?0:1,c.strain??0);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
+      const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);regions.update(camera,shared.time.value);useful.update(camera,s,c.car,c.onFuelMessage);house.update(camera,s.x,s.z);skyLife.update(camera,c.time==="night",c.weather==="rain"||c.weather==="rain-4k",c.time==="evening");beams.update(camera,shared.time.value,c.weather==="clear"?0:1,c.strain??0);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
       // A road is a hair's breadth long before this distance.
       // Small parts from close by only, and a little less far when the chip is short of time.

@@ -60,6 +60,8 @@ import {PhoneWheelPanel} from "./PhoneWheelPanel";
 import { neonColors, weatherOptions, restore, save, storedTwoK,storedPriority,storePriority,priorityFor,saveForGood, storeTwoK, type Settings ,storedGearbox,storeGearbox,fixedLook} from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
 import { WeatherClock, nextWeather } from "./WeatherClock";
+import { homeGarage } from "./HomeGarage";
+import type { HomeOffer } from "./HomeHill";
 /** Its own component, so that new scenery on the way does not redraw the whole page. */
 function Preparing({controls}:{controls:{current:Controls}}){
   const [busy,setBusy]=useState(false);
@@ -73,7 +75,7 @@ export function App() {
   const soundRef=useRef(sound);
   const soundtrack=useRef<HTMLAudioElement>(null);
   const activated=useRef(false);
-  const [station,setStation]=useState("");
+  const [station,setStation]=useState(""),[home,setHome]=useState<HomeOffer>(),takeCar=useRef<(slot:number)=>void>(()=>{});
   const [railwayWait,setRailwayWait]=useState(0);
   const [fuelMessage,setFuelMessage]=useState("");
   const fuelTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -315,7 +317,7 @@ export function App() {
       setTab("sound");
       setMenu(true);
     };
-    c.onStation=setStation;
+    c.onStation=setStation;c.onHome=setHome;c.onTakeCar=slot=>takeCar.current(slot);
     c.onRailway=setRailwayWait;
     c.onFuelMessage=message=>{setFuelMessage(message);clearTimeout(fuelTimer.current);fuelTimer.current=setTimeout(()=>setFuelMessage(""),4000)};
     c.onEmpty=()=>{c.engine=false;setRunning(false);setCameraStatus("Empty tank · Refuel in settings")};
@@ -539,6 +541,7 @@ export function App() {
     // A rain sensor starts and stops the wipers, and J still overrides it.
     setWipers(controls.current.wipers=isWet(v));
   }
+  takeCar.current=slot=>{if(friends.sceneLocked)return;const theirs=homeGarage.swap(slot,controls.current.car);if(theirs!==controls.current.car)changeCar(theirs)};
   // The weather turns by itself, except in a race, in a shared drive or while the menu is open.
   const turnWeather=useRef(()=>{}),weatherClock=useRef(new WeatherClock());
   turnWeather.current=()=>{const c=controls.current,now=c.weather;if(friends.sceneLocked||draft.size)return;changeWeather(nextWeather(now,Math.random(),!!c.sandy))};
@@ -597,7 +600,8 @@ export function App() {
       <RacePanel controls={controls} voiceVolume={channelVolume(sound,"voice")} start={()=>startRace(new Race("ai",true))}/>
       {outside(mode) && <MiniMap controls={controls} />}
       {railwayWait>0&&<div className="railway-hud" role="status"><strong>RAILWAY CROSSING</strong><span>Gate closed · Wait {railwayWait}s</span></div>}
-      {(station||fuelMessage)&&<div className="fuel-hud" role="status">
+      {home&&!menu&&<div className="fuel-hud" role="status"><strong>{carNames[home.title as Controls["car"]]??home.title}</strong><span>{home.text}</span><button onClick={()=>controls.current.stationRefuel=true}>{home.id.startsWith("car")?"Drive this car · K":"Garage door · K"}</button></div>}
+      {(station||fuelMessage)&&!home&&<div className="fuel-hud" role="status">
         {station&&<><strong>APEX FUEL · PARK & REST</strong><span>{station==="ready"?"Press K or tap to refuel":station==="stop"?"Stop beside the pump":"Turn into the forecourt and park beside a pump"}</span>{station==="ready"&&<button onClick={()=>controls.current.stationRefuel=true}>Refuel · K</button>}</>}
         {fuelMessage&&<b>{fuelMessage}</b>}
       </div>}

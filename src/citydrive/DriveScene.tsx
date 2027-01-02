@@ -18,7 +18,9 @@ import {skyDirection} from "./SkyDirection";
 import {WorldGateways} from "./WorldGateways";
 import {signalHalfPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
 import { RaceWorld } from "./RaceWorld";
-import { ParkedPorsche } from "./ParkedPorsche";
+import { HomeCars } from "./HomeCars";
+import { homeGarage } from "./HomeGarage";
+import { homeDoors, homeOffer, type HomeOffer } from "./HomeHill";
 import type { Friends } from "./Friends";
 import type { Race, Position } from "./Race";
 import {projectVideo} from "./DashVideo";
@@ -33,7 +35,7 @@ import { CrashFX } from "./CrashFX";
 import { Exterior, outside, type View } from "./Vehicles";
 import { cityDetailLayer } from "./LookoutCorridor";
 import { DrivingSky } from "./Scenery";
-import { useCallback, useEffect, useRef, memo } from "react";
+import { Suspense, useCallback, useEffect, useRef, memo } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { DrivingEnvironment } from "./DrivingEnvironment";
 import * as T from "three";
@@ -144,6 +146,9 @@ export type Controls = {
   stationRefuel?:boolean;
   stationState?:string;
   onStation?:(state:string)=>void;
+  homeState?:string;
+  onHome?:(offer:HomeOffer|undefined)=>void;
+  onTakeCar?:(slot:number)=>void;
   onFuelMessage?:(message:string)=>void;
   railwayWait?:number;
   onRailway?:(wait:number)=>void;
@@ -352,7 +357,8 @@ function DriveSceneImpl({
         Number(k.has("KeyW") || k.has("ArrowUp") || (nitroKey&&!k.has("KeyS")&&!k.has("ArrowDown"))) -
         Number(k.has("KeyS") || k.has("ArrowDown"));
     if(c.refuel){s.refuel(c.car);c.refuel=false;}
-    if(c.stationRefuel){c.stationRefuel=false;c.onFuelMessage?.(s.stationFuel(c.car))}
+    if(c.stationRefuel){c.stationRefuel=false;const offer=c.map==="kaido"?homeOffer(s.x,s.z,s.speed,homeDoors.want,homeGarage.get()):undefined;
+      if(offer?.id.startsWith("door"))homeDoors.toggle(+offer.id.slice(4));else if(offer)c.onTakeCar?.(+offer.id.slice(3));else c.onFuelMessage?.(s.stationFuel(c.car))}
     c.gyroTurn=c.gyroEnabled?smoothTilt(c.gyroTurn??0,c.gyroTarget??0,dt,s.speed):0;
     const elapsed=shadersWarming()?0:dt;
     const digital=k.steering(waiting||s.alpha+elapsed*120>=1);
@@ -734,6 +740,9 @@ function DriveSceneImpl({
       if(c.railwayWait!==wait){c.railwayWait=wait;c.onRailway?.(wait);if(wait>0)railwayBell()}
       const station=(c.map==="dunes"&&desertStationNearby(s.x,s.z)||c.map==="kaido"&&!!fuelStationNear(s.x,s.z))?((c.map==="dunes"?desertStationPump(s.x,s.z):fuelPumpAt(s.x,s.z))?(s.speed<=4&&!s.crashed&&!s.closedCourse?"ready":"stop"):"near"):"";
       if(c.stationState!==station){c.stationState=station;c.onStation?.(station)}
+      // In front of the house: a garage door to open, or one of the cars to get into.
+      const offer=map==="kaido"&&!s.crashed&&!s.closedCourse?homeOffer(s.x,s.z,s.speed,homeDoors.want,homeGarage.get()):undefined,said=offer?offer.id+offer.title+offer.text:"";
+      if(c.homeState!==said){c.homeState=said;c.onHome?.(offer)}
       const currentSpeed = String(Math.round(s.speed));
       hud.current?.setAttribute("aria-valuenow", currentSpeed);
       if (hudSpeed.current) hudSpeed.current.textContent = currentSpeed;
@@ -777,7 +786,6 @@ function DriveSceneImpl({
       {map!=="kaido"&&<pointLight ref={tunnelLight} intensity={0} distance={23} decay={2} color="#ffebc5"/>}
       <DrivingEnvironment map={map} time={time} weather={weather}/>
       <RaceWorld controls={controls}/>
-      <ParkedPorsche controls={controls} sim={sim}/>
       <WorldGateways map={map}/>
       <Tunnels map={map}/>
       <RoadDetails key={map} map={map} sim={sim} controls={controls}/>
@@ -787,7 +795,8 @@ function DriveSceneImpl({
         <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
       </>:map==="kaido"?<>
         <OpenWorld sim={sim} controls={controls} onScenery={onScenery}/>
-        <Wilds sim={sim} controls={controls} onScenery={onScenery}/>
+        <Suspense fallback={null}><Wilds sim={sim} controls={controls} onScenery={onScenery}/></Suspense>
+        <HomeCars sim={sim} controls={controls}/>
         <Roadside sim={sim} controls={controls} shake={onKnock}/>
         <Traffic map={map} sim={sim} night={trafficLamps(time,weather)}/>
       </>:map==="valley"?<>

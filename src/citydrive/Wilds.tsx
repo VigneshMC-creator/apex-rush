@@ -167,7 +167,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof natureScans[number]>){
   return {
     world,shared,woods,palms,
     update(camera:T.Camera,s:Drive,c:Controls,now:number){
-      const {x,z}=s,eye=camera.position,close=x<wildX+wildHalf+900;world.visible=close;if(!close)return false;
+      const {x,z}=s,eye=camera.position,close=x<wildX+wildHalf+900||eye.y>130&&x<wildX+wildHalf+2600;world.visible=close;if(!close)return false;
       camera.updateMatrixWorld();matrix.multiplyMatrices((camera as T.PerspectiveCamera).projectionMatrix,camera.matrixWorldInverse);frustum.setFromProjectionMatrix(matrix);
       const count=[0,0,0,0];
       for(const q of squares){
@@ -191,7 +191,7 @@ export function Wilds(props:{sim:{current:Drive};controls:{current:Controls};onS
   const [ready,setReady]=useState(false),since=useRef(0);
   useFrame(({clock})=>{
     if(ready)return;const s=props.sim.current,now=clock.elapsedTime;if(shadersWarming())return;since.current||=now;
-    const near=s.x<wildX+wildHalf+700;
+    const near=s.x<wildX+wildHalf+700||s.rideHeight>150&&s.x<wildX+wildHalf+1900;
     // Nothing for the first seconds, then a few milliseconds a frame. The last step waits for a calm moment.
     if(!near&&now-since.current<9)return;
     if(prepareWild(near?400:3)&&(near||s.speed<4||s.x<-900))setReady(true);

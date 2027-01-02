@@ -2,7 +2,8 @@
 // physics, rendering, GPS and the unit tests all read exactly the same world.
 import {fbm,smoothstep} from "./Noise.ts";
 import {gateHeight,inWild,wildHalf,wildInland,wildPlaces,wildRegion,wildX} from "./WildMap.ts";
-export {fbm,smoothstep};
+import {atHome,homeCarSolids,homeHill,homeReach,homeRoad,homeSlope,homeTrees,homeWalls} from "./HomeHill.ts";
+export {fbm,smoothstep};export {atHome,homeHill};
 export type Spot={x:number;z:number;name?:string;/** Height, where roads cross over each other. */y?:number};
 export type RoadKind="expressway"|"main"|"lane"|"avenue"|"street";
 export type OpenRoad={
@@ -46,15 +47,6 @@ export const townAt=(x:number,z:number,room=0)=>towns.find(t=>outside(t,x,z)<=ro
 /** The hill behind the city that carries the big letters. Its steep side looks at the streets. */
 export const signHill={x:720,z:-150,high:118};
 const hill=(x:number,z:number)=>{const u=(x-signHill.x)/158,v=(z-signHill.z)/(z>signHill.z?92:128),q=u*u+v*v;return q>12?0:signHill.high*exp(-q/2)};
-/** The highest hill of the world, with one house on top. From there city, coast and sunset all lie in view. */
-export const homeHill={x:-800,z:-360,top:440,flat:50,foot:662};
-/** The paved yard in front of the house, its walls, and where the owner's cars stand. */
-export const homeYard={x:-805,z:-345,halfX:20,halfZ:10.5};
-export const homeWalls:{x:number;z:number;halfX:number;halfZ:number}[]=[{x:-796,z:-327,halfX:13,halfZ:5.5},{x:-795,z:-313.4,halfX:17,halfZ:.15},{x:-811.9,z:-317.5,halfX:.15,halfZ:4},{x:-778.1,z:-317.5,halfX:.15,halfZ:4}];
-export const homeCars:{model:string;x:number;z:number;yaw:number}[]=[{model:"exotic",x:-808,z:-341,yaw:.12},{model:"executive",x:-803.4,z:-341,yaw:.05},{model:"pickup",x:-798.6,z:-341.2,yaw:-.04}];
-export const homePorsche={x:-793.8,z:-341,yaw:-.10};
-/** How high the hill stands at a distance from its middle: a level top, then even sides. */
-const homeSlope=(r:number)=>{const d=max(0,r-homeHill.flat);return homeHill.top-.56*d*d/(d+15)};
 /** Open farmland, where rice plots replace woodland. */
 export function fieldMask(x:number,z:number){
   const plain=smoothstep(x,-880,-760)*(1-smoothstep(x,380,440))*smoothstep(z,470,560)*(1-smoothstep(z,1330,1430));
@@ -94,7 +86,7 @@ function naturalHeight(x:number,z:number,withMound=true){
   let land=finishLand(x,z,h,snow,desert,valley)+(withMound?mound(x,z):0)+hill(x,z);
   // No other summit comes near the one with the house on it.
   if(land>370)land=370+(land-370)*.26;
-  const r=hypot(x-homeHill.x,z-homeHill.z);
+  const r=homeReach(x,z);
   if(r<homeHill.foot+120){const side=homeSlope(r)+9*(fbm(x/110+4,z/110-9,3)-.5)*smoothstep(r,90,240),gap=max(0,26-abs(side-land));land=max(side,land)+gap*gap/104;if(r<homeHill.flat+8)land=mix(homeHill.top,land,smoothstep(r,homeHill.flat-4,homeHill.flat+8))}
   return land;
 }
@@ -159,12 +151,6 @@ type Plan={name:string;kind:RoadKind;points:[number,number][];straight?:boolean;
   lift?:(number|null)[];
   /** The steepest it may climb, where that differs from others of its kind. */
   grade?:number};
-/** A spiral that tightens towards the top, so that the climb stays even all the way. */
-const homeRoad=()=>{
-  const from:[number,number]=[-172,-150],dx=from[0]-homeHill.x,dz=from[1]-homeHill.z,r0=hypot(dx,dz),a0=Math.atan2(dz,dx),out:[number,number][]=[from],pull=.164,end=Math.log(r0/66)/pull;
-  for(let t=.16;t<end;t+=max(.10,min(.34,52/(r0*exp(-pull*t))))){const r=r0*exp(-pull*t);out.push([homeHill.x+Math.cos(a0+t)*r,homeHill.z+sin(a0+t)*r])}
-  const a=a0+end;out.push([homeHill.x+Math.cos(a+.25)*46,homeHill.z+sin(a+.25)*46],[homeHill.x+Math.cos(a+.9)*24,homeHill.z+sin(a+.9)*24]);return out;
-};
 /** A climbing turn: points on a widening circle, so no two ever coincide. */
 const spiral=(from:number,to:number,step=45)=>{
   const out:[number,number][]=[];
@@ -354,6 +340,8 @@ function buildRoads():OpenRoad[]{
     // their level, and everything between bends as gently as the land allows.
     const held=xs.map((_,i)=>joints.some(j=>abs(s[i]-s[j])<=8)?4e4:1);
     const y=easeProfile(fit(smoothProfile(fit(profiles[r].y),3,2)),held,plan.lift?2600:plan.kind==="expressway"?60000:plan.kind==="main"?26000:plan.kind==="lane"?7000:3000);
+    // The private road arrives exactly level with the yard it leads into.
+    if(plan.name==="Skyview Drive")xs.forEach((x,i)=>{y[i]=mix(homeHill.top,y[i],smoothstep(homeReach(x,zs[i]),78,104))});
     const n=xs.length,rail=new Uint8Array(n),tunnel=new Uint8Array(n),deck=new Uint8Array(n),half=halfWidth[plan.kind];
     for(let i=0;i<n;i++){
       const natural=naturalHeight(xs[i],zs[i]);
@@ -699,8 +687,6 @@ export function openGround(x:number,z:number,at=onGround){
   if(padOn(hit))return hit.y+padRise*smoothstep(hit.edge,0,.6);
   return mix(hit.y,terrainAt(x,z),smoothstep(hit.edge,0,shoulder));
 }
-/** On the paving around the house on the hill. */
-export const atHome=(x:number,z:number)=>abs(x-homeYard.x)<homeYard.halfX&&abs(z-homeYard.z)<homeYard.halfZ||abs(x+795)<17&&z>-333&&z<-313;
 export function openSurface(x:number,z:number,at=onGround):"asphalt"|"grass"|"concrete"{
   const hit=nearestRoad(x,z,at);
   if(hit&&hit.edge<=.35)return "asphalt";
@@ -918,6 +904,8 @@ export const signLetters=(()=>{
 export type PropKind="pumpjack"|"cactus"|"turbine"|"solar"|"oiltank"|"barn"|"haybale"|"greenhouse"|"watertower"|"silo"|"cabin"|"lift"|"snowfence"|"container"|"umbrella"|"vines"|"tractor"|"tent"|"picnic"|"rocks"|"parkmeter";
 export type RegionProp={kind:PropKind;x:number;y:number;z:number;yaw:number;size:number;tone:number;solid:boolean};
 /** What stands about in each part of the country, and would look wrong in any other. */
+// The garden on the hill has trees of its own.
+for(const [n,t] of homeTrees.entries()){const key=cellKey(floor(t.x/treeTile),floor(t.z/treeTile)),tree:Tree={x:t.x,z:t.z,y:terrainAt(t.x,t.z),kind:t.kind,height:t.height,turn:n*2.4,tone:(n*.618)%1},list=avenueTrees.get(key);if(list)list.push(tree);else avenueTrees.set(key,[tree])}
 export const regionProps:RegionProp[]=[];
 /** Places by the road that do something for whoever stops there. */
 export type UsefulKind="wash"|"garage"|"pump"|"radar"|"game"|"lighthouse"|"ferris"|"view";
@@ -957,7 +945,7 @@ export const usefulPlaces:UsefulPlace[]=[];
         const roads=openRoads.map((road,r)=>({road,r,w:hash(r,salt)})).filter(({road})=>road.kind!=="street"&&road.kind!=="avenue").sort((a,b)=>a.w-b.w);
         for(const {road,r} of roads){if(!left)break;let skip=floor(8+30*hash(r,salt+1));
           for(let i=8;i<road.x.length-8&&left;i++){if(skip-->0||road.deck[i]||road.tunnel[i])continue;for(const side of hash(i,salt+r)>.5?[1,-1]:[-1,1]){const p=beside(road,i,side,out),hit=nearestRoad(p.x,p.z,onGround);
-            if(!where(p.x,p.z)||hit&&hit.edge<room*.75||!free(p.x,p.z,room)||!flat(p.x,p.z,room)||usefulPlaces.some(q=>hypot(q.x-p.x,q.z-p.z)<(q.kind===kind?600:130)))continue;
+            if(!where(p.x,p.z)||hypot(p.x-homeHill.x,p.z-homeHill.z)<330||hit&&hit.edge<room*.75||!free(p.x,p.z,room)||!flat(p.x,p.z,room)||usefulPlaces.some(q=>hypot(q.x-p.x,q.z-p.z)<(q.kind===kind?600:130)))continue;
             const yaw=Math.atan2(road.x[i+1]-road.x[i],road.z[i+1]-road.z[i]);usefulPlaces.push({kind,x:p.x,y:terrainAt(p.x,p.z),z:p.z,yaw,region});
             const o={x:p.x,z:p.z,halfX:room,halfZ:room};for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){const k=cell(p.x+a*64,p.z+b*64),l=taken.get(k);if(l)l.push(o);else taken.set(k,[o])}
             skip=120;left--;break}}}
@@ -981,7 +969,8 @@ export const propSolids:OpenSolid[]=[
     return p.kind==="wash"||p.kind==="garage"?[-1,1].flatMap(a=>[-1,1].map(b=>at(a*2.55,b*3.4,.2))):p.kind==="pump"?[at(2.3,0,.5)]:p.kind==="radar"?[at(0,0,.2)]:p.kind==="lighthouse"?[at(0,0,3.1)]:p.kind==="ferris"?[at(-4.6,0,.9),at(4.6,0,.9)]:p.kind==="view"?[at(2.4,-1.2,.35)]:[]}),
   ...regionProps.filter(p=>p.solid).flatMap(p=>{const [w,d]=({pumpjack:[1.5,3.4],turbine:[1.7,1.7],oiltank:[5.2,5.2],barn:[7.2,5],haybale:[.7,.7],greenhouse:[3.2,8.2],watertower:[2.3,2.3],silo:[2.1,2.1],cabin:[4.4,3.6],container:[1.25,3.05],tractor:[1,1.8],rocks:[1.3,1.1],solar:[1.8,1],picnic:[.9,.9],lift:[.4,.4]} as Record<string,[number,number]>)[p.kind];return turnedSolid(p.x,p.z,w*p.size,d*p.size,p.yaw)}),
   ...signLetters.map(l=>({x:l.x,z:l.z,halfX:l.wide/2,halfZ:1.2})),
-  ...homeWalls,{x:homePorsche.x,z:homePorsche.z,halfX:1,halfZ:2.3},
+  // The very same objects, as doors and gate change their size when they open.
+  ...homeWalls,...homeCarSolids,
   // Columns of the elevated railway, and the foot of the tower at the end of the avenue.
   ...railColumns(),{x:tvTower.x,z:tvTower.z,halfX:8.5,halfZ:8.5},
 ];
@@ -1008,7 +997,7 @@ export function treesIn(a:number,b:number):Tree[]{
     const green=valleyMask(x,z);if(green>.2)density*=1-green*(woods>.75?.35:.86);
     if(landmarks.some(l=>abs(l.x-x)<34&&abs(l.z-z)<34))density=0;
     // Nothing stands between the house on the hill and its view.
-    const home=hypot(x-homeHill.x,z-homeHill.z);if(home<175)continue;if(home<420)density*=.45;
+    const home=hypot(x-homeHill.x,z-homeHill.z);if(home<homeHill.flat+4||home<190&&z>homeHill.z-40)continue;if(home<420)density*=.45;
     if(usefulPlaces.some(l=>{const r=l.kind==="game"?17:l.kind==="ferris"||l.kind==="lighthouse"?24:l.kind==="radar"?4:12;return abs(l.x-x)<r&&abs(l.z-z)<r}))continue;
     // Hedgerow trees keep long farm roads from feeling empty.
     if(field>.5&&edge>5&&edge<16)density=.085;
@@ -1186,7 +1175,6 @@ const shares=[0,1,2,3,8,9,4,5,14,15,6,7,10,11,16,17,18,19,12,13,0,1,14,16,20,21,
 export const openTraffic=360;
 /** Cars that stand: rows at the meet and a few at the shops of the filling stations. */
 export const openParked:(Spot&{y:number;yaw:number;model?:string})[]=[];
-for(const c of homeCars)openParked.push({...c,y:homeHill.top+.05});
 for(const pad of pads){
   const put=(along:number,out:number,turn:number)=>{const p=beside(pad.road,pad.mid,pad.side,out,along);openParked.push({x:p.x,z:p.z,y:p.y,yaw:p.yaw+turn})};
   if(pad.kind==="fuel"){put(-8.5,20.9+.2,Math.PI/2*-pad.side);continue}
@@ -1260,7 +1248,7 @@ export const openPlaces:(Spot&{name:string;note:string})[]=[
   {name:"Skyline Drive",x:604,z:212,note:"Sweeping bends above the city"},
   {name:"Berlin",x:4090,z:940,y:18,note:"Old houses, high-rises and the TV tower"},
   {name:"Tollywood Hill",x:742,z:286,note:"The climb up to the big letters"},
-  {name:"Skyview House",x:-818,z:-353,note:"The highest hill, with the whole world below"},
+  {name:"Skyview House",x:-757,z:-332,note:"The highest hill, with the whole world below"},
   {name:"Skyview Drive",x:-172,z:-150,note:"Private road up to the house on the hill"},
   {name:"Tengu Climb",x:420,z:-3290,note:"Hairpins through the snow"},
   {name:"Salt Flats",x:4120,z:-1070,note:"Oil pumps and wind turbines"},
