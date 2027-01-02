@@ -41,17 +41,8 @@ export function softShadows(){
   c.shadowmap_pars_fragment=c.shadowmap_pars_fragment.slice(0,from)+`#if defined( SHADOWMAP_TYPE_PCF )
       // A finer map carries a larger radius, so both measure the same width on the ground.
       float grain_=shadowRadius/3.;vec2 unit_=grain_/shadowMapSize;float blocker_=0.,blocked_=0.,turn_=6.28319*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-      // Smooth lacquer shows the dots that go unseen on tarmac. It gets many steady reads instead.
-      #ifdef FINE_SHADE
-        #define LOOKS_ 10
-        #define READS_ 24
-        turn_=.7;
-      #else
-        #define LOOKS_ 5
-        #define READS_ 20
-      #endif
-      for(int i=0;i<LOOKS_;i++){
-        float a=float(i)*2.39996+turn_,r=1.+.9*float(i)*5./float(LOOKS_);float d=unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy+vec2(cos(a),sin(a))*r*unit_,0.));
+      for(int i=0;i<5;i++){
+        float a=float(i)*2.39996+turn_,r=1.+.9*float(i);float d=unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy+vec2(cos(a),sin(a))*r*unit_,0.));
         if(d<shadowCoord.z){blocker_+=d;blocked_+=1.;}
       }
       float here_=step(shadowCoord.z,unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy,0.)));
@@ -59,10 +50,7 @@ export function softShadows(){
       else{
         // The sun is half a degree wide, drawn a little wider here. 231 turns depth into texels.
         float gap_=blocked_>.5?shadowCoord.z-blocker_/blocked_:0.,wide_=clamp(gap_*231.,1.5/grain_,5.6),sum_=here_,all_=1.,reads_=grain_>1.2?20.:9.;
-        #ifdef FINE_SHADE
-          reads_=24.;wide_=max(wide_,2.6);
-        #endif
-        for(int i=0;i<READS_;i++){if(float(i)>=reads_)break;float r=sqrt((float(i)+.5)/reads_)*wide_,a=float(i)*2.39996+turn_;sum_+=step(shadowCoord.z,unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy+vec2(cos(a),sin(a))*r*unit_,0.)));all_+=1.;}
+        for(int i=0;i<20;i++){if(float(i)>=reads_)break;float r=sqrt((float(i)+.5)/reads_)*wide_,a=float(i)*2.39996+turn_;sum_+=step(shadowCoord.z,unpackRGBAToDepth(textureLod(shadowMap,shadowCoord.xy+vec2(cos(a),sin(a))*r*unit_,0.)));all_+=1.;}
         shadow=sum_/all_;
       }
     `+c.shadowmap_pars_fragment.slice(to);

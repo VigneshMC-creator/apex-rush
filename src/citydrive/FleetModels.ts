@@ -73,7 +73,7 @@ function body(s:Shape,k:FleetKind,l:Lines,fine:boolean){
   const normals=grid.map((g,i)=>g.map((p,j)=>{
     const a=grid[max(0,i-1)][j],b=grid[min(grid.length-1,i+1)][j],c=g[max(0,j-1)],d=g[min(rows-1,j+1)];
     const u=[a[0]-b[0],a[1]-b[1],a[2]-b[2]],v=[d[0]-c[0],d[1]-c[1],d[2]-c[2]];let n:P3=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
-    const m=hypot(...n)||1;n=[n[0]/m,n[1]/m,n[2]/m];if(n[0]*p[0]+n[1]*(p[1]-.62)<0)n=[-n[0],-n[1],-n[2]];if(j===rows-1)n[0]=0;return n;
+    const m=hypot(...n)||1;n=[n[0]/m,n[1]/m,n[2]/m];if(n[0]*p[0]+n[1]*(p[1]-min(.62,l.nose-.14))<0)n=[-n[0],-n[1],-n[2]];if(j===rows-1)n[0]=0;return n;
   }));
   const glassy=(q:number,j:number):Part=>{
     const screen=q<l.screen-.04&&q>l.roofFront+.03,rear=q<l.roofRear-.03&&q>l.rearGlass+.05&&l.roofRear-l.rearGlass>.14;
@@ -118,18 +118,18 @@ const looks:Record<string,Look>={
     const L=k.halfLength;s.box(0,.30,L-.03,1.18,.24,.08,part.black);s.box(0,.13,L-.02,1.55,.04,.20,part.black);for(const x of [-.72,-.50,.50,.72])s.tube([x,.80,-L+.10],[x,.80,-L-.005],.082,.082,part.tail,14);s.both(.62,.99,-L+.22,.05,.20,.14,part.black);s.box(0,1.19,-L+.20,1.62,.035,.28,part.paint);s.both(.55,.22,-L+.02,.10,.10,.10,part.chrome);s.box(0,.14,-L+.06,1.3,.10,.16,part.black);plates(s,k,.40,.52);mirrors(s,k,.62,.92)}},
   supercar:{lines:{sill:.11,belt:.80,nose:.52,cowl:.80,tail:.94,screen:1.10,roofFront:.18,roofRear:-.42,rearGlass:-1.62,roof:.60,pinchFront:.12,pinchRear:.05,blunt:.42,pillars:[-.42],lampWrap:.55,tailWrap:.12},detail(s,k){
     const L=k.halfLength;s.both(.55,.18,L-.04,.62,.20,.12,part.black);s.box(0,.10,L-.03,1.7,.04,.26,part.black);s.both(k.halfWidth-.05,.42,-.72,.10,.30,.55,part.black);s.box(0,.62,-L+.02,1.5,.11,.05,part.black);s.both(.17,.56,-L-.01,.13,.13,.08,part.chrome);s.box(0,.13,-L+.05,1.55,.18,.20,part.black);for(let i=0;i<4;i++)s.box(0,.985-.03*i,-.98-.22*i,.95,.02,.13,part.black);s.box(0,1.03,-L+.18,1.7,.03,.24,part.black);s.both(.6,.93,-L+.20,.04,.12,.16,part.black);plates(s,k,.24,.40);mirrors(s,k,.66,.84)}},
-  redclassic:{lines:{sill:.105,belt:.74,nose:.46,cowl:.76,tail:.86,screen:1.02,roofFront:.20,roofRear:-.30,rearGlass:-1.04,roof:.56,pinchFront:.15,pinchRear:.03,blunt:.50,pillars:[-.36],lampWrap:0,tailWrap:0,arch:1.06},detail(s,k){
+  redclassic:{lines:{sill:.105,belt:.74,nose:.54,cowl:.76,tail:.86,screen:1.02,roofFront:.20,roofRear:-.30,rearGlass:-1.04,roof:.58,pinchFront:.17,pinchRear:.03,blunt:.30,pillars:[-.36],lampWrap:0,tailWrap:0,arch:1.06},detail(s,k){
     const L=k.halfLength,W=k.halfWidth;
     // Full, rounded wings over the wheels, highest behind the doors.
-    for(const x of [-1,1]){s.ball(x*(W-.20),.60,-1.22,.215,.31,.66,part.paint,18);s.ball(x*(W-.23),.53,1.28,.205,.25,.58,part.paint,16);s.ball(x*(W-.34),.60,L-.46,.125,.055,.20,part.glass,12);s.ball(x*(W-.34),.60,L-.42,.06,.045,.14,part.lamp,10)}
+    for(const x of [-1,1]){s.ball(x*(W-.17),.735,-1.20,.165,.135,.64,part.paint,18);s.ball(x*(W-.19),.665,1.26,.165,.085,.50,part.paint,16);s.ball(x*(W-.36),.635,L-.50,.13,.045,.17,part.glass,12);s.ball(x*(W-.36),.640,L-.47,.07,.045,.10,part.lamp,10)}
     // Big intakes ahead of the rear wheels, and a crease that runs into them.
     s.both(W-.035,.34,-.52,.11,.34,.50,part.black,.05);s.both(W-.01,.44,-.20,.05,.035,.95,part.paint);s.both(W-.05,.11,.05,.10,.10,1.7,part.black);
     // The engine shows under a glass cover: two rows of red cylinder heads between black pipes.
-    s.box(0,.865,-1.16,.96,.02,.84,part.black);s.both(.20,.885,-1.16,.17,.055,.66,part.tail);for(let i=0;i<5;i++)s.both(.20,.94,-.90-i*.13,.13,.012,.03,part.chrome);s.box(0,.885,-1.16,.13,.05,.70,part.chrome);s.box(0,.955,-1.16,1.02,.012,.90,part.glass);
+    s.box(0,.80,-1.16,.98,.075,.88,part.black);for(const e of [-.49,.49])s.box(e,.80,-1.16,.05,.145,.92,part.paint);for(const e of [-.45,.45])s.box(0,.80,-1.16+e,1.0,.145,.05,part.paint);s.both(.20,.885,-1.16,.17,.055,.66,part.tail);for(let i=0;i<5;i++)s.both(.20,.94,-.90-i*.13,.13,.012,.03,part.chrome);s.box(0,.885,-1.16,.13,.05,.70,part.chrome);
     // A flat tail with a sharp edge, never a wing. Round lamps, two a side, and four round pipes.
-    s.box(0,.865,-L+.20,1.70,.028,.42,part.paint);s.box(0,.50,-L-.002,1.62,.30,.03,part.black);for(const x of [-.70,-.47,.47,.70]){s.tube([x,.665,-L+.06],[x,.665,-L-.035],.098,.098,part.chrome,18);s.tube([x,.665,-L-.03],[x,.665,-L-.045],.082,.082,part.tail,18)}
+    s.box(0,.79,-L+.20,1.72,.07,.42,part.paint,.01);s.box(0,.50,-L-.002,1.62,.30,.03,part.black);for(const x of [-.70,-.47,.47,.70]){s.tube([x,.665,-L+.06],[x,.665,-L-.035],.098,.098,part.chrome,18);s.tube([x,.665,-L-.03],[x,.665,-L-.045],.082,.082,part.tail,18)}
     for(const x of [-.25,-.10,.10,.25])s.tube([x,.255,-L+.16],[x,.255,-L-.05],.058,.058,part.chrome,14);for(let i=-3;i<=3;i++)s.box(i*.20,.10,-L+.12,.022,.16,.34,part.black);s.box(0,.10,-L+.10,1.5,.05,.38,part.black);
-    s.box(0,.15,L-.05,1.25,.15,.16,part.black);s.box(0,.10,L-.03,1.66,.028,.30,part.black);plates(s,k,.24,.46);mirrors(s,k,.62,.80,.8)}},
+    s.box(0,.17,L-.03,1.15,.13,.08,part.black);s.box(0,.10,L-.17,1.60,.026,.32,part.black);plates(s,k,.31,.46);mirrors(s,k,.62,.80,.8)}},
   keivan:{lines:{sill:.17,belt:1.02,nose:.98,cowl:1.05,tail:1.04,screen:1.46,roofFront:.86,roofRear:-1.48,rearGlass:-1.67,roof:.88,pinchFront:.05,pinchRear:.02,blunt:.14,pillars:[.18,-.72]},detail(s,k){
     const L=k.halfLength;s.box(0,.32,L-.01,1.0,.15,.05,part.black);s.box(0,.80,L+.0,.40,.04,.03,part.chrome);plates(s,k,.40,.46);mirrors(s,k,1.18,1.06)}},
   minivan:{lines:{sill:.17,belt:1.06,nose:.94,cowl:1.12,tail:1.10,screen:1.62,roofFront:.62,roofRear:-2.18,rearGlass:-2.36,roof:.83,pinchFront:.09,pinchRear:.04,blunt:.22,pillars:[.12,-1.06]},detail(s,k){

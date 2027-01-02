@@ -2,7 +2,7 @@ import * as T from "three";
 import {smoothNormals} from "./PanelSmoothing.ts";
 
 export function automotivePaint(source: T.MeshStandardMaterial) {
-  const paint=new T.MeshPhysicalMaterial({
+  return new T.MeshPhysicalMaterial({
     name: source.name,
     color: source.color,
     map: source.map,
@@ -22,7 +22,6 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     clearcoatRoughness: 0.030,
     envMapIntensity: 2.12,
   });
-  const own=paint as unknown as {defines:Record<string,string>};own.defines={...own.defines,FINE_SHADE:""};return paint;
 }
 
 const tone={h:0,s:0,l:0};
