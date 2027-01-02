@@ -111,8 +111,7 @@ const parts = {
       assert.equal(await page.locator("#tab-" + name).getAttribute("aria-selected"), "true");
       await shot(page, "menu-" + name);
     }
-    const temperature = page.getByRole("slider", { name: "Cabin temperature", exact: true });
-    await temperature.fill("24");
+    await page.getByRole("slider", { name: "Driver seat", exact: true }).fill("4");
     await tab(page, "car");
     await pick(page, "Vehicle", /BMW E30/);
     await pick(page, "Body paint", "Silver");

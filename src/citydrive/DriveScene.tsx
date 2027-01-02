@@ -62,6 +62,7 @@ import {OwnCabin,hasOwnCabin,ownCabins,type Seat} from "./OwnCabin";
 import { PlayerVehicle } from "./PlayerVehicle";
 
 import { TireEffects } from "./TireEffects";
+import { AirFlow } from "./AirFlow";
 import { ExhaustFlames } from "./ExhaustFlames";
 import { FrameBudget } from "./FrameBudget";
 import { Porsche } from "../game/Porsche";
@@ -786,6 +787,7 @@ function DriveSceneImpl({
       {map==="dunes"&&<Sandstorm controls={controls} sim={sim}/> }
       <FrameBudget controls={controls} />
       <TireEffects sim={sim} controls={controls} />
+      <AirFlow sim={sim} controls={controls} />
       <group ref={rig} name="Rig">
         <FrontWindshield car={car} controls={controls}/>
         <Indicators controls={controls} />

@@ -57,18 +57,8 @@ import * as T from "three";
 import { DriveScene, type Controls } from "./DriveScene";
 import {PhoneWheel} from "./PhoneWheel";
 import {PhoneWheelPanel} from "./PhoneWheelPanel";
-import { neonColors, weatherOptions, restore, save, storedChaseSize, storeChaseSize, storedTwoK,storedPriority,storePriority,priorityFor,saveForGood, storeTwoK, type Settings ,storedGearbox,storeGearbox,storedBlur,storeBlur,storedTilt,storeTilt,storedShine,storeShine,storedLook,storeLook} from "./settings";
+import { neonColors, weatherOptions, restore, save, storedTwoK,storedPriority,storePriority,priorityFor,saveForGood, storeTwoK, type Settings ,storedGearbox,storeGearbox,fixedLook} from "./settings";
 import { ApplePlayer, libraryUrl } from "./apple";
-function ResolutionStatus({controls}:{controls:{current:Controls}}){
-  const [resolution,setResolution]=useState(controls.current.renderResolution);
-  useEffect(()=>{
-    const timer=setInterval(()=>setResolution(controls.current.renderResolution),500);
-    return ()=>clearInterval(timer);
-  },[controls]);
-  return <output className="graphics-resolution" aria-label="Render resolution">
-    {resolution?"World drawn at "+resolution.width+" × "+resolution.height+", sharpened to "+Math.round(innerWidth*devicePixelRatio)+" × "+Math.round(innerHeight*devicePixelRatio)+". "+(controls.current.quality==="low"?"Low detail":(controls.current.strain??0)>0||controls.current.tight?"Some effects reduced to stay smooth":"All effects on")+(controls.current.renderFps?", "+Math.round(controls.current.renderFps)+" pictures a second.":"."):"Measuring screen resolution…"}
-  </output>;
-}
 /** Its own component, so that new scenery on the way does not redraw the whole page. */
 function Preparing({controls}:{controls:{current:Controls}}){
   const [busy,setBusy]=useState(false);
@@ -113,7 +103,7 @@ export function App() {
   });
   const [progress,setProgress]=useState(startupSnapshot);
   const [initialDpr]=useState(()=>renderDpr(initial.quality,innerWidth,innerHeight,devicePixelRatio,8192,initial.weather==="rain-4k",storedTwoK()));
-  const [twoK,setTwoK]=useState(storedTwoK),[chaseSize,setChaseSize]=useState(storedChaseSize),[blur,setBlur]=useState(storedBlur),[tilt,setTilt]=useState(storedTilt),[shine,setShine]=useState(storedShine),[look,setLook]=useState(storedLook);
+  const [twoK,setTwoK]=useState(storedTwoK);
   const [seat, setSeat] = useState(() => {
     try {
       const cm = Number(localStorage.getItem("apex.seat.cm"));
@@ -133,7 +123,6 @@ export function App() {
   const [steering,setSteering]=useState(steeringPreference);
   const [gyro,setGyro]=useState(false),[gyroStatus,setGyroStatus]=useState("");
   const [invertGyro,setInvertGyro]=useState(()=>{try{return localStorage.getItem("apex.gyro.invert")==="true"}catch{return false}});
-  const [mobileZoom,setMobileZoom]=useState(()=>{try{const v=Number(localStorage.getItem("apex.mobile.zoom"));if(v>=90&&v<=140)return v}catch{}return 112});
   const gyroState=useRef<{neutral?:number;last?:number;angle?:number}>({});
   const controls = useRef<Controls>({
       ...initial,
@@ -143,17 +132,12 @@ export function App() {
       wheels:storedGarage().wheels,
       seat,
       twoK,
-      chaseSize:chaseSize/100,
-      motionBlur:blur,
-      chaseTilt:tilt,
-      roadShine:shine/100,
-      look,
+      ...fixedLook,
       apple,
       music: false,
       mode: initial.car === "porsche" && !openAir(initial.map) ? "cockpit" : "chase",
       keys: new DriveButtons(),
       steeringSensitivity:steering/100,
-      mobileZoom:mobileZoom/100,
       mobileView:matchMedia("(pointer:coarse),(max-width:700px)").matches,
       reset: 0,
       left: false,
@@ -195,7 +179,6 @@ export function App() {
     window.addEventListener("deviceorientation",handle);
     return ()=>{window.removeEventListener("deviceorientation",handle);controls.current.gyroTurn=controls.current.gyroTarget=0};
   },[gyro,invertGyro]);
-  useEffect(()=>{controls.current.mobileZoom=mobileZoom/100;try{localStorage.setItem("apex.mobile.zoom",String(mobileZoom))}catch{}},[mobileZoom]);
   useEffect(()=>{try{localStorage.setItem("apex.gyro.invert",String(invertGyro))}catch{}},[invertGyro]);
   async function toggleGyro(){
     if(gyro){setGyro(false);setGyroStatus("");return}
@@ -274,13 +257,7 @@ export function App() {
   useEffect(() => { if (saved) saveForGood(keep.current); }, [saved, quality, car, temp, map, time, neonColor, weather]);
   // Leaving the menu saves as well, so a choice is never lost.
   useEffect(() => { if (menu) return; if (draft.size) saveAll(); else setSaved(false); }, [menu]);
-  const [bass,setBass]=useState(()=>{
-    try {
-      const saved=localStorage.getItem("apex.bass");
-      if(saved!==null && Number(saved)>=0 && Number(saved)<=10)return Number(saved);
-    } catch {}
-    return 6;
-  });
+  const bass=6;
   const fx=useRef<ReturnType<typeof cabinMusic>|null>(null);
   const inside=mode==="cockpit" || mode==="wide";
   useEffect(()=>{fx.current?.set(inside,bass)},[inside,bass]);
@@ -575,7 +552,6 @@ export function App() {
     c.keys.clear();
     changeCar(rain?"bmw-e30":"bmw-m2");changeTime(rain?"night":"day");changeWeather(rain?"rain":"clear");
     c.quality=c.quality==="low"?"medium":c.quality;setQuality(c.quality);
-    c.motionBlur="edges";setBlur("edges");storeBlur("edges");
     c.neonColor=rain?"amber":"blue";setNeonColor(c.neonColor);
     if(c.map!=="kaido")c.travel?.("kaido");
     const place=openPlaces.find(p=>p.name===(rain?"Hoshina City":"Shiokaze Coast"));
@@ -777,17 +753,6 @@ export function App() {
               <Segment label="Resolution" options={[["screen","Match screen"],["2k","2K · 2560 × 1440"]]} {...hold("twoK",(twoK?"2k":"screen"),v=>{const on=v==="2k";controls.current.twoK=on;setTwoK(on);storeTwoK(on)})}/>
               <p className="menu-hint">{pending("twoK",twoK?"2k":"screen")==="2k"?"The picture and your car are drawn at 2K. The scenery adjusts its detail to keep the drive smooth.":"Draws as many pixels as your screen has."}</p>
             </Group>
-            <Group title="Camera" wide><Slider label="Car size in chase view" min={80} max={140} step={5} {...hold("chaseSize",chaseSize,v=>{controls.current.chaseSize=v/100;setChaseSize(v);storeChaseSize(v)})}/><Slider label="Camera tilt in bends" min={0} max={10} step={1} format={v=>v?v+"°":"Off"} {...hold("tilt",tilt,v=>{controls.current.chaseTilt=v;setTilt(v);storeTilt(v)})}/><Segment label="Camera" value={mode} options={vehicleCameras(car).map(v=>[v,cameraNames[v]] as const)} onChange={cameraView}/></Group>
-            <Group title="Motion blur" wide>
-              <Segment label="Motion blur" options={[["off","Off"],["edges","Subtle edges"]]} {...hold("blur",blur,v=>{controls.current.motionBlur=v;setBlur(v);storeBlur(v)})}/>
-              <p className="menu-hint">{{off:"Everything stays sharp at any speed.",edges:"The road ahead stays sharp. Only what rushes past at the edges streaks.",film:"The whole picture streaks at speed, like a film camera."}[pending("blur",blur)]}</p>
-            </Group>
-            <Group title="Road and colour" wide>
-              <Slider label="Road reflections" min={0} max={100} step={10} format={v=>v?v+"%":"Off"} {...hold("shine",shine,v=>{controls.current.roadShine=v/100;setShine(v);storeShine(v)})}/>
-              <Segment label="Colour" options={[["cinematic","Cinematic"],["natural","Natural"]]} {...hold("look",look,v=>{controls.current.look=v;setLook(v);storeLook(v)})}/>
-              <p className="menu-hint">Dry roads mirror the sky, lights and cars like a thin sheet of water. Grip is not affected.</p>
-            </Group>
-            <Group title="Rendering"><ResolutionStatus controls={controls}/><p className="menu-hint">Measured while you drive.</p></Group>
           </>}
           {tab==="controls"&&<>
             <Group title="Gearbox" wide>
@@ -805,17 +770,13 @@ export function App() {
               {gyroStatus&&<p className="menu-hint" role="status">{gyroStatus}</p>}
             </Group>
             <Group title="Phone as steering wheel" wide><PhoneWheelPanel wheel={phoneWheel}/></Group>
-            <Group title="Phone view"><Slider label="Mobile camera zoom" min={90} max={140} step={2} {...hold("mobileZoom",mobileZoom,setMobileZoom)}/></Group>
             <Group title="Keyboard" wide><dl className="key-list">{keyHelp.map(([key,does])=><div key={key}><dt>{key}</dt><dd>{does}</dd></div>)}</dl></Group>
           </>}
           {tab==="cabin"&&<>
             <Group title="Comfort">
               <Slider label="Driver seat" min={-12} max={12} format={v=>v?Math.abs(v)+" cm "+(v>0?"forward":"back"):"Centred"} {...hold("seat",seat,adjustSeat)}/>
-              <Slider label="Cabin temperature" min={16} max={28} format={v=>v+" °C"} {...hold("temp",temp,v=>{controls.current.temp=v;setTemp(v)})}/>
             </Group>
             <Group title="Cabin lighting">
-              <Toggle label="Dashboard neon" hint="X" on={dashNeon} onChange={()=>accessory("KeyX")}/>
-              <Toggle label="Door neon" hint="U" on={doorNeon} onChange={()=>accessory("KeyU")}/>
               <Toggle label="Cabin light" hint="I" on={cabinLight} onChange={()=>accessory("KeyI")}/>
             </Group>
             <Group title="Neon colour" wide><Segment label="Neon color" options={Object.entries(neonColors) as [Settings["neonColor"],string][]} {...hold("neonColor",neonColor,v=>{controls.current.neonColor=v;setNeonColor(v)})}/></Group>
@@ -824,13 +785,12 @@ export function App() {
           {/* The player stays mounted so music continues on every page. */}
           <div className="menu-sound" hidden={tab!=="sound"}>
             <Group title="Volume">
-              {(["master","engine","effects","music","voice"] as const).map(channel=><Slider key={channel} label={{master:"Master volume",engine:"Engine and exhaust",effects:"Crashes, tyres and horn",music:"Music",voice:"Voice chat"}[channel]}
-                value={sound[channel]} min={0} max={100} step={5} onChange={v=>changeSound(channel,v)}/>)}
+              {(["master","engine","music","voice"] as const).map(channel=><Slider key={channel} label={{master:"Master volume",engine:"Engine, tyres and horn",music:"Music",voice:"Voice chat"}[channel]}
+                value={sound[channel]} min={0} max={100} step={5} onChange={v=>{changeSound(channel,v);if(channel==="engine")changeSound("effects",v)}}/>)}
             </Group>
             <Group title="Music">
               <Toggle label="Background music" on={sound.background} onChange={()=>changeSound("background",!sound.background)}/>
               <button className="action" onClick={()=>displayApple(true)}>Apple Music or YouTube<kbd>M</kbd></button>
-              <Slider label="Cabin bass" value={bass} min={0} max={10} format={v=>"+"+v+" dB"} onChange={v=>{setBass(v);try{localStorage.setItem("apex.bass",String(v))}catch{}}}/>
             </Group>
             <Group title="Your own music" wide><div className="media-inputs">
           <label>

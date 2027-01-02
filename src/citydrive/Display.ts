@@ -58,7 +58,7 @@ export function createDisplay(){
     // The part of the screen the player's car covers and how far it reaches, so it never smears.
     ownBox:{value:new T.Vector4()},ownFar:{value:0},ownSpace:{value:new T.Matrix4()},ownSize:{value:new T.Vector3()},
     // Exposure follows the light like an eye, and the grade gives the picture its look.
-    expose:{value:1},look_:{value:1},daylit:{value:0},bounce:{value:new T.Color(0,0,0)},
+    expose:{value:1},look_:{value:1},dusk:{value:0},moment_:{value:0},daylit:{value:0},bounce:{value:new T.Color(0,0,0)},
   };
   /** The car, remembered: looking through a thousand names for it every frame takes time. */
   let rigAt:T.Object3D|null=null;
@@ -80,14 +80,19 @@ export function createDisplay(){
       uniform sampler2D source;uniform vec2 texels;uniform float sharp,strength,rush,glow,shade;uniform mat4 travel;uniform sampler2D near,wide;
       uniform mat4 worldBack,previousView;uniform vec4 mist,glass;uniform vec3 mistColor;uniform float strokes,aoEnabled;uniform vec4 wipe;uniform sampler2D beads;uniform mat4 glassFromClip,glassToView;uniform vec3 glassEye,glassLight;uniform vec4 glassShape;uniform vec2 glassWidth;uniform sampler2D ao;
       uniform int movingCount;uniform vec4 movingAt[${mostMovers}],movingWay[${mostMovers}],movingHere[${mostMovers}];uniform vec2 movingTurn[${mostMovers}];
-      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;uniform vec4 ownBox;uniform float ownFar,expose,look_,daylit;uniform vec3 bounce;uniform mat4 ownSpace;uniform vec3 ownSize;
+      uniform sampler2D depth,hero;uniform vec4 heroAt;uniform vec2 heroUse,range,heroTexel;uniform float within,crisp,heroFrom,lean,gathered,film;uniform sampler2D steady;uniform vec2 outTexel;uniform vec4 ownBox;uniform float ownFar,expose,look_,dusk,moment_,daylit;uniform vec3 bounce;uniform mat4 ownSpace;uniform vec3 ownSize;
       ${badGlsl}
       // Film colour: cool shade and warm light, leaves less vivid than a screen would
       // like them, and a gentle curve that holds on to both ends.
       vec3 grade(vec3 c){
         float leaf=max(0.,c.g-max(c.r,c.b));c+=vec3(.16,-.27,.05)*leaf*look_;
         float l=dot(c,vec3(.2126,.7152,.0722));c=mix(vec3(l),c,1.-.05*look_);
-        c*=mix(vec3(1.),vec3(.90,.985,1.10),(1.-smoothstep(.0,.20,l))*.72*look_);c*=mix(vec3(1.),vec3(1.045,1.005,.935),smoothstep(.22,.85,l)*look_);
+        // Strong reds, the car and its lamps, keep their own colour while the shadows turn to teal.
+        float red=smoothstep(.30,.72,(c.r-max(c.g,c.b))/max(c.r,.004));
+        c*=mix(vec3(1.),mix(vec3(.90,.985,1.10),vec3(.80,1.0,1.10),dusk),(1.-smoothstep(.0,.20,l))*.72*look_*(1.-red));c*=mix(vec3(1.),vec3(1.045,1.005,.935),smoothstep(.22,.85,l)*look_*(1.-red));
+        // By night the foot of the picture sinks a little further, and a fine grain lies over the dark.
+        c*=1.-.20*dusk*look_*(1.-smoothstep(.0,.36,v.y))*(1.-smoothstep(.10,.45,l))*(1.-within);
+        float speck=fract(sin(dot(floor(gl_FragCoord.xy*.75)+fract(floor(moment_*24.)*.1373)*61.,vec2(12.9898,78.233)))*43758.5453)-.5;c+=speck*(.0016+.0034*dusk)*look_*(1.-smoothstep(.25,.9,l));
         c=mix(c,.18*pow(max(c,vec3(0.))/.18,vec3(1.085)),look_);
         return clamp(c,0.,1.);
       }
@@ -622,7 +627,7 @@ export function createDisplay(){
       // subtle peripheral shutter option in exterior views is retained.
       const blur=c.motionBlur??"off",pace=T.MathUtils.smoothstep(s?.speed??0,25,170),nitro=s?.nitroActive&&!inside?1:0;
       // The car itself is found on the screen and left out, in any view.
-      const edges=!cut_&&blur==="edges"&&c.mode!=="cinema";
+      const edges=!cut_&&blur==="edges"&&c.mode!=="cinema"&&(c.strain??0)<1;
       u.film.value=0;
       u.rush.value=edges&&!inside?.028*nitro*pace:0;
       u.strength.value=edges?pace*(c.mode==="chase"||c.mode==="far"?.62:c.mode==="drone"?.2:inside?.34:.46):0;
@@ -630,7 +635,7 @@ export function createDisplay(){
       // An eye opens slowly in the dark and closes fast in the light.
       const dark=c.sheltered??0,wanted=(1+.55*dark)*(inside?1.06:1)*(night?1.24:1);
       u.expose.value+=(wanted-u.expose.value)*(1-Math.exp(-frameTime*(wanted>u.expose.value?1.1:3.2)));
-      u.look_.value=c.look==="natural"?0:1;
+      u.look_.value=c.look==="natural"?0:1;u.dusk.value=c.time==="night"?1:c.time==="evening"?.45:0;u.moment_.value=(u.moment_.value+frameTime)%100;
       u.daylit.value=night?0:(c.time==="evening"?1:.7)*(1-dark);u.bounce.value.set(night?"#05070c":c.time==="evening"?"#2b2019":"#22272d").multiplyScalar(night?1:1-.8*dark);
       u.aoEnabled.value=c.quality!=="low"&&(c.strain??0)===0?1:0;
       if(u.aoEnabled.value){shadeCorners(gl,lens,into,c);u.ao.value=shadeTarget.texture;}

@@ -55,7 +55,6 @@ export function townGeometry(list:readonly TownBuilding[]=openBuildings,shopsOnl
     m.box(b.x,base-.2,b.z,b.halfX*2+.5,.34,b.halfZ*2+.5,edge);
     if(shopsOnly){
       for(const {to,hx,hz} of houseSteps(b,id)){const top=base+to*houseTypes[houseType(b,id)].storey;c.set("#77756f");roofs.quad([[b.x-hx,top,b.z+hz],[b.x+hx,top,b.z+hz],[b.x+hx,top,b.z-hz],[b.x-hx,top,b.z-hz]],[0,1,0],[[0,0],[1,0],[1,1],[0,1]],c)}
-      if(id%3===1){const s=id%2?1:-1,h=Math.min(8,total*f.floor*.6);m.box(b.x+b.halfX+.62,base+.7,b.z+s*b.halfZ*.62,1.05,h,.26,["#b82f26","#1f4f93","#e9e6db","#1c6a47"][id%4]);m.box(b.x+b.halfX+.1,base+1.2,b.z+s*b.halfZ*.62,.3,.12,.12,"#555b5e")}
       return;
     }
     let y=base;
