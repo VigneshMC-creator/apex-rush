@@ -19,7 +19,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     pending:0,dpr:0,signature:"",scale:.75,scaleHold:0,eased:false,lean:0,easy:0,strained:0,hard:0,rest:0,choice:"",
     start:0,elapsed:0,cpu:0,frames:0,gpu:0,samples:[] as number[],
     query:null as WebGLQuery|null,active:false,
-    look:"",things:0,warm:null as ReturnType<typeof startShaders>|null,known:-1,calm:0,began:0,settled:0,
+    look:"",things:0,warm:null as ReturnType<typeof startShaders>|null,known:-1,calm:0,began:0,settled:0,lampless:false,
   }),[]);
   const ctx=gl.getContext() as WebGL2RenderingContext;
   const ext=useMemo(()=>ctx.getExtension("EXT_disjoint_timer_query_webgl2"),[ctx]);
@@ -100,7 +100,8 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     if(state.calm>=24)setPreparedMap(c.map);
     else if(performance.now()-state.began>=40000){setShadersWarming(false);setPreparedMap(c.map)}
     prepareParts(gl,scene,camera);
-    if(state.calm>=24&&performance.now()-state.settled>1200)lamps.step(gl,scene,camera,[c.map,c.quality,c.car,c.weather].join());
+    // Getting ready is a courtesy. Whatever goes wrong with it must never stop the picture.
+    if(!state.lampless&&state.calm>=24&&performance.now()-state.settled>1200)try{lamps.step(gl,scene,camera,[c.map,c.quality,c.car,c.weather].join())}catch(e){state.lampless=true;console.warn(e)}
     if(import.meta.env.DEV){const held=(window as {holdScale?:number}).holdScale;if(held)state.scale=held;(window as {lookFrom?:(c:T.Camera)=>void}).lookFrom?.(camera)}
     const image=display.render(gl,scene,camera,state.scale,c);
     c.renderResolution={width:image.width,height:image.height};

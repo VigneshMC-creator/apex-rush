@@ -74,10 +74,11 @@ export function createLampWarmup(){
       // Looking a name up goes through the whole scene, so only now and then.
       if(beat++%40===0){lamp=scene.getObjectByName("Headlamp");cabin=scene.getObjectByName("Cabin")}if(!lamp||waits.length)return;
       const key=what+!!cabin+!!cabin?.visible;if(key===done)return;
-      if(key!==doing){job?.cancel();job=easeShaders(gl,scene,camera,lamp,!lamp.visible);doing=key}
-      if(job!.step()){job=null;done=key;doing=""}
+      if(key!==doing||!job){job?.cancel();job=easeShaders(gl,scene,camera,lamp,!lamp.visible);doing=key}
+      if(job.step()){job=null;done=key;doing=""}
     },
-    dispose(){job?.cancel();job=null},
+    // The scene is taken apart and put together again whenever something large is loaded. Start afresh then.
+    dispose(){job?.cancel();job=null;done=doing="";beat=0;lamp=cabin=undefined},
   };
 }
 let warming=false,readyFor="";

@@ -155,6 +155,15 @@ const parts = {
     assert.equal(await menuOpen(page), false, "Escape closes the menu");
     await page.close();
   },
+  /** Going somewhere, or changing the car, in the first seconds of a drive must never freeze the picture. */
+  async early() {
+    const picture = async (page) => { const b = (await page.screenshot({ type: "jpeg", quality: 70, clip: { x: 200, y: 60, width: 700, height: 420 } })).toString("base64"); return page.evaluate(async (b) => { const i = await createImageBitmap(await (await fetch("data:image/jpeg;base64," + b)).blob()), c = new OffscreenCanvas(32, 18), x = c.getContext("2d"); x.drawImage(i, 0, 0, 32, 18); return [...x.getImageData(0, 0, 32, 18).data]; }, b); };
+    const apart = (a, b) => a.reduce((n, v, i) => n + (Math.abs(v - b[i]) > 24 ? 1 : 0), 0) / a.length, place = async (page, name) => { await tab(page, "world"); await page.getByRole("group", { name: "Places" }).getByRole("button").filter({ hasText: name }).first().click(); await page.waitForTimeout(400); if (await menuOpen(page)) await page.keyboard.press("Escape"); };
+    const page = await open({ viewport: { width: 1280, height: 720 } }), start = await picture(page);
+    await place(page, "Skyview House"); await page.waitForTimeout(6000); await shot(page, "early-house"); const house = await picture(page); assert.ok(apart(start, house) > 0.25, "the picture still shows the old place");
+    await tab(page, "car"); await pick(page, "Vehicle", /BMW M2/); await page.keyboard.press("Escape"); await page.waitForTimeout(6000); await place(page, "Berlin"); await page.waitForTimeout(6000); await shot(page, "early-berlin"); assert.ok(apart(house, await picture(page)) > 0.25, "the picture froze after the car was changed");
+    assert.deepEqual(errors, [], "nothing goes wrong on the way"); await page.close();
+  },
   async regions() {
     const page = await open({ viewport: { width: 1280, height: 720 } });
     await tab(page, "world");
