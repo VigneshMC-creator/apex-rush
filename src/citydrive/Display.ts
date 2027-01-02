@@ -17,7 +17,7 @@ let bulk={halfWidth:1,halfLength:2.4,height:1.5};
 /** Set while nitro flames reach out behind the car. */
 let burning=false;
 /** Set while the graphics chip is at its limit: edges then take two samples, not four. */
-let tight=false;
+let tight=false,bare=false;
 /** Set while the picture is drawn for 2K. */
 let sharp2k=false;
 /** Set while someone has asked for High and for the picture to be kept: nothing is saved on edges. */
@@ -64,7 +64,7 @@ export function createDisplay(){
   /** The car, remembered: looking through a thousand names for it every frame takes time. */
   let rigAt:T.Object3D|null=null;
   let target:T.WebGLRenderTarget|undefined,hero:T.WebGLRenderTarget|undefined,beat=0;
-  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();const water=new LensWater();let drawnAt=0,fresh=true,kick=0,glassWet=0,glassClock=0;const inverse1=new T.Matrix4();
+  const last=new T.Matrix4(),now=new T.Matrix4(),eye=new T.Vector3(),seen=new T.Vector3();const water=new LensWater(),high_=new T.Vector3();let drawnAt=0,fresh=true,kick=0,glassWet=0,glassClock=0;const inverse1=new T.Matrix4();
   const probe=new T.Vector3(),corner=new T.Vector3(),clear=new T.Color(),box=new T.Vector4(),lens0=new T.Matrix4(),inverse0=new T.Matrix4(),cut=new T.Matrix4();
   // The car is drawn from a small scene of its own, which borrows the car, the
   // lights and the smoke. A second look at the whole world would cost time, and
@@ -527,7 +527,7 @@ export function createDisplay(){
   /** The off-screen image for this frame, resized when the scale has changed. */
   function prepare(gl:T.WebGLRenderer,scale:number,quality:Controls["quality"]){
     gl.getDrawingBufferSize(size);
-    const width=Math.max(320,Math.round(size.x*scale/8)*8),height=Math.max(180,Math.round(size.y*scale/8)*8),wanted=Math.min(u.gathered.value?0:tight?Math.min(2,samples[quality]):samples[quality],gl.capabilities.maxSamples);
+    const width=Math.max(320,Math.round(size.x*scale/8)*8),height=Math.max(180,Math.round(size.y*scale/8)*8),wanted=Math.min(u.gathered.value||bare?0:tight?Math.min(2,samples[quality]):samples[quality],gl.capabilities.maxSamples);
     if(!target||target.width!==width||target.height!==height||target.samples!==wanted){
       // Eleven bits a colour and no alpha: half the memory traffic of the usual
       // format, which is what an integrated graphics chip runs out of first.
@@ -628,7 +628,7 @@ export function createDisplay(){
     /** Everything once, unseen, so that no first drawing falls into a drive. */
     rehearse(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,scale:number,c:Controls){draw(gl,scene,camera,prepare(gl,scale,c.quality),c,c.mode==="cockpit"||c.mode==="wide",scale)},
     render(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,scale:number,c:Controls){
-      sharp2k=!!c.twoK;rich=c.quality==="high"&&c.priority==="picture";burning=!!c.nitroGlow;tight=!!c.tight;bulk=vehicleSpecs[c.car];u.gathered.value=0;const into=prepare(gl,scale,c.quality),s=c.here as Drive|undefined,inside=c.mode==="cockpit"||c.mode==="wide";
+      sharp2k=!!c.twoK;rich=c.quality==="high"&&c.priority==="picture";burning=!!c.nitroGlow;tight=!!c.tight;bare=(c.strain??0)>2&&c.quality!=="high";bulk=vehicleSpecs[c.car];u.gathered.value=0;const into=prepare(gl,scale,c.quality),s=c.here as Drive|undefined,inside=c.mode==="cockpit"||c.mode==="wide";
       // More points are needed the smaller the world is drawn.
       step=0;dither.value=0;nudge.set(0,0);u.outTexel.value.set(1/size.x,1/size.y);
       draw(gl,scene,camera,into,c,inside,scale);
@@ -640,6 +640,8 @@ export function createDisplay(){
       const night=c.time==="night",wet=c.weather==="rain"||c.weather==="rain-4k";
       u.mist.value.set(c.quality==="low"||!s?0:wet?(night?.0015:.0018):night?.00035:c.time==="evening"?.0008:.00035,
         s?groundHeight(s.map,s.x,s.z,true,s.rideHeight):0,0,0);
+      // Haze lies low. From a hilltop one looks over it.
+      u.mist.value.x*=1-.8*T.MathUtils.smoothstep(lens.getWorldPosition(high_).y,150,360);
       u.mistColor.value.set(night?"#303d51":wet?"#a2b8c8":c.time==="evening"?"#ebbb91":"#adc7d8");
       const frameTime=Math.min(Math.max(0,apart/1000),.05);
       const kmh=s?.speed??0;wipers.step(frameTime,c.wipers,kmh);
@@ -681,7 +683,7 @@ export function createDisplay(){
       const dry=c.mode==="cinema"||c.quality==="low";u.lens_.value.set(dry||inside?0:water.wet,water.age,dry?0:water.force,water.serial);u.lensTime.value=water.time;u.lensWide.value=size.x/Math.max(1,size.y);
       if(u.glass.value.w>.5||u.lens_.value.x>.01||u.lens_.value.z*Math.exp(-water.age)>.02){gl.setRenderTarget(beadView);shrinkQuad.render(gl);gl.setRenderTarget(null)}
       // At 2K the screen has pixels enough that stepped edges barely show.
-      u.lean.value=1;
+      u.lean.value=bare?0:1;
       u.sharp.value=.25+.15*(1-scale);
       u.shade.value=inside?.22:.10;
       quad.render(gl);

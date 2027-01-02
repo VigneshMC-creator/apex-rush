@@ -115,7 +115,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       dpr:gl.getPixelRatio(),scale:state.scale,drawn:[image.width,image.height],...gl.info.render,...gl.info.memory,
     }});
     // Give up the finest edge smoothing before any sharpness, and take it back late.
-    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),kept=c.priority==="picture",range:[number,number]=[Math.max(base[0],c.quality==="high"?(kept?.85:.70):c.quality==="medium"?(kept?.74:.58):.46),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
+    const base=sharpRange(c.quality,size.width*size.height*gl.getPixelRatio()**2),kept=c.priority==="picture",range:[number,number]=[Math.max(base[0],c.quality==="high"?(kept?.85:.70):c.quality==="medium"?(kept?.74:(c.strain??0)>2?.50:.58):.46),c.quality==="high"?1:base[1]],[least,most]=range,load=graphicsLoad(c.quality,state.gpu,fps);
     // Someone who asked for the picture keeps all of it, whatever the frame rate.
     const held=c.priority==="picture";
     if(held){c.tight=false;c.strain=state.hard=state.lean=state.strained=0}
@@ -124,7 +124,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // them back only after a long calm, so that nothing flickers on and off.
     state.hard=load>1.05&&fps<53&&state.scale<least+.04?state.hard+1:Math.max(0,state.hard-1);
     state.rest=load<.80&&fps>=56?state.rest+1:0;
-    if(!held&&state.hard>1&&(c.strain??0)<2){c.strain=(c.strain??0)+1;state.hard=0}
+    if(!held&&state.hard>1&&(c.strain??0)<3){c.strain=(c.strain??0)+1;state.hard=0}
     if(state.rest>14&&(c.strain??0)>0){c.strain=(c.strain??0)-1;state.rest=0}
     grassKeep.value=(c.strain??0)>1?.62:1.12;
     // Twice in a row over budget at the smallest drawing size: first stop drawing more

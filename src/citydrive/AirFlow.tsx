@@ -26,7 +26,7 @@ function bodyHeights(gl:T.WebGLRenderer,scene:T.Scene,rig:T.Object3D,half:number
 /** Air made visible at speed: fine threads that rise over the bonnet, follow the glass and the roof
  * and tear off behind the tail. They lie on the real shape of every car. */
 export function AirFlow({sim,controls}:{sim:React.RefObject<Drive>;controls:React.RefObject<Controls>}){
-  const gl=useThree(s=>s.gl),scene=useThree(s=>s.scene),known=useRef<{car:string;after:number}>({car:"",after:0});
+  const gl=useThree(s=>s.gl),scene=useThree(s=>s.scene),known=useRef<{car:string;after:number}>({car:"",after:0}),body=useRef<T.Object3D|undefined>(undefined);
   const {mesh,material,position}=useMemo(()=>{
     const count=lines*(steps+1)*2,position=new T.BufferAttribute(new Float32Array(count*3),3),thread=new Float32Array(count*3),index:number[]=[];position.setUsage(T.DynamicDrawUsage);
     for(let l=0;l<lines;l++)for(let i=0;i<=steps;i++)for(let s=0;s<2;s++){const k=(l*(steps+1)+i)*2+s;thread.set([i/steps,s*2-1,l],k*3);if(i<steps&&s===0)index.push(k,k+1,k+2,k+1,k+3,k+2)}
@@ -50,7 +50,7 @@ export function AirFlow({sim,controls}:{sim:React.RefObject<Drive>;controls:Reac
   },[]);
   useEffect(()=>()=>{mesh.geometry.dispose();material.dispose()},[mesh,material]);
   useFrame(({clock})=>{
-    const d=sim.current,c=controls.current,rig=scene.getObjectByName("Rig");if(!d||!c||!rig)return;
+    const d=sim.current,c=controls.current;let rig=body.current;if(!rig?.parent)rig=body.current=scene.getObjectByName("Rig");if(!d||!c||!rig)return;
     const outside=c.mode!=="cockpit"&&c.mode!=="wide"&&c.mode!=="fpv",pace=min(1,max(0,(abs(d.speed)-95)/130));
     const u=material.uniforms,wanted=outside&&!d.crashed&&(c.strain??0)<3?pace:0;u.force.value+=(wanted-u.force.value)*.06;
     mesh.visible=u.force.value>.02;if(!mesh.visible){known.current.after=clock.elapsedTime;return}

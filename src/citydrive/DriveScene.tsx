@@ -18,6 +18,7 @@ import {skyDirection} from "./SkyDirection";
 import {WorldGateways} from "./WorldGateways";
 import {signalHalfPeriod,signalPhaseMs,signalLit} from "./TurnSignal";
 import { RaceWorld } from "./RaceWorld";
+import { ParkedPorsche } from "./ParkedPorsche";
 import type { Friends } from "./Friends";
 import type { Race, Position } from "./Race";
 import {projectVideo} from "./DashVideo";
@@ -776,6 +777,7 @@ function DriveSceneImpl({
       {map!=="kaido"&&<pointLight ref={tunnelLight} intensity={0} distance={23} decay={2} color="#ffebc5"/>}
       <DrivingEnvironment map={map} time={time} weather={weather}/>
       <RaceWorld controls={controls}/>
+      <ParkedPorsche controls={controls} sim={sim}/>
       <WorldGateways map={map}/>
       <Tunnels map={map}/>
       <RoadDetails key={map} map={map} sim={sim} controls={controls}/>

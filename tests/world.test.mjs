@@ -44,3 +44,13 @@ test("the game stays small enough for a laptop with little memory", () => {
   assert.ok(readFileSync("public/fleet.bin").length + readFileSync("public/intro.mp4").length + size("public/scans") + size("public/surfaces") < 60e6);
   const code = readFileSync("src/citydrive/OpenWorldBuild.ts", "utf8"); assert.match(code, /export function handOver/, "shapes are handed over to the graphics card, not kept twice");
 });
+test("the house on the hill stands higher than anything else, at the end of a road that every car can climb", async () => {
+  const W = await import("../src/citydrive/OpenWorldMap.ts"), { fleet, fleetIndex } = await import("../src/citydrive/Fleet.ts"), { homeHill: h } = W;
+  let next = 0; for (let x = -5080; x <= 5080; x += 20) for (let z = -5080; z <= 2400; z += 20) if (Math.hypot(x - h.x, z - h.z) > 320) next = Math.max(next, W.terrainAt(x, z));
+  assert.ok(W.terrainAt(h.x, h.z) > next + 8, `next summit ${next.toFixed(0)}`);
+  const r = W.openRoads.find((q) => q.name === "Skyview Drive"), n = r.x.length; assert.ok(Math.hypot(r.x[n - 1] - h.x, r.z[n - 1] - h.z) < 40); assert.ok(Math.abs(r.y[n - 1] - h.top) < 2); for (let i = 1; i < n; i++) assert.ok(Math.abs(r.y[i] - r.y[i - 1]) / (r.s[i] - r.s[i - 1]) < 0.15, "grade at " + i);
+  const models = W.homeCars.map((c) => { const i = W.openParked.findIndex((p) => p.x === c.x && p.z === c.z); return fleet[fleetIndex("kaido", W.openTraffic + i)].model; }); assert.deepEqual(models, ["huracan", "mercedes-e", "raptor"]);
+  for (const c of [...W.homeCars, W.homePorsche]) { assert.ok(W.atHome(c.x, c.z)); for (const w of W.homeWalls) assert.ok(Math.abs(w.x - c.x) > w.halfX + 0.9 || Math.abs(w.z - c.z) > w.halfZ + 2, "a car stands in a wall"); }
+  // From the terrace the city, the beach and the bay lie open.
+  const eye = { x: -795, y: h.top + 5, z: -314 }; for (const [name, x, y, z] of [["city", 800, 60, 800], ["beach", -300, 8, 1600], ["bay bridge", 870, 60, 1800], ["lake", -1166, 15, 1152]]) for (let k = 4; k < 400; k++) { const t = k / 400, X = eye.x + (x - eye.x) * t, Z = eye.z + (z - eye.z) * t; assert.ok(W.terrainAt(X, Z) < eye.y + (y - eye.y) * t + 1, name + " is hidden"); }
+});

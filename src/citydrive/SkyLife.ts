@@ -53,9 +53,9 @@ export function createSkyLife(world:T.Group,keep:<V extends {dispose():void}>(v:
   // Three small jets in close formation, each with a thin trail.
   const jets=new T.Group();jets.name="Small jets";jets.visible=false;world.add(jets);
   const paint=keep(new T.MeshStandardMaterial({vertexColors:true,roughness:.28,metalness:.25})),smoke=keep(new T.ShaderMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,uniforms:{dim:{value:new T.Color(1,1,1)}},
-    vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",fragmentShader:"varying vec2 v;uniform vec3 dim;void main(){float t=v.y,x=abs(v.x-.5)*2.;gl_FragColor=vec4(dim,exp(-x*x*6.)*.42*smoothstep(0.,.015,t)*pow(1.-t,1.6));}"}));
+    vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",fragmentShader:"varying vec2 v;uniform vec3 dim;void main(){float t=v.y,x=abs(v.x-.5)*2./(.16+.84*sqrt(t));gl_FragColor=vec4(dim,exp(-x*x*3.2)*.82*smoothstep(0.,.004,t)*pow(1.-t,.85));}"}));
   const trail=keep(new T.PlaneGeometry(1,1).rotateX(-PI/2));
-  ([["#f1f3f4","#c5242a",0,0,0],["#f1f3f4","#1f56a8",-13,-2,-15],["#f1f3f4","#1f56a8",13,-2,-15]] as const).forEach(([a,b,x,y,z])=>{const one=new T.Group();one.add(new T.Mesh(keep(jetShape(a,b)),paint));const t=new T.Mesh(trail,smoke);t.scale.set(3.4,1,420);t.position.set(0,.1,-216);t.renderOrder=903;one.add(t);one.position.set(x,y,z);jets.add(one)});
+  ([["#f1f3f4","#c5242a",0,0,0],["#f1f3f4","#1f56a8",-13,-2,-15],["#f1f3f4","#1f56a8",13,-2,-15]] as const).forEach(([a,b,x,y,z])=>{const one=new T.Group();one.add(new T.Mesh(keep(jetShape(a,b)),paint));const t=new T.Mesh(trail,smoke);t.scale.set(11,1,2400);t.position.set(0,.1,-1206);t.renderOrder=903;one.add(t);one.position.set(x,y,z);jets.add(one)});
   jets.traverse(o=>{o.frustumCulled=false});
   const fly={x:0,y:0,z:0,yaw:0,left:0,wait:14,pass:0};let last=NaN;
   const settle=(f:Flock,eye:T.Vector3,n:number)=>{const a=hash(n,f.from)*2*PI,d=f.fresh?180+hash(n,f.from+1)*420:760+hash(n,f.from+2)*160;f.x=eye.x+sin(a)*d;f.z=eye.z+cos(a)*d;f.yaw=a+PI+(hash(n,f.from+3)-.5)*1.1;f.bend=hash(n,f.from+4)*20;f.y=max(terrainAt(f.x,f.z),0)+kinds[f.kind].low+hash(n,f.from+5)*34;f.fresh=false};
@@ -84,7 +84,7 @@ export function createSkyLife(world:T.Group,keep:<V extends {dispose():void}>(v:
       }
       if(fly.left<=0){fly.wait-=dt;jets.visible=false;if(fly.wait<=0&&dt>0){
         // They come in from one side, low enough to be recognised, and are gone within half a minute.
-        const a=hash(++fly.pass,3)*2*PI,off=(hash(fly.pass,4)-.5)*380;fly.yaw=a+PI;fly.x=eye.x+sin(a)*1900+cos(a)*off;fly.z=eye.z+cos(a)*1900-sin(a)*off;fly.y=max(terrainAt(eye.x,eye.z),eye.y)+150+hash(fly.pass,5)*120;fly.left=3900;fly.wait=38+hash(fly.pass,6)*45}}
+        const a=hash(++fly.pass,3)*2*PI,off=(hash(fly.pass,4)-.5)*380;fly.yaw=a+PI;fly.x=eye.x+sin(a)*1900+cos(a)*off;fly.z=eye.z+cos(a)*1900-sin(a)*off;fly.y=max(terrainAt(eye.x,eye.z),eye.y)+150+hash(fly.pass,5)*120;fly.left=6400;fly.wait=38+hash(fly.pass,6)*45}}
       else{const go=150*dt;fly.left-=go;fly.x+=sin(fly.yaw)*go;fly.z+=cos(fly.yaw)*go;jets.visible=!wet;jets.position.set(fly.x,fly.y+7*sin(now*.5),fly.z);jets.rotation.set(-.014*cos(now*.5),fly.yaw,.05*sin(now*.43),"YXZ");smoke.uniforms.dim.value.setRGB(...((dark?[.10,.12,.17]:evening?[1.05,.66,.50]:[.95,.97,1]) as [number,number,number]))}
     },
   };

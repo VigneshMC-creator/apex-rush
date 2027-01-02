@@ -68,10 +68,11 @@ function easeShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lamp?:T.Ob
  * first time used to hold the picture for seconds. The versions for the other state are made ready
  * during the drive, a few a frame, whenever something new has been loaded. */
 export function createLampWarmup(){
-  let job:ReturnType<typeof easeShaders>|null=null,done="",doing="";
+  let job:ReturnType<typeof easeShaders>|null=null,done="",doing="",beat=0,cabin:T.Object3D|undefined,lamp:T.Object3D|undefined;
   return {
     step(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,what:string){
-      const lamp=scene.getObjectByName("Headlamp"),cabin=scene.getObjectByName("Cabin");if(!lamp||waits.length)return;
+      // Looking a name up goes through the whole scene, so only now and then.
+      if(beat++%40===0){lamp=scene.getObjectByName("Headlamp");cabin=scene.getObjectByName("Cabin")}if(!lamp||waits.length)return;
       const key=what+!!cabin+!!cabin?.visible;if(key===done)return;
       if(key!==doing){job?.cancel();job=easeShaders(gl,scene,camera,lamp,!lamp.visible);doing=key}
       if(job!.step()){job=null;done=key;doing=""}

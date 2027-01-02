@@ -1,3 +1,4 @@
+import {openParked,openTraffic} from "./OpenWorldMap.ts";
 import {fleetCars,type FleetModel} from "./FleetCars.ts";
 /** Everything else on the road. Sizes are half extents in metres, and drive both
  * the models and the collisions, so what you see is what you hit. */
@@ -54,7 +55,9 @@ const guests=["exotic","muscle","compact","coupe","supercar","executive","hatch"
 /** Riders like different machines: each round through the mix brings out other bikes. */
 const garage=["sportbike","cruiser","enduro","tourer","caferacer","scooter","naked","courier"].map(at);
 const turn=(k:number,round:number)=>{const g=garage.indexOf(k);return g<0?k:garage[(g+round*3)%garage.length]};
-export const fleetIndex=(map:string,i:number)=>map==="kaido"&&i>=360?guests[(i*7+1)%guests.length]:map==="city"?turn(small[(i*5+2)%small.length],i/small.length|0):turn(mix[(i*7+3)%mix.length],i/mix.length|0);
+/** Some parked cars are a certain model, such as those in front of the house on the hill. */
+const chosen=new Map(openParked.flatMap((p,i)=>p.model?[[openTraffic+i,at(p.model)] as const]:[]));
+export const fleetIndex=(map:string,i:number)=>map==="kaido"&&chosen.has(i)?chosen.get(i)!:map==="kaido"&&i>=360?guests[(i*7+1)%guests.length]:map==="city"?turn(small[(i*5+2)%small.length],i/small.length|0):turn(mix[(i*7+3)%mix.length],i/mix.length|0);
 export const fleetOf=(map:string,i:number)=>fleet[fleetIndex(map,i)];
 /** A believable weight for the size, in kilograms. Used when two vehicles meet. */
 export const fleetMass=(k:FleetKind)=>k.halfLength*k.halfWidth*k.height*4*(isBike(k)?120:112);

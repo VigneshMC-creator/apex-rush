@@ -1,6 +1,8 @@
 import {createRegions} from "./Regions";
 import {createBeams,createSigns} from "./NightSigns";
 import {createSkyLife} from "./SkyLife";
+import {createUseful} from "./UsefulObjects";
+import {createHouse} from "./SkyviewHouse";
 import {cityWalls,facadeMaterial,facadeParts} from "./Facades";
 import {tinyScenery} from "./RearView";
 import {coastLife} from "./CoastLife";
@@ -24,8 +26,8 @@ import {grovePictures,nearTrees,shadowReach} from "./Woods";
 import {createRoadReflection,roadFinish,roadVehicle} from "./WetRoad";
 import {useSurfaceMaps} from "./SurfaceMaps";
 import {berlinShops,houseGeometry,lampPools,noiseGlsl,shopMaterial,shopSigns,townGeometry,weathered} from "./Townscape";
-import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,handOver,joinSquares,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
-import {openBuildings,openTunnelBlend,smoothstep,nearPad,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
+import {backdropGeometry,chunk,chunkLevels,roadRibbons,roadsideGeometry,signGeometry,handOver,joinSquares,splitDetail,terrainGrid,terrainTextures,tunnelGeometry,wireGeometry} from "./OpenWorldBuild";
+import {openBuildings,openTunnelBlend,smoothstep,nearPad,blockAt,cityMask,fbm,fieldMask,lake,lakeShore,nearestRoad,terrainAt,trodden,terrainHeights,treesIn,openPoles,desertMask,snowMask,treeTile,worldCell,worldGrid,worldHalf} from "./OpenWorldMap";
 
 import {inWild} from "./WildMap";
 import {deckLamps,lightRibbon,stationSigns,structureGeometry,yardRibbons} from "./Structures";
@@ -256,7 +258,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
     s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 poolAt;uniform float time;"+noiseGlsl).replace("#include <normal_fragment_maps>","normal=normalize(normal+(viewMatrix*vec4(landNoise(poolAt.xz*1.6+time*.35)-.5,0.,landNoise(poolAt.zx*1.5-time*.3)-.5,0.)).xyz*.07);")};
   const pondMesh=new T.Mesh(keep(pondGeometry()),pool);pondMesh.receiveShadow=true;world.add(pondMesh);
   const regions=createRegions(world,keep,props,night,shared.time);
-  const skyLife=createSkyLife(world,keep,shared.time);
+  const skyLife=createSkyLife(world,keep,shared.time),useful=createUseful(world,keep,props,night,shared.time),house=createHouse(world,keep,props,night,shared.time);
   const signs_=keep(createSigns(night,shared.time)),beams=keep(createBeams(night,shared.time));world.add(signs_.mesh,beams.mesh);
   const people=createPeople(world,keep,shared.time),petals=createPetals(world,keep,shared.time),voyagers=createVoyagers(world,keep,shared.time,night);
   // The town: scanned walls, rooms behind shop glass and tiled roofs.
@@ -385,7 +387,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
 
   const grass=keep(createGrass(scans.grass,shared.time,shared.car,(x,z,tone,out)=>{
     const hit=nearestRoad(x,z),edge=hit?.edge??40,block=blockAt(x,z);
-    if(edge<=1.15||edge<34&&nearPad(x,z,2)||block||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
+    if(edge<=1.15||edge<34&&nearPad(x,z,2)||block||trodden(x,z)||cityMask(x,z)>=.8||inWild(x,z)||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
     // Scattered taller tufts stand between the blades of the meadow.
     if(hash2(x,z)>.27)return;
     if(fieldMask(x,z)>.5&&edge>7){out.tall=.5+.2*tone;out.tone=.15+tone*.3}
@@ -396,7 +398,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   },new T.Color(.74,.70,.60),.30));world.add(grass.mesh);
   const meadow=keep(createMeadow(shared.time,shared.car,(x,z,tone,out)=>{
     const hit=nearestRoad(x,z),edge=hit?.edge??40;
-    if(hit&&hit.road.deck[hit.index]&&edge<1.5&&hit.y-terrainAt(x,z)<4||edge<=.62&&!(hit&&hit.road.deck[hit.index])||edge<34&&nearPad(x,z,2)||blockAt(x,z)||inWild(x,z)||cityMask(x,z)>.97&&edge<4||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
+    if(hit&&hit.road.deck[hit.index]&&edge<1.5&&hit.y-terrainAt(x,z)<4||edge<=.62&&!(hit&&hit.road.deck[hit.index])||edge<34&&nearPad(x,z,2)||blockAt(x,z)||trodden(x,z)||inWild(x,z)||cityMask(x,z)>.97&&edge<4||snowMask(x,z)>.35||desertMask(x,z)>.3)return;
     const y=terrainAt(x,z);if(y<4.2||lakeShore(x,z)<1.07)return;
     const field=fieldMask(x,z)>.5&&edge>7,patch=fbm(x/17+5,z/17,2),town=cityMask(x,z);
     // Kept short beside the kerb and in town, knee high further out.
@@ -408,15 +410,19 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
 
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   let nearX=1e9,nearZ=1e9,nearR=0,first=true;
-  for(const g of joinSquares(plain)){keep(g);const mesh=new T.Mesh(handOver(g),props);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh)}
+  const detail:T.Mesh[]=[],parts=splitDetail(plain);
+  for(const g of parts.small){keep(g);const mesh=new T.Mesh(handOver(g),props);mesh.receiveShadow=true;mesh.name="Fine scenery";world.add(mesh);detail.push(mesh)}
+  for(const g of joinSquares(parts.big)){keep(g);const mesh=new T.Mesh(handOver(g),props);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh)}
   return {
     world,road,shared,night,fine:[grass.mesh,meadow.mesh,...world.children.filter(o=>o.name==="Petals"||o.name==="People")] as T.Object3D[],bankTone,glowing,warning,boardMaterial,drift,ruleMaterial,lampGlow,lining,signMaterial,lands,
     /** Returns true when shadow casters moved. */
     update(camera:T.Camera,s:Drive,c:Controls){
       const range=reach[c.quality],x=s.x,z=s.z;updateCoast(x,z,shared.time.value);bay.visible=seaInSight(camera);bay.position.set(camera.position.x,0,camera.position.z);
-      const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);regions.update(camera,shared.time.value);skyLife.update(camera,c.time==="night",c.weather==="rain"||c.weather==="rain-4k",c.time==="evening");beams.update(camera,shared.time.value,c.weather==="clear"?0:1,c.strain??0);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
+      const daylight=c.time==="night"?.16:c.time==="evening"?.72:1;voyagers.update(camera,bay.visible,c.time!=="night");people.update(x,z);regions.update(camera,shared.time.value);useful.update(camera,s,c.car,c.onFuelMessage);house.update(camera);skyLife.update(camera,c.time==="night",c.weather==="rain"||c.weather==="rain-4k",c.time==="evening");beams.update(camera,shared.time.value,c.weather==="clear"?0:1,c.strain??0);petals.update(camera,x,z,openTunnelBlend(x,z)>.2,daylight);for(const m of west)m.visible=camera.position.x<-1300||camera.position.y>150;pond.visible=hypot(camera.position.x-lake.x,camera.position.z-lake.z)<1500;
       // Rails and posts are thinner than a pixel long before this distance.
       // A road is a hair's breadth long before this distance.
+      // Small parts from close by only, and a little less far when the chip is short of time.
+      const fineTo=c.quality==="high"?(c.strain??0)>0?230:330:c.quality==="medium"?(c.strain??0)>1?125:190:90;for(const m of detail){const b=m.geometry.boundingSphere!,d=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius;m.visible=d<fineTo;m.castShadow=d<30}
       const roadTo=c.quality==="high"?2300:1500;for(const m of pavingSquares){const b=m.geometry.boundingSphere!;m.visible=hypot(b.center.x-camera.position.x,b.center.z-camera.position.z)-b.radius<roadTo}
       // At most one block per frame once the drive is under way.
       dressQuarters(camera.position.x,camera.position.z,c.quality==="high"?400:c.quality==="medium"?300:180,first);
@@ -466,7 +472,7 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
 export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls:{current:Controls};onScenery:()=>void}){
   const gl=useThree(state=>state.gl);
   const scans=useScans(scanNames);
-  const scene=useMemo(()=>build(gl,scans),[gl,scans]);
+  const scene=useMemo(()=>build(gl,scans),[gl,scans]),clean=useRef<{near:number;far:number;clear:boolean}|null>(null);
   const maps=useSurfaceMaps("road",1,1);
   useEffect(()=>()=>scene.dispose(),[scene]);
   useEffect(()=>{
@@ -484,10 +490,13 @@ export function OpenWorld({sim,controls,onScenery}:{sim:{current:Drive};controls
     const yaw=s.previousYaw+(s.yaw-s.previousYaw)*s.alpha;
     shared.car.value.set(road.rear.value.x,road.rear.value.y,yaw,0);
     if(c.quality!=="low"&&(c.priority==="picture"||(c.renderFps??60)>(c.quality==="high"?30:42)&&((c.strain??0)<2||c.time==="night")))road.mirror.update(gl,root,camera,s,clock.elapsedTime,gloss,scene.fine);else road.mirror.enabled.value=0;
+    // The air up high is clear, so the city, the coast and the far ranges all come into view.
+    const fog=root.fog as T.Fog|null,air_=clean.current;if(fog?.isFog&&air_){const up=air_.clear?smoothstep(camera.position.y,150,360):0;fog.near=air_.near+1300*up;fog.far=air_.far*(1+1.9*up)}
     if(look.current!==c.time+c.weather){
       look.current=c.time+c.weather;
       const air=atmosphere("kaido",c.time,c.weather);
       shared.sun.value.set(...skyDirection(c.time)).normalize();
+      clean.current={near:air.near,far:air.far,clear:c.weather==="clear"};
       shared.haze.value.set(air.fog);shared.light.value.set(air.sun).multiplyScalar(air.sunLevel*.32);shared.shade.value.set(air.sky).multiplyScalar(air.ambient*.34);
       scene.bankTone.value.set(c.time==="night"?"#05080a":c.time==="evening"?"#241a12":"#26301a");
       scene.night.value=c.time==="night"?1.15:c.time==="evening"?.42:0;

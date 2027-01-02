@@ -111,6 +111,33 @@ export function joinSquares(list:readonly T.BufferGeometry[],size=512){
     out.boundingSphere=ballAround(out.attributes.position.array as Float32Array,corners*3);return out;
   });
 }
+/** Takes the small parts out of a set of solids: leaves, slats, bolts and kerb stones, which nobody sees from
+ * far off. They come back in tiles of their own, so that only those close by need to be drawn. */
+export function splitDetail(list:readonly T.BufferGeometry[],longest=1.05,tile=128){
+  type Part={p:number[];n:number[];k:number[];i:number[];at:number};
+  const big:T.BufferGeometry[]=[],tiles=new Map<number,Part>(),limit=longest*longest;
+  for(const g of list){
+    const p=g.attributes.position.array as Float32Array,n=(g.attributes.normal as T.InterleavedBufferAttribute).data.array,k=(g.attributes.color as unknown as T.InterleavedBufferAttribute).data.array,index=g.index!.array,count=index.length/3;
+    const where=new Int32Array(count),seen=new Set<number>();let large=0;
+    for(let t=0;t<count;t++){
+      const a=index[t*3]*3,b=index[t*3+1]*3,c=index[t*3+2]*3,d=(u:number,v:number)=>(p[u]-p[v])**2+(p[u+1]-p[v+1])**2+(p[u+2]-p[v+2])**2;
+      if(Math.max(d(a,b),d(b,c),d(c,a))>limit){where[t]=-1;large++;continue}
+      const key=(Math.floor(p[a]/tile)+512)*2048+Math.floor(p[a+2]/tile)+512;where[t]=key;seen.add(key);
+    }
+    if(large===count){big.push(g);continue}
+    const corners=p.length/3,mark=new Int32Array(corners).fill(-1);
+    const take=(key:number,into:Part)=>{mark.fill(-1);for(let t=0;t<count;t++){if(where[t]!==key)continue;for(let q=0;q<3;q++){const v=index[t*3+q];let m=mark[v];if(m<0){m=mark[v]=into.at++;into.p.push(p[v*3],p[v*3+1],p[v*3+2]);into.n.push(n[v*4],n[v*4+1],n[v*4+2],0);into.k.push(k[v*4],k[v*4+1],k[v*4+2],0)}into.i.push(m)}}};
+    for(const key of seen){let part=tiles.get(key);if(!part)tiles.set(key,part={p:[],n:[],k:[],i:[],at:0});take(key,part)}
+    if(large){const rest:Part={p:[],n:[],k:[],i:[],at:0};take(-1,rest);big.push(shapeOf(rest))}
+    g.dispose();
+  }
+  return {big,small:[...tiles.values()].map(shapeOf)};
+}
+function shapeOf(q:{p:number[];n:number[];k:number[];i:number[];at:number}){
+  const g=new T.BufferGeometry(),p=new Float32Array(q.p);g.setAttribute("position",new T.BufferAttribute(p,3));
+  g.setAttribute("normal",new T.InterleavedBufferAttribute(new T.InterleavedBuffer(new Int8Array(q.n),4),3,0,true));g.setAttribute("color",new T.InterleavedBufferAttribute(new T.InterleavedBuffer(new Uint8Array(q.k),4),3,0,true));
+  g.setIndex(new T.BufferAttribute(q.at<65536?new Uint16Array(q.i):new Uint32Array(q.i),1));g.boundingSphere=ballAround(p,p.length);return g;
+}
 /** Once the graphics card has a shape that never changes, the computer's own copy is let go. */
 export function handOver<G extends T.BufferGeometry>(g:G){
   const drop=(a:{array:ArrayLike<number>;onUploadCallback:()=>void})=>{a.onUploadCallback=function(this:{array:ArrayLike<number>|null}){this.array=null}};
@@ -187,7 +214,7 @@ const kindCode={lane:0,main:1,expressway:2,avenue:3,street:4} as const;
 export function roadRibbons(){
   const out:T.BufferGeometry[]=[];
   for(const road of openRoads){
-    const n=road.x.length,code=kindCode[road.kind],h=road.half;
+    const n=road.x.length,code=road.name==="Skyview Drive"?kindCode.main:kindCode[road.kind],h=road.half;
     for(let from=0;from<n-1;from+=60){
       const to=Math.min(n-1,from+60),position:number[]=[],normal:number[]=[],lane:number[]=[],uv:number[]=[],index:number[]=[];
       for(let i=from;i<=to;i++){

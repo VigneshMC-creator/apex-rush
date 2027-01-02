@@ -1173,6 +1173,8 @@ export class Drive {
     fresh.dentSerial=this.dentSerial+1;
     Object.assign(this, fresh, { scenery: this.scenery, wetness: this.wetness, dirt: this.dirt, tanks:this.tanks,fuel:this.fuel });
   }
+  /** A garage takes out the dents and scratches. Where the car stands does not change. */
+  mend(){this.dents=[];this.dentSerial++;this.scratches.fill(0)}
   repairAtCrash(){
     this.crashed=false;this.crashAge=0;this.impact=0;this.scratches.fill(0);this.nitroActive=false;this.tumble=new Tumble();
     this.dents=[];this.dentSerial++;this.stun=this.pitchRate=this.rollRate=this.leanPitch=this.leanRoll=0;

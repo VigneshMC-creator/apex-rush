@@ -17,7 +17,7 @@ const bar=(m:Merge,a:readonly number[],b:readonly number[],w:number,c:string)=>{
 };
 /** One model of each kind, standing at the origin and looking along z. */
 const kit:Record<PropKind,(m:Merge)=>void>={
-  pumpjack(m){m.box(0,0,0,2.2,.35,7,"#8b8578");for(const s of [-1,1]){bar(m,[s*.9,.3,-1.5],[s*.15,4.4,0],.22,"#5d2f22");bar(m,[s*.9,.3,1.5],[s*.15,4.4,0],.22,"#5d2f22")}bar(m,[0,4.1,-3.1],[0,4.9,3.0],.42,"#a8441f");m.box(0,3.6,3.2,.5,1.9,.7,"#a8441f");m.box(0,0,3.3,.16,3.8,.16,"#3c3c3a");drum(m,0,0,3.3,.45,.7,"#55524c",4);m.box(0,.35,-2.6,1.5,1.5,1.4,"#3e4a45");for(const s of [-1,1]){bar(m,[s*.75,1.2,-2.7],[s*.55,4.1,-2.8],.13,"#4b4843");m.box(s*.8,.6,-2.6,.25,1.4,1.5,"#2e302f")}m.box(1.9,0,0,.08,1.1,7.2,"#b9a23a");m.box(-1.9,0,0,.08,1.1,7.2,"#b9a23a")},
+  pumpjack(m){m.box(0,0,0,2.2,.35,7,"#8b8578");for(const s of [-1,1]){bar(m,[s*.9,.3,-1.5],[s*.15,4.4,0],.22,"#5d2f22");bar(m,[s*.9,.3,1.5],[s*.15,4.4,0],.22,"#5d2f22")}m.box(0,0,3.3,.16,3.8,.16,"#3c3c3a");drum(m,0,0,3.3,.45,.7,"#55524c",4);m.box(0,.35,-2.6,1.5,1.5,1.4,"#3e4a45");for(const s of [-1,1]){bar(m,[s*.75,1.2,-2.7],[s*.55,4.1,-2.8],.13,"#4b4843");m.box(s*.8,.6,-2.6,.25,1.4,1.5,"#2e302f")}m.box(1.9,0,0,.08,1.1,7.2,"#b9a23a");m.box(-1.9,0,0,.08,1.1,7.2,"#b9a23a")},
   cactus(m){drum(m,0,0,0,.26,3.4,"#4d6b3a",3);drum(m,0,3.3,0,.2,.25,"#6f8f4b",3);for(const s of [-1,1]){m.box(s*.5,1.3+.3*s,0,.8,.3,.3,"#4d6b3a");drum(m,s*.82,1.3+.3*s,0,.17,1.3,"#527340",3)}},
   turbine(m){drum(m,0,-1,0,2.4,1.4,"#a9a69c",5);for(let k=0;k<9;k++)drum(m,0,k*7.4,0,1.55-.095*k,7.5,k%2?"#e4e6e4":"#eaecea",5);m.box(0,66.4,.6,2.4,2.5,6.4,"#e9ebe9");m.box(0,1,1.62,.95,2.1,.1,"#565c60");m.box(0,69,-1.6,.12,1.2,.12,"#b6322a")},
   solar(m){for(const s of [-1,1])m.box(s*1.3,0,0,.1,1.5,.1,"#85898a");const a:[number,number,number][]=[[-1.95,.75,1],[1.95,.75,1],[1.95,1.95,-1],[-1.95,1.95,-1]];m.quad(a[0],a[1],a[2],a[3],"#18253f");m.quad([a[1][0],a[1][1]-.06,a[1][2]],[a[0][0],a[0][1]-.06,a[0][2]],[a[3][0],a[3][1]-.06,a[3][2]],[a[2][0],a[2][1]-.06,a[2][2]],"#8c9092");for(let i=-2;i<=2;i++)bar(m,[i*.97,.78,1],[i*.97,1.98,-1],.035,"#a8b0b6");for(const t of [0,.5,1])bar(m,[-1.95,.78+t*1.2,1-2*t],[1.95,.78+t*1.2,1-2*t],.035,"#a8b0b6")},
@@ -109,7 +109,7 @@ export function createRegions(world:T.Object3D,keep:Keep,props:T.Material,night:
   {const p=new Merge(),y=pavement+.012;for(const l of parkingLots){
     p.box(l.x,y-.02,l.z,l.halfX*2,.022,l.halfZ*2,"#55575a");for(const s of [-1,1]){for(let k=0;k<=l.bays;k++)p.box(l.x-l.halfX+2+k*2.9,y,l.z+s*(l.halfZ-3.1),.11,.008,5.4,"#dcdcd6");for(let k=0;k<l.bays;k++)p.box(l.x-l.halfX+2+(k+.5)*2.9,y,l.z+s*(l.halfZ-.65),1.7,.13,.16,"#a8a69c")}
     for(const s of [-1,0,1]){const x=l.x+s*l.halfX*.62;p.box(x,y,l.z,.16,6.2,.16,"#62686b");p.box(x,y+6.1,l.z,.3,.12,3.4,"#62686b");for(const e of [-1,1])p.box(x,y+6,l.z+e*1.5,.42,.12,.7,"#f3efd8")}
-    p.box(l.x-l.halfX+.5,y,l.z+1,.55,1.5,.45,"#2c5f8f");p.box(l.x-l.halfX+.2,y+1,l.z+1,.05,.28,.3,"#dfe8ee");p.box(l.x-l.halfX+.3,y,l.z-1.6,.3,1,.3,"#c8ccca");p.box(l.x-l.halfX+.3,y+.9,l.z+.0,.09,.09,3,"#d9382c");
+    p.box(l.x-l.halfX+.5,y,l.z+1,.55,1.5,.45,"#2c5f8f");p.box(l.x-l.halfX+.2,y+1,l.z+1,.05,.28,.3,"#dfe8ee");p.box(l.x-l.halfX+.3,y,l.z-1.6,.3,1,.3,"#c8ccca");
     for(let k=0;k<4;k++)p.bush(l.x+(k-1.5)*l.halfX*.5,y,l.z-l.halfZ-.8,2.4,.9,1,"#4b6e35",0,"",k)}
   const mesh=new T.Mesh(keep(p.geometry()),props);mesh.receiveShadow=true;world.add(mesh)}
   // ---- The second town ----
