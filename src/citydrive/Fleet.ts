@@ -33,6 +33,8 @@ export const fleet:readonly FleetKind[]=[
   {id:"hauler",label:"Container lorry",halfLength:5.9,halfWidth:1.25,height:3.80,wheel:.50,tyre:.30,axles:[4.55,.65,-3.35,-4.60],track:1.0,paints:["#8f1f22","#1d4f86","#e0e2e1","#2b2f33"]},
   {id:"citybus",label:"City bus",halfLength:5.55,halfWidth:1.25,height:3.05,wheel:.48,tyre:.29,axles:[3.15,-2.55],track:1.02,paints:["#e7e4d6","#c33a26","#2f7f8c"]},
   {id:"coach",label:"Touring coach",halfLength:5.95,halfWidth:1.25,height:3.55,wheel:.50,tyre:.30,axles:[3.65,-2.45,-3.70],track:1.02,paints:["#f2f2ef","#23406b","#7d1d3a"]},
+  // A car of our own: low, wide, engine in the middle under glass, always red and without a maker's name.
+  {id:"redclassic",label:"Red mid-engined supercar",halfLength:2.20,halfWidth:1.0,height:1.10,wheel:.345,tyre:.33,axles:[1.28,-1.22],track:.82,paints:["#c8100e","#b30d10","#d21a12"]},
   {id:"sportbike",label:"Sports motorbike",halfLength:1.02,halfWidth:.36,height:1.50,wheel:.305,tyre:.15,axles:[.70,-.71],track:0,paints:["#1f7a2e","#c4161c","#16479b","#17191c"]},
   {id:"tourer",label:"Adventure motorbike",halfLength:1.10,halfWidth:.45,height:1.72,wheel:.33,tyre:.13,axles:[.78,-.76],track:0,paints:["#c9ccca","#d06a12","#27333c"]},
   {id:"scooter",label:"Scooter",halfLength:.92,halfWidth:.34,height:1.60,wheel:.23,tyre:.11,axles:[.63,-.62],track:0,paints:["#e8e6dd","#7fb0b8","#b3261f","#26292c"]},
@@ -47,7 +49,7 @@ export const fleet:readonly FleetKind[]=[
 ];
 const at=(id:string)=>fleet.findIndex(k=>k.id===id);
 /** A believable mix: mostly cars, a lorry or bus every so often, a few bikes. */
-const mix=["compact","executive","sedan","crossover","muscle","coupe","sedan","hatch","crossover","sportbike","boxtruck","keivan","coupe","offroader","taxi","citybus","estate","pickup","minivan","tourer","hatch","caferacer","tipper","executive","supercar","crossover","coach","cruiser","scooter","sedan","keivan","hauler","pickup","hatch","naked","offroader","executive","sportbike","taxi","estate","crossover"].map(at);
+const mix=["compact","executive","sedan","crossover","muscle","coupe","sedan","hatch","crossover","sportbike","boxtruck","keivan","coupe","offroader","taxi","citybus","estate","pickup","minivan","tourer","hatch","caferacer","tipper","executive","redclassic","crossover","coach","cruiser","scooter","sedan","keivan","hauler","pickup","hatch","naked","offroader","executive","sportbike","taxi","estate","crossover"].map(at);
 /** City streets and bays only fit vehicles that can park and turn there. */
 const small=["compact","muscle","hatch","sedan","keivan","crossover","taxi","coupe","estate","executive","scooter","offroader","minivan","supercar"].map(at);
 /** What stands at the car meet, from index `openTraffic` on. */

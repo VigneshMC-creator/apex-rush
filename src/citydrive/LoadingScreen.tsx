@@ -1,10 +1,10 @@
 import {useEffect,useState,type ReactNode} from "react";
 import type {startupSnapshot} from "./AssetProgress";
+import {filmFor,type Link} from "./IntroFilm";
 
 /** Set while building: a film on this computer only, which is never part of the repository. */
 declare const __OWN_INTRO__:string;
 const own=typeof __OWN_INTRO__==="string"?__OWN_INTRO__:"";
-type Link={saveData?:boolean;effectiveType?:string};
 /** A film is a treat. It is left out where data is short, and for people who want less movement. */
 export function mayPlayFilm(link?:Link,calm=false){return !calm&&!link?.saveData&&!/2g|3g/.test(link?.effectiveType??"")}
 /** What is going on, in words rather than file names. */
@@ -19,9 +19,10 @@ const tips=[["C","changes the camera. Cockpit and Dash put you behind the wheel"
 
 function Film(){
   const [film]=useState(()=>mayPlayFilm((navigator as {connection?:Link}).connection,matchMedia("(prefers-reduced-motion: reduce)").matches));
+  const [source]=useState(()=>own||filmFor(Math.max(innerWidth,innerHeight)*(devicePixelRatio||1),(navigator as {connection?:Link}).connection));
   const [playing,setPlaying]=useState(false);
   return <div className="intro-film" aria-hidden="true">
-    {film&&<video className={playing?"on":""} src={own||"./intro.mp4"} muted autoPlay loop playsInline disablePictureInPicture preload="auto" onPlaying={()=>setPlaying(true)}/>}
+    {film&&<video className={playing?"on":""} src={source} muted autoPlay loop playsInline disablePictureInPicture preload="auto" onPlaying={()=>setPlaying(true)}/>}
   </div>;
 }
 function Frame({children,leaving}:{children:ReactNode;leaving?:boolean}){

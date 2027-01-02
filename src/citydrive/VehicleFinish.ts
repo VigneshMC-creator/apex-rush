@@ -2,7 +2,7 @@ import * as T from "three";
 import {smoothNormals} from "./PanelSmoothing.ts";
 
 export function automotivePaint(source: T.MeshStandardMaterial) {
-  return new T.MeshPhysicalMaterial({
+  const paint=new T.MeshPhysicalMaterial({
     name: source.name,
     color: source.color,
     map: source.map,
@@ -22,6 +22,7 @@ export function automotivePaint(source: T.MeshStandardMaterial) {
     clearcoatRoughness: 0.030,
     envMapIntensity: 2.12,
   });
+  const own=paint as unknown as {defines:Record<string,string>};own.defines={...own.defines,FINE_SHADE:""};return paint;
 }
 
 const tone={h:0,s:0,l:0};
@@ -50,11 +51,14 @@ export function paintDetail(material: T.MeshStandardMaterial, unitsPerMeter = 1)
       .replace("#include <common>", "#include <common>\nvarying vec3 paintPoint;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\npaintPoint = position;");
     shader.fragmentShader = shader.fragmentShader
+      // The baked shade of a model may hold the dots it was worked out with. Read softly, only the shade is left.
+      .replace("#include <aomap_fragment>", T.ShaderChunk.aomap_fragment.replace("texture2D( aoMap, vAoMapUv )", "texture( aoMap, vAoMapUv, 3.6 )"))
       .replace("#include <common>", "#include <common>\nvarying vec3 paintPoint;\nuniform float paintFlakeScale;")
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
         {
           vec3 flakePoint = paintPoint * paintFlakeScale;
-          float detail = 1. - smoothstep(.35, 1.2, length(fwidth(flakePoint)));
+          // Only metal glints, and only while a flake is larger than a pixel. Solid lacquer is perfectly even.
+          float detail = (1. - smoothstep(.18, .55, length(fwidth(flakePoint)))) * smoothstep(.10, .45, metalness);
           float flake = fract(sin(dot(floor(flakePoint), vec3(12.9898,78.233,39.425))) * 43758.5453);
           diffuseColor.rgb *= 1. + (flake - .5) * .022 * detail;
         }`)
@@ -63,7 +67,7 @@ export function paintDetail(material: T.MeshStandardMaterial, unitsPerMeter = 1)
       .replace("#include <clearcoat_normal_fragment_maps>", `#include <clearcoat_normal_fragment_maps>
         {
           vec3 coarse = paintPoint * paintFlakeScale * .30;
-          float seen = (1. - smoothstep(.30, 1.1, length(fwidth(coarse)))) * smoothstep(.10, .45, metalnessFactor);
+          float seen = (1. - smoothstep(.16, .50, length(fwidth(coarse)))) * smoothstep(.10, .45, metalnessFactor);
           vec3 cell = floor(coarse);
           vec3 tilt = fract(sin(vec3(dot(cell, vec3(127.1,311.7,74.7)), dot(cell, vec3(269.5,183.3,246.1)), dot(cell, vec3(113.5,271.9,124.6)))) * 43758.5453) - .5;
           normal = normalize(normal + tilt * .30 * seen);

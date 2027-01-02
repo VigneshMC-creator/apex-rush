@@ -1202,6 +1202,8 @@ export const parkingLots:{x:number;z:number;halfX:number;halfZ:number;bays:numbe
   const lot=(x:number,z:number,halfX:number,halfZ:number)=>{
     const bays=floor((halfX*2-4)/2.9);if(bays<4||halfZ<8.5)return;const n=parkingLots.length;parkingLots.push({x,z,halfX,halfZ,bays});
     for(let k=0;k<bays;k++)for(const s of [-1,1])if(hash(n*53+k,s+61)<.42)openParked.push({x:x-halfX+2+(k+.5)*2.9,z:z+s*(halfZ-3.1),y:pavement,yaw:(s>0?0:Math.PI)+(hash(k,n+s)-.5)*.05});
+    // Every third lot has the red supercar in it.
+    if(n%3===0){const z1=z-(halfZ-3.1),at=x-halfX+2+1.5*2.9,own=openParked.find(p=>abs(p.x-at)<1&&abs(p.z-z1)<1);if(own)own.model="redclassic";else openParked.push({x:at,z:z1,y:pavement,yaw:Math.PI,model:"redclassic"})}
   };
   for(const y of courtyards)lot(y.x,y.z,min(y.halfX,34),min(y.halfZ,15));
   for(const [i,b] of cityBlocks.entries())if(b.town==="hoshina"&&!b.park&&i%2===1)lot((b.west+b.east)/2,(b.north+b.south)/2,26,14);

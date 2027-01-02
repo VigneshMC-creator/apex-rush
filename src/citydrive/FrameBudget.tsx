@@ -54,6 +54,8 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       state.scale=Math.max(c.quality==="high"?.82:c.quality==="medium"?.75:.60,startScale(c.quality,width*height*state.pending**2));state.scaleHold=0;
       state.frames=state.elapsed=state.cpu=state.samples.length=0;state.gpu=0;
     }
+    // Filming only, on a developer's computer: a fixed size, whatever the quality would allow.
+    if(import.meta.env.DEV){const film=(window as {filmDpr?:number}).filmDpr;if(film&&state.dpr!==film)state.pending=film}
     if(state.pending){screenDpr.value=state.dpr=state.pending;state.pending=0}
     // The page hands the canvas its first size again whenever it redraws. Ours stands.
     if(state.dpr&&Math.abs(gl.getPixelRatio()-state.dpr)>.001)setDpr(state.dpr);
