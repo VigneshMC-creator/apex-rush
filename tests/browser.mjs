@@ -19,7 +19,10 @@ async function open(options) {
   // A laptop on battery needs longer: QA_WAIT=90000.
   page.setDefaultTimeout(Number(process.env.QA_WAIT)||45000);
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => { if (m.type() === "error" || /GL_INVALID|too many errors/.test(m.text())) errors.push(m.text().slice(0, 300)); });
+  // Chrome prints this by itself when a car change throws a shader away while its "is it ready?" is still on the way.
+  // No line of the game asks about a deleted program, and nothing in the picture depends on it. Only this one is let pass.
+  const harmless = /GL_INVALID_VALUE: glGetProgramiv: Program object expected/;
+  page.on("console", (m) => { if (!harmless.test(m.text()) && (m.type() === "error" || /GL_INVALID|too many errors/.test(m.text()))) errors.push(m.text().slice(0, 300)); });
   await page.goto(url);
   await ready(page);
   return page;

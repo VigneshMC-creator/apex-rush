@@ -3,6 +3,12 @@ import * as T from "three";
 const heroLayer=3;
 
 type Program={isReady():boolean};
+/** Drops every shader that is ready, and every one that a change of car has thrown away meanwhile: nobody waits
+ * for those, and the graphics chip must not be asked about them. Tells whether any is still being built. */
+export function allReady(gl:Pick<T.WebGLRenderer,"info">,waiting:Set<Program>){
+  const alive=new Set((gl.info.programs??[]) as unknown as Program[]);
+  for(const p of waiting){if(alive.has(p)&&!p.isReady())return false;waiting.delete(p)}return true;
+}
 /** Views prepared for the present light and weather: true is inside the cabin. */
 const prepared=new Set<boolean>();
 export const viewPrepared=(inside:boolean)=>prepared.has(inside);
@@ -29,7 +35,7 @@ export function startShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,ot
   small.dispose();
   // One material can need several shaders, so ask the renderer for all of them.
   const programs=new Set((gl.info.programs??[]) as unknown as Program[]),size=programs.size;
-  return {size,ready(){for(const p of programs){if(!p.isReady())return false;programs.delete(p)}return true}};
+  return {size,ready:()=>allReady(gl,programs)};
 }
 /** The same for the side not in view, during a drive: a few objects a frame. The cabin brings
  * lamps of its own, which means another version of every shader in the world, and a hundred
@@ -50,7 +56,7 @@ function easeShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lamp?:T.Ob
       const before=gl.getRenderTarget(),mask=camera.layers.mask,shown=!!cabin?.visible,known=gl.info.programs?.length??0;
       if(todo.length){
         // One at a time for the lamp: the driver gets to finish each before it is given another.
-        if(lamp){for(const p of seen){if(!p.isReady())return false;seen.delete(p);rest=3}if(rest-->0)return false}
+        if(lamp){if(seen.size){if(!allReady(gl,seen))return false;rest=3}if(rest-->0)return false}
         gl.setRenderTarget(small);if(cabin)cabin.visible=want;camera.layers.enable(heroLayer);const glows=!!lamp?.visible;if(lamp)lamp.visible=lit;
         try{const from=performance.now();while(todo.length&&performance.now()-from<3&&(gl.info.programs?.length??0)-known<batch){const o=todo.pop()!;const family=o.children;o.children=[];try{gl.compile(o,camera,scene)}finally{o.children=family}}}
         finally{camera.layers.mask=mask;if(cabin)cabin.visible=shown;if(lamp)lamp.visible=glows;gl.setRenderTarget(before)}
@@ -58,7 +64,7 @@ function easeShaders(gl:T.WebGLRenderer,scene:T.Scene,camera:T.Camera,lamp?:T.Ob
         return false;
       }
       if(!drained){drained=true;small.dispose();for(const p of (gl.info.programs??[]) as unknown as Program[])seen.add(p)}
-      for(const p of seen){if(!p.isReady())return false;seen.delete(p)}
+      if(!allReady(gl,seen))return false;
       if(!lamp)prepared.add(want);return true;
     },
     cancel(){if(!drained)small.dispose()},
