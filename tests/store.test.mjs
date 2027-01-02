@@ -49,3 +49,8 @@ test("what the game has learned about the computer is remembered for the session
   for (const bad of ["{", "[]", "null", '{"medium/1920":{"scale":9,"strain":1,"tight":true}}', '{"medium/1920":{"scale":0.5,"strain":7,"tight":true}}']) { m.set("apex.tune.v1", bad); assert.equal(knownTune("medium/1920", s), undefined, bad); }
   rememberTune("x", { scale: 0.7, strain: 1, tight: false }, { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("full"); } });
 });
+test("files that are packed after the build get the fingerprint of their final form", () => {
+  const dir = mkdtempSync(join(tmpdir(), "apex-seal-")); writeFileSync(join(dir, "sw.js"), readFileSync("public/sw.js")); writeFileSync(join(dir, "cabin.glb"), "whole"); const first = sealWorker(dir); writeFileSync(join(dir, "cabin.glb"), "wh"); writeFileSync(join(dir, "cabin.glb.tail"), "ole"); const last = sealWorker(dir);
+  assert.notEqual(first.release, last.release); const text = readFileSync(join(dir, "sw.js"), "utf8"), files = JSON.parse(text.match(/FILES=(\{.*?\});/)[1]); assert.deepEqual(files, fingerprints(dir)); assert.ok(files["cabin.glb.tail"]); rmSync(dir, { recursive: true, force: true });
+  const pack = readFileSync("scripts/pack.mjs", "utf8"); assert.ok(pack.lastIndexOf("writeFileSync") < pack.lastIndexOf("sealWorker("), "sealing is the last thing the packing does");
+});

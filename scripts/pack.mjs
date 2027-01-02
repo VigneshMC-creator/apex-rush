@@ -1,3 +1,4 @@
+import { sealWorker } from "./fingerprints.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { MeshoptEncoder, MeshoptDecoder } from "meshoptimizer";
 import assert from "node:assert/strict";
@@ -50,3 +51,5 @@ for (const name of ["porsche_911_with_interior.glb", "exterior.glb"]) {
   }else writeFileSync("dist/"+name,packed);
   console.log(name,source.length,"->",header.readUInt32LE(8));
 }
+// The files are in their final form only now.
+const sealed = sealWorker("dist"); if (sealed) console.log("fingerprints of", Object.keys(sealed.files).length, "files, release", sealed.release);

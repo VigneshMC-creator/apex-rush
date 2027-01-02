@@ -88,7 +88,7 @@ const parts = {
     });
     for (const view of ["far", "hood", "fpv", "wheel", "wide", "drone", "cinema", "front", "side", "orbit", "cockpit", "chase"]) {
       await key.press("c");
-      await page.waitForFunction((v) => document.querySelector(".camera-cycle span")?.getAttribute("data-view") === v, view, { timeout: 20000 });
+      await page.waitForFunction((v) => document.querySelector(".camera-cycle span")?.getAttribute("data-view") === v, view, { timeout: Math.max(20000, Number(process.env.QA_WAIT) || 0) });
       await page.waitForTimeout(350);
       // The road ahead, seen through the windscreen from inside. It once went black for good.
       const light = await brightness(page, await shot(page, "camera-" + view));
