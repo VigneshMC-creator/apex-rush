@@ -236,6 +236,27 @@ const parts = {
     await shot(page, "mobile-menu");
     await page.close();
   },
+  // The screen of an iPhone 15 Plus with its camera cut-out, in the browser and from the home screen. Buttons once lay on
+  // top of each other there. And a phone that closes the page for want of memory must not go round in a circle.
+  async iphone() {
+    const context = await browser.newContext({ viewport: { width: 932, height: 361 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true }), page = await context.newPage(), wait = Number(process.env.QA_WAIT) || 60000;
+    page.on("pageerror", (e) => errors.push(e.message)); const cdp = await context.newCDPSession(page), playing = () => page.waitForFunction(() => document.querySelector(".mobile-menu") && !document.querySelector(".loading-drive"), null, { timeout: wait });
+    await page.goto(url); await playing(); await page.waitForTimeout(1200);
+    for (const [name, width, height, inset] of [["sideways", 932, 361, [0, 59, 21, 59]], ["sideways-home", 932, 430, [0, 59, 21, 59]], ["upright", 430, 739, [0, 0, 0, 0]], ["upright-home", 430, 932, [59, 0, 34, 0]]]) {
+      await page.setViewportSize({ width, height }); await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: inset[0], right: inset[1], bottom: inset[2], left: inset[3] } }); await page.waitForTimeout(900); await shot(page, "iphone-" + name);
+      const wrong = await page.evaluate(([top, right, bottom, left]) => {
+        const seen = (e) => { const c = getComputedStyle(e), q = e.getBoundingClientRect(); let o = 1; for (let x = e; x; x = x.parentElement) o *= +getComputedStyle(x).opacity; return q.width > 4 && q.height > 4 && c.visibility !== "hidden" && o > 0.05; };
+        const list = [...document.querySelectorAll(".game button,.game .mini-map,.game .rev-hud")].filter(seen).map((e) => ({ e, n: e.getAttribute("aria-label") || e.className, q: e.getBoundingClientRect() })), out = [];
+        list.forEach((a, i) => { if (a.q.left < left - 1 || a.q.right > innerWidth - right + 1 || a.q.top < top - 1 || a.q.bottom > innerHeight - bottom + 1) out.push(a.n + " is under the cut-out or off the screen"); for (const b of list.slice(i + 1)) if (!a.e.contains(b.e) && !b.e.contains(a.e) && Math.min(a.q.right, b.q.right) - Math.max(a.q.left, b.q.left) > 3 && Math.min(a.q.bottom, b.q.bottom) - Math.max(a.q.top, b.q.top) > 3) out.push(a.n + " lies on " + b.n); });
+        return out;
+      }, inset);
+      assert.deepEqual(wrong, [], name);
+    }
+    let loads = 0; page.on("load", () => loads++); const fail = (level) => page.evaluate((level) => { dispatchEvent(new Event("pagehide")); localStorage.setItem("apex.boot.v1", JSON.stringify({ level, at: Date.now() - 2e4, open: true, since: Date.now() - 2e4 })); }, level), note = () => page.evaluate(() => JSON.parse(localStorage.getItem("apex.boot.v1")));
+    await page.goto(new URL("favicon.svg", url).href); await fail(1); await page.goto(url); await playing(); assert.equal((await note()).level, 2, "lighter after a failed start");
+    await page.goto(new URL("favicon.svg", url).href); await fail(2); loads = 0; await page.goto(url); await page.locator(".start-stopped button").waitFor({ timeout: 20000 }); await page.waitForTimeout(3000); assert.equal(loads, 1, "it asks, and does not start again by itself");
+    await page.locator(".start-stopped button").tap(); await playing(); assert.equal((await note()).level, 2); await context.close();
+  },
 };
 try {
   const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(parts);

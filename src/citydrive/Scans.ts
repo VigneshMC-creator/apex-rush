@@ -1,4 +1,5 @@
 import {use} from "react";
+import {lightness} from "./BootGuard";
 import * as T from "three";
 
 const base=()=>import.meta.env.BASE_URL;
@@ -11,12 +12,18 @@ const paths={
 export type Scan=keyof typeof paths;
 export type Scans<N extends Scan=Scan>=Record<N,T.Texture>;
 
+/** Half the width and height is a quarter of the memory, and a phone's screen shows no more than that. */
+function smaller(t:T.Texture,by:number){
+  const image=t.image as HTMLImageElement,c=document.createElement("canvas");c.width=Math.max(4,image.width/by|0);c.height=Math.max(4,image.height/by|0);
+  const x=c.getContext("2d")!;x.imageSmoothingQuality="high";x.drawImage(image,0,0,c.width,c.height);t.dispose();const small=new T.CanvasTexture(c);small.flipY=t.flipY;return small;
+}
 const loaded=new Map<Scan,Promise<T.Texture>>();
 const loader=new T.TextureLoader();
 function load(name:Scan){
   let file=loaded.get(name);
   if(!file){
-    file=loader.loadAsync(base()+paths[name]+".webp").then(t=>{
+    file=loader.loadAsync(base()+paths[name]+".webp").then(full=>{
+      const t=lightness()?smaller(full,lightness()>1?4:2):full;
       t.wrapS=t.wrapT=T.RepeatWrapping;t.anisotropy=8;
       t.colorSpace=/relief|normal/.test(name)?T.NoColorSpace:T.SRGBColorSpace;
       return t;

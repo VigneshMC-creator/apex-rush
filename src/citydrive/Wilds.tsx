@@ -14,6 +14,7 @@ import {shadersWarming} from "./ShaderWarmup";
 import {chunkLevels,terrainGrid} from "./OpenWorldBuild";
 import {fbm} from "./Noise";
 import {skyGlow} from "./Scenery";
+import {lightness} from "./BootGuard";
 import {beachGlow,lakeEdge,prepareWild,wild,wildCell,wildCoast,wildFeel,wildGrid,wildGround,wildHalf,wildLakes,wildScenery,wildX,wildTuft} from "./WildMap";
 import {boulderList,boulderShapes,riverGeometry,wildProps,wildTextures} from "./WildBuild";
 
@@ -191,9 +192,10 @@ export function Wilds(props:{sim:{current:Drive};controls:{current:Controls};onS
   const [ready,setReady]=useState(false),since=useRef(0);
   useFrame(({clock})=>{
     if(ready)return;const s=props.sim.current,now=clock.elapsedTime;if(shadersWarming())return;since.current||=now;
-    const near=s.x<wildX+wildHalf+700||s.rideHeight>150&&s.x<wildX+wildHalf+1900;
+    const light=lightness()>0,near=s.x<wildX+wildHalf+(light?-60:700)||!light&&s.rideHeight>150&&s.x<wildX+wildHalf+1900;
     // Nothing for the first seconds, then a few milliseconds a frame. The last step waits for a calm moment.
-    if(!near&&now-since.current<9)return;
+    // A phone builds the coast only for someone who is on the way there.
+    if(!near&&(light||now-since.current<9))return;
     if(prepareWild(near?400:3)&&(near||s.speed<4||s.x<-900))setReady(true);
   });
   return ready?<WildCoast {...props}/>:null;

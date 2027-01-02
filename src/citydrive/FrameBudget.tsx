@@ -1,3 +1,4 @@
+import {bootDone,bootFailed,lightness} from "./BootGuard";
 import {clearLeftovers} from "./Leftovers";
 import {knownTune,rememberTune} from "./Tuning";
 import {graphicsLoad,renderDpr,screenDpr,scaleForBudget,sharpRange,startScale} from "./GraphicsResolution";
@@ -18,7 +19,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
   useLayoutEffect(()=>{raycaster.layers.enable(heroLayer)},[raycaster]);
   const display=useMemo(createDisplay,[]),lamps=useMemo(createLampWarmup,[]);
   const state=useMemo(()=>({
-    pending:0,dpr:0,signature:"",scale:.75,scaleHold:0,eased:false,lean:0,easy:0,strained:0,hard:0,rest:0,choice:"",
+    boot:0,pending:0,dpr:0,signature:"",scale:.75,scaleHold:0,eased:false,lean:0,easy:0,strained:0,hard:0,rest:0,choice:"",
     start:0,elapsed:0,cpu:0,frames:0,gpu:0,samples:[] as number[],
     query:null as WebGLQuery|null,active:false,
     look:"",things:0,warm:null as ReturnType<typeof startShaders>|null,known:-1,calm:0,began:0,settled:0,lampless:false,
@@ -34,8 +35,11 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
     // Also runs when the scene returns after loading a model, so start over.
     setShadersWarming(true);state.look="";
     gl.shadowMap.autoUpdate=false;
+    // The renderer makes every picture fit this size by itself. Some cars bring pictures of 22 megabytes each.
+    if(lightness())gl.capabilities.maxTextureSize=Math.min(gl.capabilities.maxTextureSize,lightness()>1?512:1024);
     // The world keeps no spare copy of itself, so a lost graphics card means a fresh start.
-    const again=()=>location.reload(),canvas=gl.domElement;canvas.addEventListener("webglcontextrestored",again);
+    // Without the guard, a phone short of memory went round in this circle for ever.
+    const again=()=>bootFailed(),canvas=gl.domElement;canvas.addEventListener("webglcontextrestored",again);
     return ()=>{canvas.removeEventListener("webglcontextrestored",again);
       display.dispose();lamps.dispose();
       if(state.query)ctx.deleteQuery(state.query);
@@ -51,7 +55,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       state.signature=signature;state.strained=0;
       // The choice between 2K and sixty frames is made once, not at every change of window size.
       const choice=c.quality+c.twoK+c.priority;if(choice!==state.choice){state.choice=choice;state.eased=false;state.lean=state.hard=state.rest=0;c.strain=0;c.tight=false}
-      const limit=Math.min(gl.capabilities.maxTextureSize,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
+      const limit=Math.min(ctx.getParameter(ctx.MAX_TEXTURE_SIZE)||8192,ctx.getParameter(ctx.MAX_RENDERBUFFER_SIZE)||8192);
       state.pending=renderDpr(c.quality,width,height,native,limit,c.weather==="rain-4k",c.twoK,state.eased)*(1-.11*state.lean);
       state.scale=Math.max(c.quality==="high"?.82:c.quality==="medium"?.75:.60,startScale(c.quality,width*height*state.pending**2));state.scaleHold=0;
       // Start where this computer got to last time. What it can do better than that comes back by itself.
@@ -99,7 +103,7 @@ export function FrameBudget({controls}:{controls:{current:Controls}}){
       // Checking the whole scene again costs a frame, so do it now and then.
       if(state.calm%6===0)state.warm=null;
       if(state.calm===2||state.calm===23)drawHiddenOnce(gl,scene,camera,()=>display.rehearse(gl,scene,camera,state.scale,c));
-      if(state.calm>=24){setShadersWarming(false);state.settled=performance.now();state.gpu=0;clearLeftovers()}
+      if(state.calm>=24){setShadersWarming(false);state.settled=performance.now();state.gpu=0;clearLeftovers();clearTimeout(state.boot);state.boot=window.setTimeout(bootDone,12000)}
     }
     if(state.calm>=24)setPreparedMap(c.map);
     else if(performance.now()-state.began>=40000){setShadersWarming(false);setPreparedMap(c.map)}

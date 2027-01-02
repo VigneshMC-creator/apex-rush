@@ -5,6 +5,7 @@ import { Exterior } from "./Vehicles";
 import { PlayerVehicle } from "./PlayerVehicle";
 import { homeHill, homeSlots } from "./HomeHill";
 import { homeGarage } from "./HomeGarage";
+import { lightness } from "./BootGuard";
 import { Drive, type Car } from "./physics";
 import type { Controls } from "./DriveScene";
 
@@ -24,7 +25,7 @@ export function HomeCars({controls,sim}:{controls:{current:Controls};sim:{curren
     const s=sim.current,away=Math.hypot(s.x-homeHill.x,s.z-homeHill.z),here=controls.current.map==="kaido";
     if(group.current)group.current.visible=away<330;
     if(!here||away>620){if(shown)setShown(0);return}
-    if(away<300&&shown<homeSlots.length&&clock.elapsedTime>due.current){due.current=clock.elapsedTime+.9;setShown(shown+1)}
+    if(away<300&&shown<(lightness()>1?2:homeSlots.length)&&clock.elapsedTime>due.current){due.current=clock.elapsedTime+.9;setShown(shown+1)}
   });
   return <group ref={group}>{homeSlots.map((_,i)=>i<shown&&<Suspense key={i+cars[i]} fallback={null}><Parked car={cars[i]} slot={i} controls={controls} sim={sim}/></Suspense>)}</group>;
 }

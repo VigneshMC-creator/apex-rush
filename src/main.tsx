@@ -1,5 +1,6 @@
 import {Component, type ReactNode} from "react";
 import {createRoot} from "react-dom/client";
+import {beginBoot,givesUp,tryLightest} from "./citydrive/BootGuard";
 import {keepAssets} from "./citydrive/DeviceStore";
 import "./style.css";
 import "./drive-ui.css";
@@ -22,5 +23,10 @@ const root=createRoot(document.getElementById("root")!);
 // A phone opened as a steering wheel needs none of the 3D game.
 addEventListener("hashchange",()=>{if(location.hash.startsWith("#wheel"))location.reload()});
 if(location.hash.startsWith("#wheel"))void import("./citydrive/PhoneWheelPage").then(({PhoneWheelPage})=>root.render(<PhoneWheelPage/>));
+else if(beginBoot()>=givesUp)root.render(<div className="loading-drive start-stopped">
+  <strong>APEX <em>RUSH</em></strong>
+  <span>The game could not start on this device several times in a row, most likely because memory ran short. Close other apps and tabs first, then try the lightest version.</span>
+  <button onClick={tryLightest}>Start the lightest version</button>
+</div>);
 else void import("./citydrive/App").then(({App})=>root.render(<GameBoundary><App/></GameBoundary>)).catch(()=>root.render(<GameBoundary><Broken/></GameBoundary>));
 function Broken():ReactNode{throw new Error("The game could not be loaded")}

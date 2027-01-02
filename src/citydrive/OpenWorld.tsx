@@ -1,6 +1,7 @@
 import {createRegions} from "./Regions";
 import {createBeams,createSigns} from "./NightSigns";
 import {createSignalPosts} from "./SignalPosts";
+import {lightness} from "./BootGuard";
 import {noiseUniform} from "./SharedNoise";
 import {createSkyLife} from "./SkyLife";
 import {createUseful} from "./UsefulObjects";
@@ -416,6 +417,8 @@ function build(gl:T.WebGLRenderer,scans:Scans<typeof scanNames[number]>){
   const frustum=new T.Frustum(),matrix=new T.Matrix4();
   let nearX=1e9,nearZ=1e9,nearR=0,first=true;
   const detail:T.Mesh[]=[],parts=splitDetail(plain);
+  // The lightest version does without leaves, slats and kerb stones: fifty megabytes of them.
+  if(lightness()>1)for(const g of parts.small.splice(0))g.dispose();
   for(const g of parts.small){keep(g);const mesh=new T.Mesh(handOver(g),props);mesh.receiveShadow=true;mesh.name="Fine scenery";world.add(mesh);detail.push(mesh)}
   for(const g of joinSquares(parts.big)){keep(g);const mesh=new T.Mesh(handOver(g),props);mesh.castShadow=mesh.receiveShadow=true;world.add(mesh);solids.push(mesh)}
   return {

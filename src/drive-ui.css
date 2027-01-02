@@ -165,3 +165,22 @@
 .phone-wheel[data-stage=driving] output{font-size:20px}
 .phone-wheel[data-stage=driving] .row{gap:8px}
 }
+/* Phones: one row of buttons at the top, clear of the camera cut-out and the round corners on every side. This
+   comes last on purpose, as the rules for large screens above would otherwise push the buttons over each other. */
+@media(pointer:coarse),(max-width:700px){
+  .game{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px)}
+  .game .mobile-menu,.game .camera-cycle,.game .music-switch,.game .recenter,.game .fullscreen-control{top:calc(12px + var(--st));left:auto;width:44px;min-width:44px;height:44px}
+  .game .mobile-menu{right:calc(12px + var(--sr))}
+  .game .mobile-ignition{top:calc(6px + var(--st));right:calc(64px + var(--sr));left:auto}
+  .game .camera-cycle{right:calc(128px + var(--sr))}
+  .game .music-switch{right:calc(180px + var(--sr))}
+  .game .fullscreen-control{right:calc(232px + var(--sr))}
+  .game .recenter{display:grid;right:calc(284px + var(--sr))}
+  .game .race-hud{top:calc(70px + var(--st));right:calc(12px + var(--sr))}
+  .game .mini-map{left:calc(12px + var(--sl))}
+  .game .rev-hud,.game.exterior .rev-hud{right:calc(12px + var(--sr))}
+  .fullscreen-message{top:calc(74px + env(safe-area-inset-top,0px));display:flex;gap:12px;align-items:center;font-size:15px;line-height:1.4}
+  .fullscreen-message button{flex:none;min-width:52px;min-height:44px;border-radius:10px;border:1px solid #ffffff55;background:#1f6f4a;color:#fff;font:600 15px system-ui}
+}
+.start-stopped span{max-width:min(520px,86vw);line-height:1.5}
+.start-stopped button{min-height:48px;padding:0 22px}

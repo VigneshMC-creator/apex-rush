@@ -1,4 +1,5 @@
 import { cars, type Car, type RoadMap } from "./physics.ts";
+import { lightness } from "./BootGuard.ts";
 export const weatherOptions = { clear: "Clear", rain: "Rain", "rain-4k": "4K rain", sandstorm:"Sandstorm" } as const;
 export type Weather = keyof typeof weatherOptions;
 export const neonColors = {
@@ -78,6 +79,8 @@ export function restore(low: boolean): Settings {
   } catch {
     /* Storage can be disabled in private browsing. */
   }
+  // A start that failed before is followed by one on the lightest setting.
+  if(lightness()>1)defaults.quality="low";
   if(defaults.map!=="dunes"&&defaults.weather==="sandstorm")defaults.weather="clear";
   return defaults;
 }

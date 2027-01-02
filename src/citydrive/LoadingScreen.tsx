@@ -1,6 +1,7 @@
 import {useEffect,useState,type ReactNode} from "react";
 import type {startupSnapshot} from "./AssetProgress";
 import {filmFor,type Link} from "./IntroFilm";
+import {lightness} from "./BootGuard";
 
 /** Set while building: a film on this computer only, which is never part of the repository. */
 declare const __OWN_INTRO__:string;
@@ -22,7 +23,7 @@ function Film(){
   const [source]=useState(()=>own||filmFor(Math.max(innerWidth,innerHeight)*(devicePixelRatio||1),(navigator as {connection?:Link}).connection));
   const [playing,setPlaying]=useState(false);
   return <div className="intro-film" aria-hidden="true">
-    {film&&<video className={playing?"on":""} src={source} muted autoPlay loop playsInline disablePictureInPicture preload="auto" onPlaying={()=>setPlaying(true)}/>}
+    {film&&lightness()<2&&<video className={playing?"on":""} src={source} muted autoPlay loop playsInline disablePictureInPicture preload="auto" onPlaying={()=>setPlaying(true)}/>}
   </div>;
 }
 function Frame({children,leaving}:{children:ReactNode;leaving?:boolean}){

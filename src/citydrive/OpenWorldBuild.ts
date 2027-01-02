@@ -116,7 +116,6 @@ export function joinSquares(list:readonly T.BufferGeometry[],size=512){
 /** Takes the small parts out of a set of solids: leaves, slats, bolts and kerb stones, which nobody sees from
  * far off. They come back in tiles of their own, so that only those close by need to be drawn. */
 export function splitDetail(list:readonly T.BufferGeometry[],longest=1.05,tile=128){
-  type Part={p:number[];n:number[];k:number[];i:number[];at:number};
   const big:T.BufferGeometry[]=[],tiles=new Map<number,Part>(),limit=longest*longest;
   for(const g of list){
     const p=g.attributes.position.array as Float32Array,n=(g.attributes.normal as T.InterleavedBufferAttribute).data.array,k=(g.attributes.color as unknown as T.InterleavedBufferAttribute).data.array,index=g.index!.array,count=index.length/3;
@@ -128,17 +127,26 @@ export function splitDetail(list:readonly T.BufferGeometry[],longest=1.05,tile=1
     }
     if(large===count){big.push(g);continue}
     const corners=p.length/3,mark=new Int32Array(corners).fill(-1);
-    const take=(key:number,into:Part)=>{mark.fill(-1);for(let t=0;t<count;t++){if(where[t]!==key)continue;for(let q=0;q<3;q++){const v=index[t*3+q];let m=mark[v];if(m<0){m=mark[v]=into.at++;into.p.push(p[v*3],p[v*3+1],p[v*3+2]);into.n.push(n[v*4],n[v*4+1],n[v*4+2],0);into.k.push(k[v*4],k[v*4+1],k[v*4+2],0)}into.i.push(m)}}};
-    for(const key of seen){let part=tiles.get(key);if(!part)tiles.set(key,part={p:[],n:[],k:[],i:[],at:0});take(key,part)}
-    if(large){const rest:Part={p:[],n:[],k:[],i:[],at:0};take(-1,rest);big.push(shapeOf(rest))}
+    const take=(key:number,into:Part)=>{mark.fill(-1);for(let t=0;t<count;t++){if(where[t]!==key)continue;roomFor(into,3,3);for(let q=0;q<3;q++){const v=index[t*3+q];let m=mark[v];if(m<0){m=mark[v]=into.at++;const a=m*3,b=m*4;into.p[a]=p[v*3];into.p[a+1]=p[v*3+1];into.p[a+2]=p[v*3+2];into.n[b]=n[v*4];into.n[b+1]=n[v*4+1];into.n[b+2]=n[v*4+2];into.k[b]=k[v*4];into.k[b+1]=k[v*4+1];into.k[b+2]=k[v*4+2]}into.i[into.used++]=m}}};
+    for(const key of seen){let part=tiles.get(key);if(!part)tiles.set(key,part=emptyPart(512));take(key,part)}
+    if(large){const rest=emptyPart(Math.min(corners,large*3));take(-1,rest);big.push(shapeOf(rest))}
     g.dispose();
   }
-  return {big,small:[...tiles.values()].map(shapeOf)};
+  const small:T.BufferGeometry[]=[];for(const [key,part] of tiles){small.push(shapeOf(part));tiles.delete(key)}
+  return {big,small};
 }
-function shapeOf(q:{p:number[];n:number[];k:number[];i:number[];at:number}){
-  const g=new T.BufferGeometry(),p=new Float32Array(q.p);g.setAttribute("position",new T.BufferAttribute(p,3));
-  g.setAttribute("normal",new T.InterleavedBufferAttribute(new T.InterleavedBuffer(new Int8Array(q.n),4),3,0,true));g.setAttribute("color",new T.InterleavedBufferAttribute(new T.InterleavedBuffer(new Uint8Array(q.k),4),3,0,true));
-  g.setIndex(new T.BufferAttribute(q.at<65536?new Uint16Array(q.i):new Uint32Array(q.i),1));g.boundingSphere=ballAround(p,p.length);return g;
+/** A shape in the making, in plain blocks of bytes. Lists of numbers took two gigabytes for the same work, and a
+ * phone closes the page long before that. */
+type Part={p:Float32Array;n:Int8Array;k:Uint8Array;i:Uint32Array;at:number;used:number};
+const emptyPart=(corners:number):Part=>({p:new Float32Array(corners*3),n:new Int8Array(corners*4),k:new Uint8Array(corners*4),i:new Uint32Array(corners*2),at:0,used:0});
+function roomFor(q:Part,corners:number,indices:number){
+  if((q.at+corners)*3>q.p.length){const size=Math.ceil((q.at+corners)*1.6),p=new Float32Array(size*3),n=new Int8Array(size*4),k=new Uint8Array(size*4);p.set(q.p);n.set(q.n);k.set(q.k);q.p=p;q.n=n;q.k=k}
+  if(q.used+indices>q.i.length){const i=new Uint32Array(Math.ceil((q.used+indices)*1.6));i.set(q.i);q.i=i}
+}
+function shapeOf(q:Part){
+  const g=new T.BufferGeometry(),p=q.p.slice(0,q.at*3);g.setAttribute("position",new T.BufferAttribute(p,3));
+  g.setAttribute("normal",new T.InterleavedBufferAttribute(new T.InterleavedBuffer(q.n.slice(0,q.at*4),4),3,0,true));g.setAttribute("color",new T.InterleavedBufferAttribute(new T.InterleavedBuffer(q.k.slice(0,q.at*4),4),3,0,true));
+  g.setIndex(new T.BufferAttribute(q.at<65536?Uint16Array.from(q.i.subarray(0,q.used)):q.i.slice(0,q.used),1));g.boundingSphere=ballAround(p,p.length);return g;
 }
 /** Once the graphics card has a shape that never changes, the computer's own copy is let go. */
 export function handOver<G extends T.BufferGeometry>(g:G){
