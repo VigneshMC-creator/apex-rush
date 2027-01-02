@@ -176,6 +176,8 @@ export function createVehicleReflection() {
       gl.shadowMap.autoUpdate = false;
       gl.xr.enabled = false;
       target.texture.generateMipmaps = face === 5;
+      // Parked cars with the same paint are in this picture too. They read the finished one meanwhile, never the one being drawn.
+      mirror.mirrorA.value = mirror.mirrorB.value = targets[1 - buffer].texture;
       try {
         gl.setRenderTarget(target, face);
         gl.render(scene, probe.children[face] as T.Camera);
@@ -186,6 +188,7 @@ export function createVehicleReflection() {
         face++;
         nextFace = now + (fps < 57 ? .21 : .11);
       } finally {
+        mirror.mirrorA.value = targets[0].texture; mirror.mirrorB.value = targets[1].texture;
         gl.setRenderTarget(previousTarget, previousFace, previousMip);
         gl.shadowMap.autoUpdate = auto;
         gl.xr.enabled = xr;

@@ -19,7 +19,7 @@ async function open(options) {
   // A laptop on battery needs longer: QA_WAIT=90000.
   page.setDefaultTimeout(Number(process.env.QA_WAIT)||45000);
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => { if (m.type() === "error") errors.push(m.text().slice(0, 300)); });
+  page.on("console", (m) => { if (m.type() === "error" || /GL_INVALID|too many errors/.test(m.text())) errors.push(m.text().slice(0, 300)); });
   await page.goto(url);
   await ready(page);
   return page;

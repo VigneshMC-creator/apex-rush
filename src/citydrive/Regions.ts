@@ -139,8 +139,8 @@ export function createRegions(world:T.Object3D,keep:Keep,props:T.Material,night:
       for(const e of [4.4,5.8,7.2])for(const t of [e,run-e])street.at(x0+ax*t,z0+az*t).box(x0+ax*t+ox*.45,y,z0+az*t+oz*.45,.15,.92,.15,"#4a4f52");
     }
   });
-  // Gantries with signals over the avenue, and cables slung across the street.
-  for(const x of berlin.xs.slice(1,4)){const z=berlin.zs[berlin.wideZ];for(const s of [-1,1]){const gx=x+s*12.5;for(const e of [-1,1])steelwork.box(gx,y,z+e*11.7,.24,6.6,.24,"#3f464a");steelwork.box(gx,y+6.3,z,.2,.26,23.6,"#3f464a");for(const o of [-7,-3,3,7]){steelwork.box(gx+s*.12,y+5,z+o,.34,1.15,.42,"#1d2022");glow.box(gx+s*.30,y+5.12,z+o,.06,.26,.26,"#2fe07a");steelwork.box(gx+s*.30,y+5.47,z+o,.05,.24,.24,"#3a2f16");steelwork.box(gx+s*.30,y+5.8,z+o,.05,.24,.24,"#3a1512")}}}
+  // Gantries over the avenue, and cables slung across the street. Their traffic lights hang there from SignalPosts.ts.
+  for(const x of berlin.xs.slice(1,4)){const z=berlin.zs[berlin.wideZ];for(const s of [-1,1]){const gx=x+s*12.5;for(const e of [-1,1])steelwork.box(gx,y,z+e*11.7,.24,6.6,.24,"#3f464a");steelwork.box(gx,y+6.3,z,.2,.26,23.6,"#3f464a");}}
   for(let x=berlin.xs[0]+40;x<berlin.xs[4];x+=34){const z=berlin.zs[berlin.wideZ];for(let k=0;k<8;k++){const a=k/8,b=(k+1)/8,h=(t:number)=>y+10.6-1.5*sin(PI*t);bar(steelwork,[x,h(a),z-15+30*a],[x,h(b),z-15+30*b],.03,"#191b1c")}}
   // The television tower: a tapered shaft, a ball of steel and glass, and a striped mast.
   {const g=terrainAt(tvTower.x,tvTower.z),rings:[number,number,string][]=[[-14,8.6,"#a3a097"],[0,8.2,"#b6b3aa"],[22,5.6,"#bcb9b0"],[70,4.3,"#bfbcb3"],[130,3.4,"#c2bfb6"],[146,3.1,"#c2bfb6"]];

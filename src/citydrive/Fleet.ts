@@ -1,4 +1,4 @@
-import {openParked,openTraffic} from "./OpenWorldMap.ts";
+import {inBerlin,openParked,openTraffic} from "./OpenWorldMap.ts";
 import {fleetCars,type FleetModel} from "./FleetCars.ts";
 /** Everything else on the road. Sizes are half extents in metres, and drive both
  * the models and the collisions, so what you see is what you hit. */
@@ -34,6 +34,7 @@ export const fleet:readonly FleetKind[]=[
   {id:"citybus",label:"City bus",halfLength:5.55,halfWidth:1.25,height:3.05,wheel:.48,tyre:.29,axles:[3.15,-2.55],track:1.02,paints:["#e7e4d6","#c33a26","#2f7f8c"]},
   {id:"coach",label:"Touring coach",halfLength:5.95,halfWidth:1.25,height:3.55,wheel:.50,tyre:.30,axles:[3.65,-2.45,-3.70],track:1.02,paints:["#f2f2ef","#23406b","#7d1d3a"]},
   // A car of our own: low, wide, engine in the middle under glass, always red and without a maker's name.
+  {id:"doubledecker",label:"Yellow double-decker bus",halfLength:5.75,halfWidth:1.27,height:3.98,wheel:.48,tyre:.29,axles:[3.35,-2.55],track:1.03,paints:["#f2b400","#efae00"]},
   {id:"redclassic",label:"Red mid-engined supercar",halfLength:2.20,halfWidth:1.0,height:1.10,wheel:.345,tyre:.33,axles:[1.28,-1.22],track:.82,paints:["#c8100e","#b30d10","#d21a12"]},
   {id:"sportbike",label:"Sports motorbike",halfLength:1.02,halfWidth:.36,height:1.50,wheel:.305,tyre:.15,axles:[.70,-.71],track:0,paints:["#1f7a2e","#c4161c","#16479b","#17191c"]},
   {id:"tourer",label:"Adventure motorbike",halfLength:1.10,halfWidth:.45,height:1.72,wheel:.33,tyre:.13,axles:[.78,-.76],track:0,paints:["#c9ccca","#d06a12","#27333c"]},
@@ -59,7 +60,10 @@ const garage=["sportbike","cruiser","enduro","tourer","caferacer","scooter","nak
 const turn=(k:number,round:number)=>{const g=garage.indexOf(k);return g<0?k:garage[(g+round*3)%garage.length]};
 /** Some parked cars are a certain model, such as those in front of the house on the hill. */
 const chosen=new Map(openParked.flatMap((p,i)=>p.model?[[openTraffic+i,at(p.model)] as const]:[]));
-export const fleetIndex=(map:string,i:number)=>map==="kaido"&&chosen.has(i)?chosen.get(i)!:map==="kaido"&&i>=360?guests[(i*7+1)%guests.length]:map==="city"?turn(small[(i*5+2)%small.length],i/small.length|0):turn(mix[(i*7+3)%mix.length],i/mix.length|0);
+/** Berlin has its yellow double-deckers: one on every round, and in place of every other bus and lorry there. */
+const wide=["citybus","coach","hauler","tipper"].map(at),deck=at("doubledecker");
+export const fleetIndex=(map:string,i:number)=>{const k=pick(map,i);return map==="kaido"&&inBerlin(i)&&(i<30||wide.includes(k))?deck:k};
+const pick=(map:string,i:number)=>map==="kaido"&&chosen.has(i)?chosen.get(i)!:map==="kaido"&&i>=360?guests[(i*7+1)%guests.length]:map==="city"?turn(small[(i*5+2)%small.length],i/small.length|0):turn(mix[(i*7+3)%mix.length],i/mix.length|0);
 export const fleetOf=(map:string,i:number)=>fleet[fleetIndex(map,i)];
 /** A believable weight for the size, in kilograms. Used when two vehicles meet. */
 export const fleetMass=(k:FleetKind)=>k.halfLength*k.halfWidth*k.height*4*(isBike(k)?120:112);

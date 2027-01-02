@@ -3,7 +3,7 @@ import type {FleetKind} from "./Fleet";
 
 /** Surface types. The one shared material looks these up per vertex, so a whole
  * vehicle, glass and lamps included, is drawn in a single call. */
-export const part={paint:0,glass:1,black:2,chrome:3,lamp:4,tail:5,rubber:6,white:7,amber:8,skin:9,plate:10,sign:11} as const;
+export const part={paint:0,glass:1,black:2,chrome:3,lamp:4,tail:5,rubber:6,white:7,amber:8,skin:9,plate:10,sign:11,named:12} as const;
 type Part=number;
 type P3=[number,number,number];
 const {abs,cos,hypot,max,min,PI,sin,sqrt}=Math;
@@ -95,6 +95,8 @@ function body(s:Shape,k:FleetKind,l:Lines,fine:boolean){
       if(ahead>0)s.quad(f[0],f[1],f[2],f[3],kind);else s.quad(f[1],f[0],f[3],f[2],kind)}
   }
 }
+/** The red supercar wears a plate that can be read: where it sits and how large it is. */
+const named={text:"B\u2009KI 2026",front:.31,rear:.545,wide:.52,high:.115};
 const plates=(s:Shape,k:FleetKind,front:number,rear:number)=>{s.box(0,front,k.halfLength+.005,.33,.165,.02,part.plate);s.box(0,rear,-k.halfLength-.005,.33,.165,.02,part.plate)};
 const mirrors=(s:Shape,k:FleetKind,z:number,y:number,big=1)=>s.both(k.halfWidth+.09,y,z,.17*big,.13*big,.09*big,part.black,.15);
 
@@ -129,7 +131,7 @@ const looks:Record<string,Look>={
     // A flat tail with a sharp edge, never a wing. Round lamps, two a side, and four round pipes.
     s.box(0,.79,-L+.20,1.72,.07,.42,part.paint,.01);s.box(0,.50,-L-.002,1.62,.30,.03,part.black);for(const x of [-.70,-.47,.47,.70]){s.tube([x,.665,-L+.06],[x,.665,-L-.035],.098,.098,part.chrome,18);s.tube([x,.665,-L-.03],[x,.665,-L-.045],.082,.082,part.tail,18)}
     for(const x of [-.25,-.10,.10,.25])s.tube([x,.255,-L+.16],[x,.255,-L-.05],.058,.058,part.chrome,14);for(let i=-3;i<=3;i++)s.box(i*.20,.10,-L+.12,.022,.16,.34,part.black);s.box(0,.10,-L+.10,1.5,.05,.38,part.black);
-    s.box(0,.17,L-.03,1.15,.13,.08,part.black);s.box(0,.10,L-.17,1.60,.026,.32,part.black);plates(s,k,.31,.46);mirrors(s,k,.62,.80,.8)}},
+    s.box(0,.17,L-.03,1.15,.13,.08,part.black);s.box(0,.10,L-.17,1.60,.026,.32,part.black);s.box(0,named.front,L+.005,named.wide,named.high,.02,part.named);s.box(0,named.rear,-L-.022,named.wide,named.high,.02,part.named);mirrors(s,k,.62,.80,.8)}},
   keivan:{lines:{sill:.17,belt:1.02,nose:.98,cowl:1.05,tail:1.04,screen:1.46,roofFront:.86,roofRear:-1.48,rearGlass:-1.67,roof:.88,pinchFront:.05,pinchRear:.02,blunt:.14,pillars:[.18,-.72]},detail(s,k){
     const L=k.halfLength;s.box(0,.32,L-.01,1.0,.15,.05,part.black);s.box(0,.80,L+.0,.40,.04,.03,part.chrome);plates(s,k,.40,.46);mirrors(s,k,1.18,1.06)}},
   minivan:{lines:{sill:.17,belt:1.06,nose:.94,cowl:1.12,tail:1.10,screen:1.62,roofFront:.62,roofRear:-2.18,rearGlass:-2.36,roof:.83,pinchFront:.09,pinchRear:.04,blunt:.22,pillars:[.12,-1.06]},detail(s,k){
@@ -152,6 +154,21 @@ const heavies:Record<string,(s:Shape,k:FleetKind,fine:boolean)=>void>={
   tipper(s,k,fine){const L=k.halfLength,W=k.halfWidth;chassis(s,k,L-.6,-L,1.05);cab(s,W-.05,L,.82,2.72,1.70);const y=1.12,h=1.22,z=-1.02,l=L*2-2.05;s.box(0,y,z,W*2,h,l,part.paint,-.03);s.box(0,y+h-.10,z,W*2-.22,.12,l-.22,part.black);s.both(W+.05,y+h-.10,z,.10,.12,l,part.paint);if(fine)for(let i=0;i<6;i++)s.both(W+.05,y,z+l/2-.25-i*(l-.5)/5,.09,h,.11,part.paint);s.box(0,y+h,z+l/2-.16,W*2,.42,.10,part.paint);s.box(0,y+h+.32,z+l/2+.45,W*1.9,.05,1.2,part.paint);lorryRear(s,k,1.10)},
   hauler(s,k,fine){const L=k.halfLength,W=k.halfWidth;chassis(s,k,L-.6,-L,1.18);cab(s,W-.02,L,.92,3.30,2.15);s.box(0,3.28,L-1.35,W*1.7,.42,1.35,part.paint,.16,-.12);const y=1.24,h=k.height-1.24,z=-1.12,l=L*2-2.55;s.box(0,y,z,W*2,h,l,part.paint);if(fine){const n=26;for(let i=0;i<n;i++)s.both(W+.008,y+.12,z+l/2-.2-i*(l-.4)/(n-1),.03,h-.24,.10,part.paint);for(const x of [-.75,-.25,.25,.75])s.tube([x,y+.08,-L-.03],[x,y+h-.08,-L-.03],.022,.022,part.chrome,5)}s.both(W-.02,y-.22,z,.05,.10,l,part.black);s.both(W-.03,.62,-1.35,.04,.42,2.2,part.chrome);lorryRear(s,k,1.22)},
   citybus(s,k,fine){bus(s,k,fine,.34,1.12,2.62,1.32,true)},
+  doubledecker(s,k,fine){
+    const L=k.halfLength,W=k.halfWidth,H=k.height,floor=.34,belt=1.06,glass=1.94,upper=2.50,top=3.58;
+    s.box(0,floor,0,W*2,belt-floor,L*2,part.paint);s.box(0,belt,-.05,W*2-.02,glass-belt,L*2-.14,part.glass,.012);s.box(0,glass,0,W*2,upper-glass,L*2,part.paint);
+    s.box(0,upper,0,W*2-.02,top-upper,L*2-.05,part.glass,.02);s.box(0,top,0,W*2,H-top,L*2-.04,part.paint,.07);s.box(0,glass+.03,0,W*2+.012,.035,L*2+.012,part.black);s.box(0,upper-.06,0,W*2+.012,.03,L*2+.012,part.black);
+    s.box(0,floor-.10,0,W*1.96,.12,L*2-.3,part.black);for(const a of k.axles)s.both(W-.02,floor-.02,a,.06,k.wheel*1.55,k.wheel*2.5,part.black);
+    if(fine){for(let z=L-1.25;z>-L+.3;z-=1.38){s.both(W-.004,belt,z,.03,glass-belt,.09,part.black);s.both(W-.004,upper,z,.03,top-upper,.07,part.black)}for(const x of [-.42,.42])s.box(x,upper,L-.02,.05,top-upper,.03,part.black)}
+    // Front: a deep windscreen below, the route between the decks, a wide window above.
+    s.box(0,.86,L+.0,W*1.88,glass-.86,.03,part.glass);s.box(0,glass+.10,L+.008,W*1.30,.34,.03,part.sign);s.box(0,floor+.02,L+.004,W*1.5,.16,.03,part.black);
+    s.both(W-.30,floor+.24,L+.008,.38,.17,.05,part.lamp);s.both(W-.14,floor+.40,-L-.004,.16,.56,.05,part.tail);s.both(W-.14,top+.06,-L-.004,.20,.08,.05,part.tail);s.both(W+.20,glass-.52,L+.10,.16,.48,.12,part.black);s.both(W+.10,glass-.04,L+.02,.24,.05,.10,part.black);
+    s.box(0,floor+.12,-L-.005,W*1.55,belt-floor-.16,.03,part.black);s.box(0,glass+.08,-L-.008,W*.9,.30,.03,part.sign);
+    for(const z of [L-.74,-.30,-L+1.5]){s.box(-W-.004,floor+.05,z,.03,glass-floor-.12,1.10,part.glass);s.box(-W-.012,floor+.05,z,.03,glass-floor-.12,.05,part.black)}
+    // A light stripe along both sides, as an advert would be.
+    s.both(W+.006,glass+.12,-.6,.012,.34,L*1.15,part.white);
+    s.box(0,floor+.02,L+.02,.52,.115,.02,part.plate);s.box(0,floor+.0,-L-.012,.52,.115,.02,part.plate);
+  },
   coach(s,k,fine){bus(s,k,fine,.42,1.72,3.10,1.55,false)},
 };
 function bus(s:Shape,k:FleetKind,fine:boolean,floor:number,belt:number,glassTop:number,bay:number,doors:boolean){
@@ -281,6 +298,15 @@ export function fleetLamps(g:T.BufferGeometry){
   const single=(list:number[][])=>list.length===2&&Math.abs(list[0][0]-list[1][0])<.2?[[0,(list[0][1]+list[1][1])/2,list[0][2],list[0][3]]]:list;
   return {front:single(front),rear:single(rear)};
 }
+/** The writing on the plate of the red supercar: black on white, with the blue band at its left end. */
+let plateText:T.Texture|undefined;
+function plateMap(){
+  if(plateText||typeof document==="undefined")return plateText??null;
+  const c=document.createElement("canvas");c.width=512;c.height=112;const x=c.getContext("2d")!;x.fillStyle="#f4f4ef";x.fillRect(0,0,512,112);x.fillStyle="#123a9c";x.fillRect(0,0,46,112);x.fillStyle="#fff";x.textAlign="center";x.font="700 30px Arial,sans-serif";x.fillText("D",23,96);
+  x.fillStyle="#f6c90e";for(let i=0;i<12;i++){x.beginPath();x.arc(23+Math.cos(i*PI/6)*14,34+Math.sin(i*PI/6)*14,2.3,0,7);x.fill()}
+  x.fillStyle="#101010";x.font="700 88px 'DIN Alternate','Bahnschrift','Arial Narrow',Arial,sans-serif";x.textBaseline="middle";x.fillText(named.text,280,60,430);x.strokeStyle="#101010";x.lineWidth=5;x.strokeRect(3,3,506,106);
+  plateText=new T.CanvasTexture(c);plateText.colorSpace=T.SRGBColorSpace;plateText.anisotropy=8;return plateText;
+}
 /** Paint, glass, rubber, chrome and lamps in one shader. */
 export function fleetMaterial(night:{value:number},brake=true){
   // The lacquer is worked out here. The library's clear-coat material, changed per part and
@@ -288,7 +314,7 @@ export function fleetMaterial(night:{value:number},brake=true){
   const material=new T.MeshStandardMaterial({roughness:.3,metalness:.2,envMapIntensity:1.15,side:T.DoubleSide});
   material.customProgramCacheKey=()=>"fleet"+brake;
   material.onBeforeCompile=s=>{
-    s.uniforms.fleetNight=night;
+    s.uniforms.fleetNight=night;s.uniforms.fleetPlate={value:plateMap()};
     s.vertexShader=s.vertexShader.replace("#include <common>","#include <common>\nattribute float kind;attribute float slowing;attribute vec3 bent;varying float vKind,vSlow;varying vec3 vBody;").replace("#include <begin_vertex>",`#include <begin_vertex>
       vKind=kind;vSlow=slowing;vBody=position;
       if(bent.z>.01){
@@ -296,12 +322,13 @@ export function fleetMaterial(night:{value:number},brake=true){
         vec2 from=position.xz-bent.xy;float near=1.-smoothstep(.2,1.75,length(from)),crease=sin(position.x*9.+position.y*13.+position.z*7.);
         vec2 inward=-normalize(bent.xy+vec2(1e-4));transformed.xz+=inward*near*bent.z*(.85+.22*crease);transformed.y-=near*bent.z*.22*smoothstep(.5,1.3,position.y);
       }`);
-    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform float fleetNight;varying float vKind,vSlow;varying vec3 vBody;")
+    s.fragmentShader=s.fragmentShader.replace("#include <common>","#include <common>\nuniform float fleetNight;uniform sampler2D fleetPlate;varying float vKind,vSlow;varying vec3 vBody;")
       .replace("#include <color_fragment>",`#include <color_fragment>
         float k=floor(vKind+.5);bool painted=k<.5;vec3 coat=diffuseColor.rgb*.80;
         if(k==1.)coat=vec3(.014,.020,.024)+vec3(.030,.030,.028)*smoothstep(.55,.05,abs(vBody.x))*smoothstep(.7,1.15,vBody.y);else if(k==2.)coat=vec3(.016,.017,.018);else if(k==3.)coat=vec3(.46,.47,.48);
         else if(k==4.)coat=vec3(.72,.75,.78);else if(k==5.)coat=vec3(.30,.008,.008);else if(k==6.)coat=vec3(.012);else if(k==7.)coat=vec3(.60,.61,.60);
         else if(k==9.)coat=vec3(.035,.045,.07);else if(k==10.)coat=vec3(.62,.62,.55);else if(k==11.)coat=vec3(.75,.62,.28);
+        else if(k==12.){bool front_=vBody.z>0.;coat=texture2D(fleetPlate,clamp(vec2(.5+(front_?vBody.x:-vBody.x)/${named.wide.toFixed(3)},(vBody.y-(front_?${named.front.toFixed(3)}:${named.rear.toFixed(3)}))/${named.high.toFixed(3)}),0.,1.)).rgb*.72;}
         // Road dirt climbs the lower panels.
         if(painted){
           coat=mix(coat*.72+vec3(.020,.018,.015),coat,smoothstep(.20,.62,vBody.y));

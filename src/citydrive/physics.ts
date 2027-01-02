@@ -7,6 +7,7 @@ import {tyreGrip,type TyreId} from "./WheelSets.ts";
 import {inWild,nearestTrail,wildFeel,wildGround,wildDepth,wildNear,wildRadius,wildSolids} from "./WildMap.ts";
 import {railwaySpec,railwayState,crossingGrade,railwayLandBlend} from "./Railway.ts";
 import {fuelPumpAt,onGround,openVehicles,driveLimit,westLimit,laneOffset,nearestRoad,openGround,openSpawn,openSurface,openTraffic,openTrafficPose,openTrafficRoad,openTunnelBlend,railOffset,snapToRoad,solidsNear,terrainAt,treesIn,treeTile,trunkRadius,waterLevel,snowMask} from "./OpenWorldMap.ts";
+import {lightFor,stopBack} from "./TrafficLights.ts";
 export const cars = [
   "porsche",
   "bmw-e30",
@@ -834,6 +835,9 @@ export class Drive {
     // Whoever was waved through but got held up in front of the line gives the turn back.
     if(mine&&front>.5&&speed<1&&clear<front+1){on.delete(i);mine=undefined}
     // Once over the line there is no going back. The tail has to be clear as well.
+    // A red light comes before every other rule. On yellow those go on who could not stop in comfort any more.
+    const light=lightFor(crossing,now,entry),toLine=light?front-stopBack(crossing,entry):0;
+    if(light&&light!=="green"&&toLine>.1&&!(light==="amber"&&toLine<speed*speed/6.4)){if(mine)on.delete(i);return toLine>speed*speed/5.2+9?Infinity:Math.max(0,toLine-.6)}
     if(line<=0||mine){if(mine)mine.seen=now;else on.set(i,{entry,through,seen:now});return Infinity}
     if(front>speed*speed/5.2+9)return Infinity;
     // Only the first in the row asks. The others follow, and hold nothing up.

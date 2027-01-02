@@ -8,6 +8,7 @@ import {paneFor} from "./Windshield";
 import {FrontWindshield} from "./FrontWindshield";
 import {desertMask,fuelPumpAt,fuelStationNear,roofAt} from "./OpenWorldMap";
 import {beamDip} from "./HeadBeam";
+import {HeadCones} from "./HeadCones";
 import type {MotionBlur} from "./settings";
 import {smoothTilt,steeringInput,type DriveButtons} from "./Steering";
 import {RailwayCrossing} from "./RailwayCrossing";
@@ -817,6 +818,7 @@ function DriveSceneImpl({
         <Indicators controls={controls} />
         <CrashFX sim={sim} controls={controls} />
         <ExhaustFlames sim={sim} controls={controls} />
+        <HeadCones key={car+"-cones"} car={car} controls={controls} sim={sim}/>
 
         {car !== "porsche" && <PlayerVehicle key={car} id={car} controls={controls} sim={sim}/>}
         {car==="porsche" && loadPorscheExterior && <Exterior controls={controls} sim={sim}/>}

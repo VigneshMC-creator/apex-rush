@@ -304,7 +304,7 @@ export function Exterior({
     if (!active) return;
     const s = sim.current;
     car.body.updateWorldMatrix(true, false);
-    car.scratches.update(car.body,s.scratches,s.dirt);
+    car.scratches.update(car.body,s.scratches,s.dirt,s.wetness,s.speed);
     car.bodyUp.setFromMatrixColumn(car.body.matrixWorld, 1).normalize();
     for (const wheel of car.wheels) {
       const offset = wheel.pivot.z;

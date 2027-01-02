@@ -1103,7 +1103,7 @@ type Circuit={x:Float32Array;z:Float32Array;y:Float32Array;step:number;length:nu
 /** What people drive on each kind of road, in metres a second. */
 const usual:Record<RoadKind,number>={expressway:25.5,main:19,lane:14,avenue:14.5,street:10.5};
 /** Crossings are places where at least three ways meet, with room round them for the widest road. */
-const crossings=junctions.flatMap((p,node)=>{
+export const crossings=junctions.flatMap((p,node)=>{
   if((links[node]?.length??0)<3)return [];let half=0;
   onRoad.forEach((list,r)=>{if(list.some(q=>q.node===node))half=max(half,openRoads[r].half)});return [{x:p.x,z:p.z,y:p.y,room:half+4.2}];
 });
@@ -1173,6 +1173,8 @@ export const circuits=[
 ];
 const shares=[0,1,2,3,8,9,4,5,14,15,6,7,10,11,16,17,18,19,12,13,0,1,14,16,20,21,22,23,24,25];
 export const openTraffic=360;
+/** Who drives on the rounds of Berlin. */
+export const inBerlin=(i:number)=>i<openTraffic&&shares[i%shares.length]>=20;
 /** Cars that stand: rows at the meet and a few at the shops of the filling stations. */
 export const openParked:(Spot&{y:number;yaw:number;model?:string})[]=[];
 for(const pad of pads){

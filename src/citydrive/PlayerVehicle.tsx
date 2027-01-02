@@ -260,7 +260,7 @@ export function PlayerVehicle({
     for (const { mesh, cabin, tinted } of car.glazing)
       mesh.material = tinted;
     car.root.updateWorldMatrix(true, false);
-    car.scratches.update(car.root,drive.scratches,drive.dirt);
+    car.scratches.update(car.root,drive.scratches,drive.dirt,drive.wetness,drive.speed);
     car.cabin?.update(controls.current,drive,clock.elapsedTime,gl,scene,!exterior);
     up.setFromMatrixColumn(car.root.matrixWorld, 1).normalize();
     for (const { axle, spin, radius, height, front } of car.wheels) {

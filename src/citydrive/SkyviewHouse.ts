@@ -73,7 +73,9 @@ function houseMaterial(night:{value:number},lawn:T.Texture,keep:<V extends {disp
       else if(k==3.){
         float w=.15,id=floor(s.x/w),f=abs(fract(s.x/w)-.5)*w,t=hh(vec2(id,3.)),g=hn(vec2(s.x*70.+id*9.,s.y*1.7+t*30.))*.55+hn(vec2(s.x*180.,s.y*5.+t*9.))*.45,knot=smoothstep(.86,.97,hn(vec2(s.x*9.+id*3.,s.y*1.1+t*50.)));
         col*=(.72+.36*t)*(.70+.58*mix(.5,g,near_*.8+.2));col*=1.-.4*knot;float gap=joint(w*.5-f,.012,px);col*=1.-.75*gap;hi_=.5+.4*(g-.5)-.7*gap;rough_=.55;}
-      else if(k==4.){col*=.94+.10*hn(vec2(s.x*160.,s.y*2.));rough_=.34;metal_=.72;}
+      else if(k==4.){col*=.94+.10*hn(vec2(s.x*160.,s.y*2.));rough_=.34;metal_=.72;
+        // Roofs are matt zinc sheets with standing seams, not mirrors.
+        if(way.y>.8&&at.y>3.5){float seam=abs(fract(at.x/.55)-.5)*.55,t=hh(vec2(floor(at.x/.55),5.));col*=.88+.20*t;col*=.94+.12*hn(at.xz*.7);col*=1.-.45*joint(.275-seam,.030,px);hi_=.5-.4*joint(.275-seam,.05,px);rough_=.78;metal_=.18;}}
       else if(k==5.){
         float w=.145,id=floor(s.y/w),f=abs(fract(s.y/w)-.5)*w,t=hh(vec2(id,11.)),g=hn(vec2(s.x*1.6+t*31.,s.y*80.))*.6+hn(vec2(s.x*5.+t*7.,s.y*190.))*.4,end=abs(fract(s.x/3.2+t)-.5)*3.2;
         col*=(.74+.38*t)*(.72+.54*mix(.5,g,near_*.8+.2));float gap=max(joint(w*.5-f,.010,px),joint(1.6-end,.006,px));col*=1.-.72*gap;hi_=.5+.3*(g-.5)-.8*gap;rough_=.66;}
@@ -95,7 +97,7 @@ function houseMaterial(night:{value:number},lawn:T.Texture,keep:<V extends {disp
       else if(k==14.){
         // A mown lawn in two directions, with the real picture of grass close by.
         float turn=step(.5,fract((at.x*.94+at.z*.34)/4.4));vec3 g=texture2D(houseLawn,s*.42).rgb*.55+texture2D(houseLawn,s.yx*.13+.3).rgb*.45;float lush=hn(s*.11)*.6+hn(s*.43)*.4;
-        float blade=clamp(dot(g,vec3(.33))*3.2,0.,1.);col=mix(vec3(.020,.052,.010),vec3(.085,.170,.030),blade)*(.80+.34*turn)*(.78+.44*lush);hi_=dot(g,vec3(.33))*near_;rough_=.96;}
+        float blade=clamp(dot(g,vec3(.33))*3.2,0.,1.);col=mix(vec3(.026,.082,.013),vec3(.105,.245,.038),blade)*(.80+.34*turn)*(.78+.44*lush);hi_=dot(g,vec3(.33))*near_;rough_=.96;}
       diffuseColor.rgb=col;`)
       .replace("#include <roughnessmap_fragment>","float roughnessFactor=rough_;").replace("#include <metalnessmap_fragment>","float metalnessFactor=metal_;")
       .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
@@ -118,7 +120,7 @@ function houseMaterial(night:{value:number},lawn:T.Texture,keep:<V extends {disp
 /** Everything that stands still. */
 function solids(){
   const b=new Build(),clear=new Build(),white="#cfcbc1",stone="#a3967f",dark="#2b2e31",walnut="#7a4f2f",warm="#ffd9a0",l=rel(living),g=rel(garage),t=rel(terrace),y=rel(yard),q=rel(pool),c=rel(court);
-  {const ring=(a:number,r:number):P3=>[cos(a)*r,.02,sin(a)*r/(sin(a)>0?1.13:1)],radii=[0,14,28,42,56,70,82.5],n=48;for(let k=0;k<radii.length-1;k++)for(let i=0;i<n;i++){const a=i/n*2*PI,d=(i+1)/n*2*PI;b.quad(ring(d,radii[k]),ring(a,radii[k]),ring(a,radii[k+1]),ring(d,radii[k+1]),"#ffffff",of.lawn)}}
+  {const ring=(a:number,r:number):P3=>[cos(a)*r,.03,sin(a)*r/(sin(a)>0?1.13:1)],radii=[0,14,28,42,56,70,82.5],n=48;for(let k=0;k<radii.length-1;k++)for(let i=0;i<n;i++){const a=i/n*2*PI,d=(i+1)/n*2*PI;b.quad(ring(a,radii[k]),ring(d,radii[k]),ring(d,radii[k+1]),ring(a,radii[k+1]),"#ffffff",of.lawn)}}
   // ---- Yard, paths, court ----
   b.span(y.u0,y.u1,y.v0,y.v1,-.5,.065,"#6f6c66",of.paver);b.span(y.u0-.12,y.u0,y.v0,y.v1,-.5,.10,"#4f4c47",of.stone);b.span(y.u0,y.u1,y.v0-.12,y.v0,-.5,.10,"#4f4c47",of.stone);
   for(const s of homeSlots){const u=s.x-X,v=s.z-Z;for(const e of [-1,1])b.box(u+e*2.55,.066,v,.10,.006,5.6,"#34322f",of.paver);b.box(u,.036,v-3.1,.18,.95,.18,dark,of.metal);b.box(u,.95,v-3.04,.14,.05,.10,"#8fe6c0",of.light)}

@@ -204,19 +204,36 @@ export function rubberDetail(
 }
 
 export function scratchFinish(){
-  const damage={value:new T.Vector4()},dirt={value:0},carSpace={value:new T.Matrix4()};
+  const damage={value:new T.Vector4()},dirt={value:0},carSpace={value:new T.Matrix4()},rain={value:new T.Vector3()};let last=0;
   return {
     apply(material:T.MeshStandardMaterial){
       const compile=material.onBeforeCompile,cacheKey=material.customProgramCacheKey();
-      material.customProgramCacheKey=()=>cacheKey+"/surface-scratches";
+      material.customProgramCacheKey=()=>cacheKey+"/surface-scratches-rain";
       material.onBeforeCompile=(shader,renderer)=>{
         compile.call(material,shader,renderer);
-        shader.uniforms.scratchDamage=damage;shader.uniforms.carDirt=dirt;shader.uniforms.scratchCarSpace=carSpace;
+        shader.uniforms.scratchDamage=damage;shader.uniforms.carDirt=dirt;shader.uniforms.carRain=rain;shader.uniforms.scratchCarSpace=carSpace;
         shader.vertexShader=shader.vertexShader
           .replace("#include <common>","#include <common>\nuniform mat4 scratchCarSpace; varying vec3 scratchPoint;")
           .replace("#include <project_vertex>","scratchPoint=(scratchCarSpace*modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>");
         shader.fragmentShader=shader.fragmentShader
-          .replace("#include <common>","#include <common>\nuniform vec4 scratchDamage; uniform float carDirt; varying vec3 scratchPoint; float dirtCover=0.;\nfloat scratchHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nfloat scratchNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(scratchHash(i),scratchHash(i+vec2(1.,0.)),f.x),mix(scratchHash(i+vec2(0.,1.)),scratchHash(i+vec2(1.)),f.x),f.y);}")
+          .replace("#include <clearcoat_normal_fragment_maps>",`#include <clearcoat_normal_fragment_maps>
+            // Rain on the lacquer: beads that stand still, and runs that the wind drives back. They bend what the paint mirrors.
+            if(carRain.x>.01){
+              float foot_=max(length(dFdx(scratchPoint)),length(dFdy(scratchPoint))),close_=(1.-smoothstep(.007,.021,foot_))*carRain.x;
+              if(close_>.01){
+                mat3 toCar_=mat3(scratchCarSpace);vec3 n_=toCar_*inverseTransformDirection(normal,viewMatrix),a_=abs(n_),tilt_=vec3(0.);vec2 q_=a_.y>.62?scratchPoint.xz:a_.x>a_.z?scratchPoint.yz:scratchPoint.xy;
+                vec3 still_=rainBead(q_,vec2(.036),.60*carRain.x),run_=rainBead(vec2(q_.x,q_.y-carRain.y*(.35+.65*scratchHash(vec2(floor(q_.x/.055),7.)))),vec2(.055,.12),.46*carRain.x);
+                vec2 g_=still_.z>run_.z?still_.xy:run_.xy;float bead_=max(still_.z,run_.z);
+                tilt_=a_.y>.62?vec3(g_.x,0.,g_.y):a_.x>a_.z?vec3(0.,g_.x,g_.y):vec3(g_.x,g_.y,0.);
+                vec3 lean_=mat3(viewMatrix)*(tilt_*toCar_)*close_*.62;
+                normal=normalize(normal+lean_*.55);
+                #ifdef USE_CLEARCOAT
+                  clearcoatNormal=normalize(clearcoatNormal+lean_);
+                #endif
+                diffuseColor.rgb*=1.-close_*(.10+.24*smoothstep(0.,.25,bead_)*(1.-smoothstep(.25,.8,bead_)));
+              }
+            }`)
+          .replace("#include <common>","#include <common>\nuniform vec3 carRain; uniform mat4 scratchCarSpace; uniform vec4 scratchDamage; uniform float carDirt; varying vec3 scratchPoint; float dirtCover=0.;\nfloat scratchHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}\nvec3 rainBead(vec2 q,vec2 cell,float many){vec2 id=floor(q/cell),f=fract(q/cell)-.5;float a=scratchHash(id+3.1),b=scratchHash(id+17.7),c=scratchHash(id+41.3),r=.15+.27*a*a;if(scratchHash(id+63.9)>many)return vec3(0.);vec2 d=(f-(vec2(b,c)-.5)*(.96-2.*r))/r;float h=1.-dot(d,d);return h>0.?vec3(d*(.35+.65*(1.-h)),h):vec3(0.);}\nfloat scratchNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(scratchHash(i),scratchHash(i+vec2(1.,0.)),f.x),mix(scratchHash(i+vec2(0.,1.)),scratchHash(i+vec2(1.)),f.x),f.y);}")
           .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
             { vec3 p=scratchPoint;
             float endMask=smoothstep(1.75,2.06,abs(p.z));
@@ -254,8 +271,10 @@ export function scratchFinish(){
             #endif`);
       };
     },
-    update(root:T.Object3D,values:readonly number[],mud=0){
+    update(root:T.Object3D,values:readonly number[],mud=0,wet=0,speed=0){
       dirt.value=mud;
+      // How far the runs have come is added up, so that a change of speed never makes them jump.
+      const now=performance.now()/1000,dt=Math.min(.05,now-last),pace=Math.min(1,Math.abs(speed)/38);last=now;rain.value.set(wet,(rain.value.y+dt*(.012+1.5*pace))%64,pace);
       damage.value.set(values[0]??0,values[1]??0,values[2]??0,values[3]??0);
       const rig=root.parent;
       if(rig){rig.updateWorldMatrix(true,false);carSpace.value.copy(rig.matrixWorld).invert()}
