@@ -1,5 +1,5 @@
 import * as T from "three";
-import {smoothNormals} from "./PanelSmoothing";
+import {smoothNormals} from "./PanelSmoothing.ts";
 
 export function automotivePaint(source: T.MeshStandardMaterial) {
   return new T.MeshPhysicalMaterial({
